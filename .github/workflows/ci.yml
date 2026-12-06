@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Start PostgreSQL and MinIO via Docker Compose
+        run: |
+          docker compose up -d --quiet-pull postgres minio minio-init
+          for i in $(seq 1 30); do
+            pg_ready=$(docker inspect -f '{{.State.Health.Status}}' "$(docker compose ps -q postgres)" 2>/dev/null || echo starting)
+            init_status=$(docker inspect -f '{{.State.Status}}:{{.State.ExitCode}}' "$(docker compose ps -aq minio-init)" 2>/dev/null || echo starting)
+            if [ "$pg_ready" = "healthy" ] && [ "$init_status" = "exited:0" ]; then
+              break
+            fi
+            sleep 1
+          done
+          docker compose ps -a
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install dependencies and dart_frog_cli
+        run: |
+          flutter pub get
+          dart pub global activate dart_frog_cli
+          echo "$HOME/.pub-cache/bin" >> "$GITHUB_PATH"
+
+      - name: Verify formatting, analysis, API build, and tests
+        run: make check
+
+      - name: Tear down Compose services
+        if: always()
+        run: docker compose down -v

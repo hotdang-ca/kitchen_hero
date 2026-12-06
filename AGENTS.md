@@ -12,6 +12,10 @@ Uses the five default canonical triage roles (`needs-triage`, `needs-info`, `rea
 
 Single-context layout (`GLOSSARY.md` and `docs/adr/` at the repo root). See `docs/agents/domain.md`.
 
+### Workspace & testing
+
+See `docs/agents/workspace.md` before editing Flutter UI, Dart Frog routes, Docker services, or Seam 1/2 tests.
+
 ## Git commits
 
 - Keep commit messages concise (roughly under 200 characters) and clearly summarize what was committed.

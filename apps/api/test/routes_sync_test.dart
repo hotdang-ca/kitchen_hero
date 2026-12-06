@@ -1,0 +1,32 @@
+import 'dart:io';
+
+import 'package:test/test.dart';
+
+import 'helpers/api_test_harness.dart';
+
+void main() {
+  test('ApiTestHarness mounts every Dart Frog route file under routes/', () {
+    final routesDir = Directory('routes');
+    expect(routesDir.existsSync(), isTrue);
+
+    final discoveredRouteFiles = routesDir
+        .listSync(recursive: true)
+        .whereType<File>()
+        .where((file) => file.path.endsWith('.dart'))
+        .map((file) {
+      final normalized = file.uri.path.replaceFirst(routesDir.uri.path, '');
+      return normalized.startsWith('/') ? normalized.substring(1) : normalized;
+    }).where((relativePath) {
+      final basename = relativePath.split('/').last;
+      return !basename.startsWith('_');
+    }).toSet();
+
+    expect(
+      ApiTestHarness.mountedRouteFiles,
+      equals(discoveredRouteFiles),
+      reason: 'Every non-middleware route file under apps/api/routes/ must be '
+          'mounted in ApiTestHarness so Seam 1 tests stay in sync with '
+          'dart_frog build.',
+    );
+  });
+}

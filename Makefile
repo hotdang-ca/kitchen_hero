@@ -1,7 +1,10 @@
-.PHONY: pub-get format format-check analyze migrate test test-shared test-api test-app check up down
+.PHONY: pub-get setup-hooks format format-check analyze build-api migrate test test-shared test-api test-app check up down
 
 pub-get:
 	flutter pub get
+
+setup-hooks:
+	git config core.hooksPath .githooks
 
 format:
 	dart format packages/shared apps/api apps/app
@@ -11,6 +14,9 @@ format-check:
 
 analyze:
 	dart analyze --fatal-infos
+
+build-api:
+	cd apps/api && dart_frog build && rm -rf build .dart_tool/package_config.json
 
 migrate:
 	cd apps/api && dart run bin/migrate.dart
@@ -26,10 +32,10 @@ test-app:
 
 test: test-shared test-api test-app
 
-check: format-check analyze test
+check: format-check analyze build-api test
 
 up:
-	docker compose up -d --build
+	BUILDKIT_PROGRESS=plain docker compose up -d --build --quiet-pull
 
 down:
 	docker compose down

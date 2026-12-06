@@ -1,0 +1,24 @@
+# Coding Standards
+
+Judgement-call standards for `/code-review`. Mechanical formatting, strict typing, and lint rules are enforced deterministically by `analysis_options.yaml` and `make check`.
+
+## Domain Language
+
+- Use `GLOSSARY.md` canonical terms across identifiers, API payloads, comments, UI copy, and tests (`Staff Member`, `Role`, `Station`, `Checklist Run`, `Catering Order`, `Pack List`, `Vehicle`, `Trip`). Avoid listed synonyms (`user`, `worker`, `employee`, `van`, `ticket`, `dish`).
+
+## Dart Frog API (`apps/api`)
+
+- **Single routing tree:** Define every HTTP and WebSocket endpoint under `apps/api/routes/` with `apps/api/main.dart` as the sole server entrypoint. Keep `ApiTestHarness` mounted against those exact route files rather than maintaining a parallel router.
+- **Typed exceptions across boundaries:** Throw domain or infrastructure `Exception` subclasses (never `StateError` or `Error`) for expected runtime failures so route and service `on Exception catch` boundaries return structured `ApiErrorEnvelope` JSON responses instead of uncaught 500s.
+- **Grouped configuration:** Group per-dependency settings into value objects (`PostgresConfig`, `ObjectStorageConfig`) inside `ApiConfig`. Test code reads `POSTGRES_TEST_DB` and `MINIO_TEST_BUCKET` via `ApiConfig.forTests`.
+- **UTC storage:** Persist and serialize all timestamps in UTC (`TIMESTAMPTZ` / `.toUtc()`). Evaluate local business-day logic against the configured IANA timezone in `bistro_settings`.
+
+## Shared Contracts (`packages/shared`)
+
+- Keep DTOs, enums, wire error codes (`ApiErrorCodes`), status constants (`HealthStatuses`), and the typed `KitchenHeroTransport` interface in `packages/shared` as the single source of truth shared by `apps/api` and `apps/app`.
+- Avoid duplicating wire string literals across packages when a shared constant or enum belongs in `packages/shared`.
+
+## Testing Seams
+
+- **Seam 1 (`apps/api`):** Test HTTP/WebSocket behavior through `ApiTestHarness` against real migrated PostgreSQL and real MinIO with injectable `MutableClock` and per-test `resetState()`. Avoid mocking internal repositories or services.
+- **Seam 2 (`apps/app`):** Test Flutter flows through `AppTestHarness` wired to `InMemoryKitchenHeroTransport` (system-boundary fake). Assert user-visible state and interactions rather than internal widget structure.

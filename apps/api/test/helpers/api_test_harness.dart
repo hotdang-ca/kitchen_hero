@@ -71,17 +71,31 @@ class ApiTestHarness {
     );
   }
 
-  static Handler _buildDartFrogHandler(ApiDependencies dependencies) {
-    final healthRouter = Router()
-      ..all('/live', health_live_route.onRequest)
-      ..all('/ready', health_ready_route.onRequest);
+  static final Map<String, ({String path, Handler handler})> _mountedRoutes =
+      <String, ({String path, Handler handler})>{
+    'api/v1/health/live.dart': (
+      path: '/api/v1/health/live',
+      handler: health_live_route.onRequest,
+    ),
+    'api/v1/health/ready.dart': (
+      path: '/api/v1/health/ready',
+      handler: health_ready_route.onRequest,
+    ),
+  };
 
-    final rootRouter = Router()..mount('/api/v1/health', healthRouter.call);
+  /// Relative paths (under `apps/api/routes/`) mounted by this harness.
+  static Set<String> get mountedRouteFiles => _mountedRoutes.keys.toSet();
+
+  static Handler _buildDartFrogHandler(ApiDependencies dependencies) {
+    final router = Router();
+    for (final route in _mountedRoutes.values) {
+      router.all(route.path, route.handler);
+    }
 
     final rootHandler = const Pipeline()
         .addMiddleware(provider<ApiDependencies>((_) => dependencies))
         .addMiddleware(root_middleware.middleware)
-        .addHandler(rootRouter.call);
+        .addHandler(router.call);
 
     return Cascade().add(rootHandler).handler;
   }
