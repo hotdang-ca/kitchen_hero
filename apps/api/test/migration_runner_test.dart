@@ -5,13 +5,39 @@ import 'package:kitchen_hero_shared/kitchen_hero_shared.dart';
 import 'package:postgres/postgres.dart';
 import 'package:test/test.dart';
 
+List<String> _discoverMigrationVersions(Directory migrationsDir) {
+  final files = migrationsDir
+      .listSync()
+      .whereType<File>()
+      .where((file) => file.path.endsWith('.sql'))
+      .map((file) {
+    final name = file.uri.pathSegments.last;
+    return name.substring(0, name.length - 4);
+  }).toList()
+    ..sort();
+  return files;
+}
+
+Future<void> _dropAllPublicTables(Pool<void> pool) async {
+  final rows = await pool.execute('''
+    SELECT tablename
+    FROM pg_tables
+    WHERE schemaname = 'public'
+  ''');
+  if (rows.isEmpty) return;
+  final quoted = rows.map((row) => '"${row[0]! as String}"').join(', ');
+  await pool.execute('DROP TABLE IF EXISTS $quoted CASCADE');
+}
+
 void main() {
   late Pool<void> pool;
   late MutableClock clock;
+  late Directory migrationsDir;
 
   setUpAll(() async {
     final config = ApiConfig.forTests(Platform.environment);
     pool = createPostgresPool(config.postgres);
+    migrationsDir = ApiDependencies.resolveDefaultMigrationsDirectory();
   });
 
   tearDownAll(() async {
@@ -20,55 +46,37 @@ void main() {
 
   setUp(() async {
     clock = MutableClock(DateTime.utc(2026, 12, 6, 14, 30));
-    await pool.execute(
-      'DROP TABLE IF EXISTS refresh_tokens, staff_member_roles, '
-      'staff_members, roles, bistro_settings, schema_migrations CASCADE',
-    );
+    await _dropAllPublicTables(pool);
   });
 
   group('MigrationRunner', () {
     test('applies forward SQL migrations idempotently and tracks versions',
         () async {
+      final expectedVersions = _discoverMigrationVersions(migrationsDir);
+      expect(expectedVersions, isNotEmpty);
+
       final runner = MigrationRunner(
-        migrationsDirectory: Directory('migrations'),
+        migrationsDirectory: migrationsDir,
         clock: clock.nowUtc,
       );
 
       final firstRun = await runner.run(pool);
-      expect(
-        firstRun.appliedVersions,
-        equals(<String>[
-          '0001_initial_bistro_settings',
-          '0002_individual_auth_and_roles',
-        ]),
-      );
+      expect(firstRun.appliedVersions, equals(expectedVersions));
       expect(firstRun.skippedVersions, isEmpty);
 
       final secondRun = await runner.run(pool);
       expect(secondRun.appliedVersions, isEmpty);
-      expect(
-        secondRun.skippedVersions,
-        equals(<String>[
-          '0001_initial_bistro_settings',
-          '0002_individual_auth_and_roles',
-        ]),
-      );
+      expect(secondRun.skippedVersions, equals(expectedVersions));
 
       final tracked = await runner.appliedVersions(pool);
-      expect(
-        tracked,
-        equals(<String>[
-          '0001_initial_bistro_settings',
-          '0002_individual_auth_and_roles',
-        ]),
-      );
+      expect(tracked, equals(expectedVersions));
     });
 
     test(
       'persists configured bistro name and IANA timezone with UTC timestamps',
       () async {
         final runner = MigrationRunner(
-          migrationsDirectory: Directory('migrations'),
+          migrationsDirectory: migrationsDir,
           clock: clock.nowUtc,
         );
         await runner.run(pool);
@@ -104,7 +112,7 @@ void main() {
 
     test('rejects invalid IANA timezone names', () async {
       final runner = MigrationRunner(
-        migrationsDirectory: Directory('migrations'),
+        migrationsDirectory: migrationsDir,
         clock: clock.nowUtc,
       );
       await runner.run(pool);
@@ -124,7 +132,7 @@ void main() {
       'Staff Member with salted bcrypt password hash',
       () async {
         final runner = MigrationRunner(
-          migrationsDirectory: Directory('migrations'),
+          migrationsDirectory: migrationsDir,
           clock: clock.nowUtc,
         );
         await runner.run(pool);

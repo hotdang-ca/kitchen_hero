@@ -4,9 +4,21 @@ import 'package:test/test.dart';
 
 import 'helpers/api_test_harness.dart';
 
+Directory _resolveRoutesDirectory() {
+  for (final candidate in <Directory>[
+    Directory('routes'),
+    Directory('apps/api/routes'),
+  ]) {
+    if (candidate.existsSync()) {
+      return candidate;
+    }
+  }
+  return Directory('routes');
+}
+
 void main() {
   test('ApiTestHarness mounts every Dart Frog route file under routes/', () {
-    final routesDir = Directory('routes');
+    final routesDir = _resolveRoutesDirectory();
     expect(routesDir.existsSync(), isTrue);
 
     final discoveredRouteFiles = routesDir

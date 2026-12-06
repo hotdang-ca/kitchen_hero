@@ -2,6 +2,11 @@
 
 Non-obvious conventions and gotchas for working in this repository.
 
+## Local Toolchain & Verification
+
+- **Toolchain paths:** Flutter/Dart (`~/.asdf`), pub cache (`~/.pub-cache`), and Docker config (`~/.docker`) live outside the repository; `dart`, `flutter`, `docker compose`, and `.githooks/pre-commit` require access to those directories.
+- **Single-file tests:** `dart test apps/api/test/<file>.dart` works from the repo root as well as inside `apps/api`.
+
 ## Flutter UI (`apps/app`)
 
 - **Flutter 3.50 Material import:** Import `package:material_ui/material_ui.dart` for Material widgets. `package:flutter/material.dart` is deprecated in Flutter 3.50 and fails `dart analyze --fatal-infos`.

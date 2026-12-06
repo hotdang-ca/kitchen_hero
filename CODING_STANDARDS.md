@@ -13,6 +13,11 @@ Judgement-call standards for `/code-review`. Mechanical formatting, strict typin
 - **Grouped configuration:** Group per-dependency settings into value objects (`PostgresConfig`, `ObjectStorageConfig`) inside `ApiConfig`. Test code reads `POSTGRES_TEST_DB` and `MINIO_TEST_BUCKET` via `ApiConfig.forTests`.
 - **UTC storage:** Persist and serialize all timestamps in UTC (`TIMESTAMPTZ` / `.toUtc()`). Evaluate local business-day logic against the configured IANA timezone in `bistro_settings`.
 
+## Flutter App (`apps/app`)
+
+- **Session & device token resilience:** Clear persisted local auth or Station storage only on terminal auth rejections (`token_expired`, `token_revoked`, `token_reuse_detected`, `staff_deactivated`, `unauthenticated`). Preserve stored credentials across transient network or 5xx outages.
+- **Adaptive Material 3 & glove ergonomics:** Prefer standard Material 3 navigation widgets (`NavigationDrawer`, `NavigationRail`, `NavigationBar`) so Seam 2 tests assert real widgets instead of test-only layout keys. Size shared counter-tablet controls for wet or gloved hands (`>= 56px` touch targets).
+
 ## Shared Contracts (`packages/shared`)
 
 - Keep DTOs, enums, wire error codes (`ApiErrorCodes`), status constants (`HealthStatuses`), and the typed `KitchenHeroTransport` interface in `packages/shared` as the single source of truth shared by `apps/api` and `apps/app`.

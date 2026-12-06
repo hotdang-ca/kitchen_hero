@@ -4,12 +4,12 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] A single Dart workspace links the shared contracts package, the Dart Frog API, and the Flutter app with strict linting, formatting, and test commands passing across all three packages.
-- [ ] Running one container-compose command launches PostgreSQL, MinIO (with the configured bucket automatically initialized), and the Dart Frog API cleanly.
-- [ ] The PostgreSQL migration runner applies forward SQL migrations idempotently, tracks applied versions, and persists the configured bistro name and local IANA timezone.
-- [ ] The API liveness endpoint reports service availability, and the readiness endpoint verifies live connectivity to both PostgreSQL and MinIO, returning a structured error envelope when either dependency is unavailable.
-- [ ] The Flutter app shell connects through the shared typed API transport abstraction and displays live readiness status (healthy vs. unreachable).
-- [ ] Seam 1 (backend integration harness against real migrated PostgreSQL and real MinIO with injectable clock and clean per-test state reset) and Seam 2 (Flutter widget/flow harness using an in-memory transport fake) are in place and verified green with end-to-end health tests.
-- [ ] Shared contract unit tests verify JSON round-trips for health payloads and standard API error envelopes.
+- [x] A single Dart workspace links the shared contracts package, the Dart Frog API, and the Flutter app with strict linting, formatting, and test commands passing across all three packages.
+- [x] Running one container-compose command launches PostgreSQL, MinIO (with the configured bucket automatically initialized), and the Dart Frog API cleanly.
+- [x] The PostgreSQL migration runner applies forward SQL migrations idempotently, tracks applied versions, and persists the configured bistro name and local IANA timezone.
+- [x] The API liveness endpoint reports service availability, and the readiness endpoint verifies live connectivity to both PostgreSQL and MinIO, returning a structured error envelope when either dependency is unavailable.
+- [x] The Flutter app shell connects through the shared typed API transport abstraction and displays live readiness status (healthy vs. unreachable).
+- [x] Seam 1 (backend integration harness against real migrated PostgreSQL and real MinIO with injectable clock and clean per-test state reset) and Seam 2 (Flutter widget/flow harness using an in-memory transport fake) are in place and verified green with end-to-end health tests.
+- [x] Shared contract unit tests verify JSON round-trips for health payloads and standard API error envelopes.

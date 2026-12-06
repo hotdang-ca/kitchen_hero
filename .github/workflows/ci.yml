@@ -39,6 +39,9 @@ jobs:
       - name: Verify formatting, analysis, API build, and tests
         run: make check
 
+      - name: Verify API Dockerfile AOT build
+        run: make build-docker-api
+
       - name: Tear down Compose services
         if: always()
         run: docker compose down -v
