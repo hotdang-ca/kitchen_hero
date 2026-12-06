@@ -6,12 +6,19 @@ import 'package:kitchen_hero_api/kitchen_hero_api.dart';
 
 import '../../routes/_middleware.dart' as root_middleware;
 import '../../routes/api/v1/admin/bootstrap.dart' as admin_bootstrap_route;
+import '../../routes/api/v1/admin/stations/[id]/pairing_code.dart'
+    as admin_station_pairing_code_route;
+import '../../routes/api/v1/admin/stations/[id]/revoke.dart'
+    as admin_station_revoke_route;
+import '../../routes/api/v1/admin/stations/index.dart' as admin_stations_route;
 import '../../routes/api/v1/auth/login.dart' as auth_login_route;
 import '../../routes/api/v1/auth/logout.dart' as auth_logout_route;
 import '../../routes/api/v1/auth/me.dart' as auth_me_route;
 import '../../routes/api/v1/auth/refresh.dart' as auth_refresh_route;
 import '../../routes/api/v1/health/live.dart' as health_live_route;
 import '../../routes/api/v1/health/ready.dart' as health_ready_route;
+import '../../routes/api/v1/stations/me.dart' as station_me_route;
+import '../../routes/api/v1/stations/pair.dart' as station_pair_route;
 
 /// Seam 1 canonical backend integration harness:
 /// Boots the real Dart Frog route handlers wired to real migrated PostgreSQL
@@ -76,11 +83,23 @@ class ApiTestHarness {
     );
   }
 
-  static final Map<String, ({String path, Handler handler})> _mountedRoutes =
-      <String, ({String path, Handler handler})>{
+  static final Map<String, ({String path, Function handler})> _mountedRoutes =
+      <String, ({String path, Function handler})>{
     'api/v1/admin/bootstrap.dart': (
       path: '/api/v1/admin/bootstrap',
       handler: admin_bootstrap_route.onRequest,
+    ),
+    'api/v1/admin/stations/index.dart': (
+      path: '/api/v1/admin/stations',
+      handler: admin_stations_route.onRequest,
+    ),
+    'api/v1/admin/stations/[id]/pairing_code.dart': (
+      path: '/api/v1/admin/stations/<id>/pairing_code',
+      handler: admin_station_pairing_code_route.onRequest,
+    ),
+    'api/v1/admin/stations/[id]/revoke.dart': (
+      path: '/api/v1/admin/stations/<id>/revoke',
+      handler: admin_station_revoke_route.onRequest,
     ),
     'api/v1/auth/login.dart': (
       path: '/api/v1/auth/login',
@@ -105,6 +124,14 @@ class ApiTestHarness {
     'api/v1/health/ready.dart': (
       path: '/api/v1/health/ready',
       handler: health_ready_route.onRequest,
+    ),
+    'api/v1/stations/me.dart': (
+      path: '/api/v1/stations/me',
+      handler: station_me_route.onRequest,
+    ),
+    'api/v1/stations/pair.dart': (
+      path: '/api/v1/stations/pair',
+      handler: station_pair_route.onRequest,
     ),
   };
 

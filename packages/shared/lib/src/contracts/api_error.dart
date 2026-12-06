@@ -11,6 +11,9 @@ abstract final class ApiErrorCodes {
   static const String staffDeactivated = 'staff_deactivated';
   static const String forbidden = 'forbidden';
   static const String individualSessionRequired = 'individual_session_required';
+  static const String stationSessionRequired = 'station_session_required';
+  static const String invalidPairingCode = 'invalid_pairing_code';
+  static const String pairingCodeExpired = 'pairing_code_expired';
   static const String serviceUnavailable = 'service_unavailable';
   static const String notFound = 'not_found';
   static const String methodNotAllowed = 'method_not_allowed';

@@ -52,6 +52,20 @@ Middleware requireIndividualRoleMiddleware(Set<StaffRole> allowedRoles) {
   };
 }
 
+/// Dart Frog middleware that strictly requires a paired [StationPrincipal].
+/// Individual sessions are rejected with `403 station_session_required`.
+Middleware requireStationMiddleware() {
+  return (Handler handler) {
+    return (RequestContext context) async {
+      final principal = context.read<RequestPrincipal>();
+      if (principal is! StationPrincipal) {
+        return authErrorResponse(AuthException.stationSessionRequired());
+      }
+      return handler(context);
+    };
+  };
+}
+
 /// Authenticates the Bearer token and invokes [next] with the attached
 /// [RequestPrincipal].
 Future<Response> withAuthenticatedPrincipal(
@@ -85,6 +99,25 @@ Future<Response> withIndividualRole(
       (authenticatedContext) => next(
         authenticatedContext,
         authenticatedContext.read<RequestPrincipal>() as IndividualPrincipal,
+      ),
+    ),
+  );
+  return await handler(context);
+}
+
+/// Authenticates the Bearer token and enforces a paired [StationPrincipal].
+Future<Response> withStationPrincipal(
+  RequestContext context,
+  Future<Response> Function(
+    RequestContext authenticatedContext,
+    StationPrincipal principal,
+  ) next,
+) async {
+  final handler = authenticateBearerMiddleware()(
+    requireStationMiddleware()(
+      (authenticatedContext) => next(
+        authenticatedContext,
+        authenticatedContext.read<RequestPrincipal>() as StationPrincipal,
       ),
     ),
   );

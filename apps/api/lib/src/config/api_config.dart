@@ -77,6 +77,7 @@ class AuthConfig {
     required this.jwtSecret,
     required this.accessTokenTtl,
     required this.refreshTokenTtl,
+    required this.stationPairingCodeTtl,
     required this.bcryptCost,
     required this.bootstrapAdminName,
     required this.bootstrapAdminEmail,
@@ -86,6 +87,7 @@ class AuthConfig {
   final String jwtSecret;
   final Duration accessTokenTtl;
   final Duration refreshTokenTtl;
+  final Duration stationPairingCodeTtl;
   final int bcryptCost;
   final String bootstrapAdminName;
   final String bootstrapAdminEmail;
@@ -95,6 +97,7 @@ class AuthConfig {
     String? jwtSecret,
     Duration? accessTokenTtl,
     Duration? refreshTokenTtl,
+    Duration? stationPairingCodeTtl,
     int? bcryptCost,
     String? bootstrapAdminName,
     String? bootstrapAdminEmail,
@@ -104,6 +107,8 @@ class AuthConfig {
       jwtSecret: jwtSecret ?? this.jwtSecret,
       accessTokenTtl: accessTokenTtl ?? this.accessTokenTtl,
       refreshTokenTtl: refreshTokenTtl ?? this.refreshTokenTtl,
+      stationPairingCodeTtl:
+          stationPairingCodeTtl ?? this.stationPairingCodeTtl,
       bcryptCost: bcryptCost ?? this.bcryptCost,
       bootstrapAdminName: bootstrapAdminName ?? this.bootstrapAdminName,
       bootstrapAdminEmail: bootstrapAdminEmail ?? this.bootstrapAdminEmail,
@@ -193,6 +198,11 @@ class ApiConfig {
         refreshTokenTtl: Duration(
           seconds: int.parse(
             read('AUTH_REFRESH_TOKEN_TTL_SECONDS', '2592000'),
+          ),
+        ),
+        stationPairingCodeTtl: Duration(
+          seconds: int.parse(
+            read('STATION_PAIRING_CODE_TTL_SECONDS', '900'),
           ),
         ),
         bcryptCost: int.parse(

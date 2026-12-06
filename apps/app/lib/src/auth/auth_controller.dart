@@ -6,11 +6,17 @@ enum AuthStatus {
   initializing,
   unauthenticated,
   authenticated,
+  stationPaired,
 }
 
-/// Manages individual Staff Member authentication state, local session
-/// persistence across reloads, transparent refresh-token rotation, and clean
-/// sign-out.
+enum UnauthenticatedEntryMode {
+  staffLogin,
+  stationPairing,
+}
+
+/// Manages individual Staff Member authentication state and paired shared
+/// Station tablet device state, local persistence across reloads, transparent
+/// refresh-token rotation, revocation handling, and clean sign-out.
 class AuthController extends ChangeNotifier {
   AuthController({
     required KitchenHeroTransport transport,
@@ -22,24 +28,51 @@ class AuthController extends ChangeNotifier {
   final SessionStorage _sessionStorage;
 
   AuthStatus _status = AuthStatus.initializing;
+  UnauthenticatedEntryMode _entryMode = UnauthenticatedEntryMode.staffLogin;
   AuthSession? _session;
+  StationSession? _stationSession;
   String? _noticeMessage;
+  bool _hasPreservedSession = false;
 
   AuthStatus get status => _status;
 
+  UnauthenticatedEntryMode get entryMode => _entryMode;
+
   AuthSession? get session => _session;
+
+  StationSession? get stationSession => _stationSession;
 
   StaffMemberProfile? get staffMember => _session?.staffMember;
 
   String? get noticeMessage => _noticeMessage;
 
+  bool get hasPreservedSession => _hasPreservedSession;
+
+  void showStationPairing() {
+    _entryMode = UnauthenticatedEntryMode.stationPairing;
+    notifyListeners();
+  }
+
+  void showStaffLogin() {
+    _entryMode = UnauthenticatedEntryMode.staffLogin;
+    notifyListeners();
+  }
+
   Future<void> restoreSession() async {
     _status = AuthStatus.initializing;
     notifyListeners();
 
+    final storedStation = await _sessionStorage.readStationSession();
+    if (storedStation != null) {
+      await _validateStationSession(storedStation);
+      return;
+    }
+
     final stored = await _sessionStorage.readSession();
     if (stored == null) {
       _session = null;
+      _stationSession = null;
+      _hasPreservedSession = false;
       _status = AuthStatus.unauthenticated;
       notifyListeners();
       return;
@@ -60,11 +93,35 @@ class AuthController extends ChangeNotifier {
         deviceLabel: deviceLabel,
       ),
     );
+    await _sessionStorage.clearStationSession();
     await _sessionStorage.writeSession(session);
+    _stationSession = null;
     _session = session;
     _noticeMessage = null;
+    _hasPreservedSession = false;
+    _entryMode = UnauthenticatedEntryMode.staffLogin;
     _status = AuthStatus.authenticated;
     notifyListeners();
+  }
+
+  Future<void> pairStation(String pairingCode) async {
+    final stationSession = await _transport.pairStation(
+      PairStationRequest(pairingCode: pairingCode),
+    );
+    await _sessionStorage.clearSession();
+    await _sessionStorage.writeStationSession(stationSession);
+    _session = null;
+    _stationSession = stationSession;
+    _noticeMessage = null;
+    _hasPreservedSession = false;
+    _status = AuthStatus.stationPaired;
+    notifyListeners();
+  }
+
+  Future<void> verifyStationSession() async {
+    final current = _stationSession;
+    if (current == null) return;
+    await _validateStationSession(current);
   }
 
   Future<void> signOut() async {
@@ -81,8 +138,45 @@ class AuthController extends ChangeNotifier {
     await _sessionStorage.clearSession();
     _session = null;
     _noticeMessage = null;
+    _hasPreservedSession = false;
+    _entryMode = UnauthenticatedEntryMode.staffLogin;
     _status = AuthStatus.unauthenticated;
     notifyListeners();
+  }
+
+  Future<void> _validateStationSession(StationSession stored) async {
+    try {
+      final refreshedStation = await _transport.fetchCurrentStation(
+        deviceToken: stored.deviceToken,
+      );
+      final updated = StationSession(
+        deviceToken: stored.deviceToken,
+        station: refreshedStation,
+      );
+      await _sessionStorage.writeStationSession(updated);
+      _stationSession = updated;
+      _session = null;
+      _noticeMessage = null;
+      _hasPreservedSession = false;
+      _status = AuthStatus.stationPaired;
+      notifyListeners();
+    } on ApiException catch (error) {
+      if (_isTerminalAuthError(error.error.code)) {
+        await _revokeStationLocally(_messageForStationAuthError(error));
+        return;
+      }
+      // Preserve persisted Station device token across transient network/5xx
+      // outages.
+      _surfaceStationTransientFailure(
+        'Unable to reach Kitchen Hero server to verify this Station. '
+        'Your Station pairing has been preserved; try again once connected.',
+      );
+    } on Exception {
+      _surfaceStationTransientFailure(
+        'Unable to reach Kitchen Hero server to verify this Station. '
+        'Your Station pairing has been preserved; try again once connected.',
+      );
+    }
   }
 
   Future<void> _validateOrRefresh(AuthSession stored) async {
@@ -100,6 +194,7 @@ class AuthController extends ChangeNotifier {
       await _sessionStorage.writeSession(updated);
       _session = updated;
       _noticeMessage = null;
+      _hasPreservedSession = false;
       _status = AuthStatus.authenticated;
       notifyListeners();
     } on ApiException catch (error) {
@@ -132,6 +227,7 @@ class AuthController extends ChangeNotifier {
       await _sessionStorage.writeSession(rotated);
       _session = rotated;
       _noticeMessage = null;
+      _hasPreservedSession = false;
       _status = AuthStatus.authenticated;
       notifyListeners();
     } on ApiException catch (error) {
@@ -155,6 +251,18 @@ class AuthController extends ChangeNotifier {
     await _sessionStorage.clearSession();
     _session = null;
     _noticeMessage = message;
+    _hasPreservedSession = false;
+    _entryMode = UnauthenticatedEntryMode.staffLogin;
+    _status = AuthStatus.unauthenticated;
+    notifyListeners();
+  }
+
+  Future<void> _revokeStationLocally(String message) async {
+    await _sessionStorage.clearStationSession();
+    _stationSession = null;
+    _noticeMessage = message;
+    _hasPreservedSession = false;
+    _entryMode = UnauthenticatedEntryMode.stationPairing;
     _status = AuthStatus.unauthenticated;
     notifyListeners();
   }
@@ -162,6 +270,17 @@ class AuthController extends ChangeNotifier {
   void _surfaceTransientFailure(String message) {
     _session = null;
     _noticeMessage = message;
+    _hasPreservedSession = true;
+    _entryMode = UnauthenticatedEntryMode.staffLogin;
+    _status = AuthStatus.unauthenticated;
+    notifyListeners();
+  }
+
+  void _surfaceStationTransientFailure(String message) {
+    _stationSession = null;
+    _noticeMessage = message;
+    _hasPreservedSession = true;
+    _entryMode = UnauthenticatedEntryMode.stationPairing;
     _status = AuthStatus.unauthenticated;
     notifyListeners();
   }
@@ -185,6 +304,19 @@ class AuthController extends ChangeNotifier {
       ApiErrorCodes.tokenRevoked ||
       ApiErrorCodes.unauthenticated =>
         'Your session has expired. Please sign in again.',
+      _ => error.error.message,
+    };
+  }
+
+  String _messageForStationAuthError(ApiException error) {
+    return switch (error.error.code) {
+      ApiErrorCodes.tokenRevoked =>
+        'This Station device has been revoked. Enter a new pairing code to '
+            're-pair this tablet.',
+      ApiErrorCodes.unauthenticated ||
+      ApiErrorCodes.tokenExpired =>
+        'This Station pairing is no longer valid. Enter a new pairing code to '
+            're-pair this tablet.',
       _ => error.error.message,
     };
   }

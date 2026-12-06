@@ -29,10 +29,12 @@ final class IndividualPrincipal extends RequestPrincipal {
 final class StationPrincipal extends RequestPrincipal {
   const StationPrincipal({
     required this.stationId,
+    this.station,
     this.actingStaffMember,
   });
 
   final String stationId;
+  final StationSummary? station;
 
   @override
   final StaffMemberProfile? actingStaffMember;

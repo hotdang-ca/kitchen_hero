@@ -1,8 +1,10 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:dart_frog/dart_frog.dart';
 import 'package:kitchen_hero_api/src/auth/auth_exceptions.dart';
 import 'package:kitchen_hero_api/src/database/bistro_settings_store.dart';
+import 'package:kitchen_hero_api/src/stations/station_exceptions.dart';
 import 'package:kitchen_hero_shared/kitchen_hero_shared.dart';
 
 const Map<String, Object> _corsHeaders = <String, Object>{
@@ -39,6 +41,54 @@ Response authErrorResponse(AuthException error) {
   );
 }
 
+Response stationErrorResponse(StationException error) {
+  return apiErrorResponse(
+    statusCode: error.statusCode,
+    code: error.code,
+    message: error.message,
+    details: error.details,
+  );
+}
+
+Future<({Map<String, Object?>? json, Response? error})> readJsonObjectBody(
+  RequestContext context,
+) async {
+  final raw = await context.request.body();
+  if (raw.trim().isEmpty) {
+    return (
+      json: null,
+      error: apiErrorResponse(
+        statusCode: HttpStatus.badRequest,
+        code: ApiErrorCodes.badRequest,
+        message: 'Request body must be a JSON object.',
+      ),
+    );
+  }
+  try {
+    final decoded = jsonDecode(raw);
+    if (decoded is! Map) {
+      return (
+        json: null,
+        error: apiErrorResponse(
+          statusCode: HttpStatus.badRequest,
+          code: ApiErrorCodes.badRequest,
+          message: 'Request body must be a JSON object.',
+        ),
+      );
+    }
+    return (json: Map<String, Object?>.from(decoded), error: null);
+  } on FormatException {
+    return (
+      json: null,
+      error: apiErrorResponse(
+        statusCode: HttpStatus.badRequest,
+        code: ApiErrorCodes.badRequest,
+        message: 'Request body contains invalid JSON.',
+      ),
+    );
+  }
+}
+
 Response? rejectUnlessMethod(RequestContext context, HttpMethod allowed) {
   if (context.request.method == allowed) {
     return null;
@@ -61,6 +111,8 @@ Handler apiMiddleware(Handler handler) {
       response = await handler(context);
     } on AuthException catch (error) {
       response = authErrorResponse(error);
+    } on StationException catch (error) {
+      response = stationErrorResponse(error);
     } on BistroSettingsNotInitializedException {
       response = apiErrorResponse(
         statusCode: HttpStatus.serviceUnavailable,

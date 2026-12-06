@@ -45,6 +45,22 @@ void main() {
     });
 
     test(
+      'maps StationException to structured ApiErrorEnvelope with CORS headers',
+      () async {
+        final response = await _sendThroughApiMiddleware(
+          (_) => throw StationException.pairingCodeExpired(),
+        );
+
+        expect(response.statusCode, HttpStatus.unauthorized);
+        expect(response.headers['access-control-allow-origin'], '*');
+        final envelope = ApiErrorEnvelope.fromJson(
+          jsonDecode(response.body) as Map<String, Object?>,
+        );
+        expect(envelope.error.code, ApiErrorCodes.pairingCodeExpired);
+      },
+    );
+
+    test(
       'maps BistroSettingsNotInitializedException to 503 service_unavailable',
       () async {
         final response = await _sendThroughApiMiddleware(

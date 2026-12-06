@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:dart_frog/dart_frog.dart';
@@ -12,7 +11,7 @@ Future<Response> handleIndividualLogin(RequestContext context) async {
   final rejected = rejectUnlessMethod(context, HttpMethod.post);
   if (rejected != null) return rejected;
 
-  final body = await _readJsonBody(context);
+  final body = await readJsonObjectBody(context);
   if (body.error != null) return body.error!;
 
   final email = body.json!['email'];
@@ -45,7 +44,7 @@ Future<Response> handleRefreshSession(RequestContext context) async {
   final rejected = rejectUnlessMethod(context, HttpMethod.post);
   if (rejected != null) return rejected;
 
-  final body = await _readJsonBody(context);
+  final body = await readJsonObjectBody(context);
   if (body.error != null) return body.error!;
 
   final refreshToken = body.json!['refreshToken'];
@@ -76,7 +75,7 @@ Future<Response> handleLogout(RequestContext context) async {
   final rejected = rejectUnlessMethod(context, HttpMethod.post);
   if (rejected != null) return rejected;
 
-  final body = await _readJsonBody(context);
+  final body = await readJsonObjectBody(context);
   if (body.error != null) return body.error!;
 
   final refreshToken = body.json!['refreshToken'];
@@ -139,43 +138,4 @@ Future<Response> handleAdminBootstrapStatus(RequestContext context) async {
       return Response.json(body: status.toJson());
     },
   );
-}
-
-Future<({Map<String, Object?>? json, Response? error})> _readJsonBody(
-  RequestContext context,
-) async {
-  final raw = await context.request.body();
-  if (raw.trim().isEmpty) {
-    return (
-      json: null,
-      error: apiErrorResponse(
-        statusCode: HttpStatus.badRequest,
-        code: ApiErrorCodes.badRequest,
-        message: 'Request body must be a JSON object.',
-      ),
-    );
-  }
-  try {
-    final decoded = jsonDecode(raw);
-    if (decoded is! Map) {
-      return (
-        json: null,
-        error: apiErrorResponse(
-          statusCode: HttpStatus.badRequest,
-          code: ApiErrorCodes.badRequest,
-          message: 'Request body must be a JSON object.',
-        ),
-      );
-    }
-    return (json: Map<String, Object?>.from(decoded), error: null);
-  } on FormatException {
-    return (
-      json: null,
-      error: apiErrorResponse(
-        statusCode: HttpStatus.badRequest,
-        code: ApiErrorCodes.badRequest,
-        message: 'Request body contains invalid JSON.',
-      ),
-    );
-  }
 }

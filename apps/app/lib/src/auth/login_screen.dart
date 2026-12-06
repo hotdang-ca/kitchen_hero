@@ -1,4 +1,5 @@
 import 'package:kitchen_hero_app/src/auth/auth_controller.dart';
+import 'package:kitchen_hero_app/src/auth/session_notice_banner.dart';
 import 'package:kitchen_hero_app/src/health/server_health_card.dart';
 import 'package:kitchen_hero_shared/kitchen_hero_shared.dart';
 import 'package:material_ui/material_ui.dart';
@@ -88,29 +89,11 @@ class _LoginScreenState extends State<LoginScreen> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
                 if (notice != null) ...<Widget>[
-                  Card(
-                    color: theme.colorScheme.errorContainer,
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Row(
-                        children: <Widget>[
-                          Icon(
-                            Icons.info_outline,
-                            color: theme.colorScheme.onErrorContainer,
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Text(
-                              notice,
-                              key: const Key('session_notice_banner'),
-                              style: theme.textTheme.bodyMedium?.copyWith(
-                                color: theme.colorScheme.onErrorContainer,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
+                  SessionNoticeBanner(
+                    message: notice,
+                    onRetry: widget.authController.hasPreservedSession
+                        ? widget.authController.restoreSession
+                        : null,
                   ),
                   const SizedBox(height: 16),
                 ],
@@ -178,6 +161,18 @@ class _LoginScreenState extends State<LoginScreen> {
                                   ),
                                 )
                               : const Text('Sign In'),
+                        ),
+                        const SizedBox(height: 12),
+                        SizedBox(
+                          height: 56,
+                          child: OutlinedButton.icon(
+                            key: const Key('open_station_pairing_button'),
+                            onPressed: _submitting
+                                ? null
+                                : widget.authController.showStationPairing,
+                            icon: const Icon(Icons.tablet_mac),
+                            label: const Text('Pair as Shared Station Tablet'),
+                          ),
                         ),
                       ],
                     ),

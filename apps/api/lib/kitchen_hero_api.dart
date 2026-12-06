@@ -17,5 +17,8 @@ export 'src/health/health_service.dart';
 export 'src/http/api_responses.dart';
 export 'src/routes/auth_routes.dart';
 export 'src/routes/health_routes.dart';
+export 'src/routes/station_routes.dart';
 export 'src/server/api_dependencies.dart';
+export 'src/stations/station_exceptions.dart';
+export 'src/stations/station_service.dart';
 export 'src/storage/object_storage_client.dart';

@@ -4,6 +4,7 @@ import 'package:kitchen_hero_api/src/auth/opaque_token_generator.dart';
 import 'package:kitchen_hero_api/src/auth/password_hasher.dart';
 import 'package:kitchen_hero_api/src/auth/request_principal.dart';
 import 'package:kitchen_hero_api/src/clock.dart';
+import 'package:kitchen_hero_api/src/stations/station_service.dart';
 import 'package:kitchen_hero_shared/kitchen_hero_shared.dart';
 import 'package:postgres/postgres.dart';
 
@@ -14,12 +15,14 @@ class AuthService {
     required JwtTokenService jwtTokenService,
     required OpaqueTokenGenerator tokenGenerator,
     required Duration refreshTokenTtl,
+    required StationService stationService,
     Clock? clock,
   })  : _pool = pool,
         _passwordHasher = passwordHasher,
         _jwtTokenService = jwtTokenService,
         _tokenGenerator = tokenGenerator,
         _refreshTokenTtl = refreshTokenTtl,
+        _stationService = stationService,
         _clock = clock ?? systemClock;
 
   final Pool<void> _pool;
@@ -27,6 +30,7 @@ class AuthService {
   final JwtTokenService _jwtTokenService;
   final OpaqueTokenGenerator _tokenGenerator;
   final Duration _refreshTokenTtl;
+  final StationService _stationService;
   final Clock _clock;
 
   Future<AuthSession> loginIndividual(IndividualLoginRequest request) async {
@@ -207,6 +211,14 @@ class AuthService {
   }
 
   Future<RequestPrincipal> authenticateBearerToken(String token) async {
+    if (token.startsWith(stationDeviceTokenPrefix)) {
+      final station = await _stationService.authenticateDeviceToken(token);
+      return StationPrincipal(
+        stationId: station.id,
+        station: station,
+      );
+    }
+
     final verified = _jwtTokenService.verify(token);
     final staffMember = await _loadStaffMember(_pool, verified.staffMemberId);
     if (staffMember == null || !staffMember.isActive) {

@@ -26,7 +26,9 @@ void main() {
         .whereType<File>()
         .where((file) => file.path.endsWith('.dart'))
         .map((file) {
-      final normalized = file.uri.path.replaceFirst(routesDir.uri.path, '');
+      final decodedFilePath = Uri.decodeComponent(file.uri.path);
+      final decodedRoutesPath = Uri.decodeComponent(routesDir.uri.path);
+      final normalized = decodedFilePath.replaceFirst(decodedRoutesPath, '');
       return normalized.startsWith('/') ? normalized.substring(1) : normalized;
     }).where((relativePath) {
       final basename = relativePath.split('/').last;

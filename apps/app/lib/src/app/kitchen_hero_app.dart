@@ -2,6 +2,8 @@ import 'package:kitchen_hero_app/src/auth/auth_controller.dart';
 import 'package:kitchen_hero_app/src/auth/login_screen.dart';
 import 'package:kitchen_hero_app/src/auth/session_storage.dart';
 import 'package:kitchen_hero_app/src/shell/adaptive_shell.dart';
+import 'package:kitchen_hero_app/src/stations/station_pairing_screen.dart';
+import 'package:kitchen_hero_app/src/stations/station_shell.dart';
 import 'package:kitchen_hero_shared/kitchen_hero_shared.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -53,13 +55,25 @@ class _KitchenHeroAppState extends State<KitchenHeroApp> {
             AuthStatus.initializing => const Scaffold(
                 body: Center(child: CircularProgressIndicator()),
               ),
-            AuthStatus.unauthenticated => LoginScreen(
-                transport: widget.transport,
-                authController: _authController,
-              ),
+            AuthStatus.unauthenticated => switch (_authController.entryMode) {
+                UnauthenticatedEntryMode.staffLogin => LoginScreen(
+                    transport: widget.transport,
+                    authController: _authController,
+                  ),
+                UnauthenticatedEntryMode.stationPairing => StationPairingScreen(
+                    transport: widget.transport,
+                    authController: _authController,
+                  ),
+              },
             AuthStatus.authenticated => AdaptiveShell(
                 staffMember: _authController.staffMember!,
                 onSignOut: _authController.signOut,
+                transport: widget.transport,
+                accessToken: _authController.session!.accessToken,
+              ),
+            AuthStatus.stationPaired => StationShell(
+                station: _authController.stationSession!.station,
+                onRefreshStatus: _authController.verifyStationSession,
               ),
           };
         },

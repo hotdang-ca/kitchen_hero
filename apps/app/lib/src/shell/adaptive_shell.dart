@@ -1,3 +1,4 @@
+import 'package:kitchen_hero_app/src/stations/station_provisioning_view.dart';
 import 'package:kitchen_hero_shared/kitchen_hero_shared.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -14,11 +15,15 @@ class AdaptiveShell extends StatefulWidget {
   const AdaptiveShell({
     required this.staffMember,
     required this.onSignOut,
+    required this.transport,
+    required this.accessToken,
     super.key,
   });
 
   final StaffMemberProfile staffMember;
   final Future<void> Function() onSignOut;
+  final KitchenHeroTransport transport;
+  final String accessToken;
 
   @override
   State<AdaptiveShell> createState() => _AdaptiveShellState();
@@ -138,10 +143,7 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
           ),
           const VerticalDivider(width: 1),
           Expanded(
-            child: _OperationalPlaceholderView(
-              section: activeSection,
-              staffMember: widget.staffMember,
-            ),
+            child: _buildSectionContent(activeSection),
           ),
         ],
       ),
@@ -220,10 +222,7 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
             ),
           const VerticalDivider(width: 1),
           Expanded(
-            child: _OperationalPlaceholderView(
-              section: activeSection,
-              staffMember: widget.staffMember,
-            ),
+            child: _buildSectionContent(activeSection),
           ),
         ],
       ),
@@ -249,10 +248,7 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
           ),
         ],
       ),
-      body: _OperationalPlaceholderView(
-        section: activeSection,
-        staffMember: widget.staffMember,
-      ),
+      body: _buildSectionContent(activeSection),
       bottomNavigationBar: sections.length >= 2
           ? NavigationBar(
               selectedIndex: activeIndex,
@@ -284,6 +280,21 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
                 ),
               ),
             ),
+    );
+  }
+
+  Widget _buildSectionContent(OperationalSection section) {
+    if (section == OperationalSection.managerAdmin &&
+        widget.staffMember.hasRole(StaffRole.admin)) {
+      return StationProvisioningView(
+        transport: widget.transport,
+        accessToken: widget.accessToken,
+        staffMember: widget.staffMember,
+      );
+    }
+    return _OperationalPlaceholderView(
+      section: section,
+      staffMember: widget.staffMember,
     );
   }
 

@@ -43,6 +43,49 @@ class _FakeAccessTokenRecord {
   bool expired = false;
 }
 
+class _FakeStationRecord {
+  _FakeStationRecord({
+    required this.id,
+    required this.name,
+    required this.defaultView,
+    required this.idleTimeoutSeconds,
+    required this.createdAtUtc,
+    required this.updatedAtUtc,
+  });
+
+  final String id;
+  final String name;
+  final StationDefaultView defaultView;
+  final int idleTimeoutSeconds;
+  final DateTime createdAtUtc;
+  DateTime updatedAtUtc;
+  String? pairingCodeNormalized;
+  DateTime? pairingCodeExpiresAtUtc;
+  bool pairingCodeExpired = false;
+  String? deviceToken;
+  DateTime? pairedAtUtc;
+  DateTime? revokedAtUtc;
+
+  StationSummary toSummary() {
+    final status = revokedAtUtc != null
+        ? StationStatus.revoked
+        : (deviceToken != null ? StationStatus.active : StationStatus.unpaired);
+    return StationSummary(
+      id: id,
+      name: name,
+      defaultView: defaultView,
+      idleTimeoutSeconds: idleTimeoutSeconds,
+      status: status,
+      pairedAtUtc: pairedAtUtc,
+      revokedAtUtc: revokedAtUtc,
+      pairingCodeExpiresAtUtc:
+          pairingCodeExpired ? null : pairingCodeExpiresAtUtc,
+      createdAtUtc: createdAtUtc,
+      updatedAtUtc: updatedAtUtc,
+    );
+  }
+}
+
 /// In-memory transport fake at the Seam 2 API/WebSocket boundary.
 class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
   InMemoryKitchenHeroTransport.healthy({
@@ -91,7 +134,10 @@ class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
       <String, _FakeAccessTokenRecord>{};
   final Map<String, _FakeRefreshTokenRecord> _refreshTokens =
       <String, _FakeRefreshTokenRecord>{};
+  final Map<String, _FakeStationRecord> _stationsById =
+      <String, _FakeStationRecord>{};
   int _tokenSequence = 0;
+  int _stationSequence = 0;
 
   void registerStaffMember(
     StaffMemberProfile profile, {
@@ -124,6 +170,14 @@ class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
   void expireAllRefreshTokens() {
     for (final token in _refreshTokens.values) {
       token.expired = true;
+    }
+  }
+
+  void expireAllPairingCodes() {
+    for (final station in _stationsById.values) {
+      if (station.pairingCodeNormalized != null) {
+        station.pairingCodeExpired = true;
+      }
     }
   }
 
@@ -342,6 +396,283 @@ class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
       sessionType: AuthSessionType.individual,
       staffMember: account.profile,
     );
+  }
+
+  @override
+  Future<List<StationSummary>> listStations({
+    required String accessToken,
+  }) async {
+    _requireAdminAccessToken(accessToken);
+    return _stationsById.values
+        .map((record) => record.toSummary())
+        .toList(growable: false);
+  }
+
+  @override
+  Future<StationSummary> createStation({
+    required String accessToken,
+    required CreateStationRequest request,
+  }) async {
+    _requireAdminAccessToken(accessToken);
+    final trimmedName = request.name.trim();
+    if (trimmedName.isEmpty) {
+      throw const ApiException(
+        statusCode: 400,
+        error: ApiError(
+          code: ApiErrorCodes.validationError,
+          message: 'Station name is required.',
+        ),
+      );
+    }
+    if (request.idleTimeoutSeconds < minStationIdleTimeoutSeconds ||
+        request.idleTimeoutSeconds > maxStationIdleTimeoutSeconds) {
+      throw const ApiException(
+        statusCode: 400,
+        error: ApiError(
+          code: ApiErrorCodes.validationError,
+          message: 'Idle timeout must be between $minStationIdleTimeoutSeconds '
+              'and $maxStationIdleTimeoutSeconds seconds.',
+        ),
+      );
+    }
+
+    final nowUtc = DateTime.utc(2026, 12, 6, 16, ++_stationSequence);
+    final id = 'station-$_stationSequence';
+    final record = _FakeStationRecord(
+      id: id,
+      name: trimmedName,
+      defaultView: request.defaultView,
+      idleTimeoutSeconds: request.idleTimeoutSeconds,
+      createdAtUtc: nowUtc,
+      updatedAtUtc: nowUtc,
+    );
+    _stationsById[id] = record;
+    return record.toSummary();
+  }
+
+  @override
+  Future<StationPairingCode> generateStationPairingCode({
+    required String accessToken,
+    required String stationId,
+  }) async {
+    _requireAdminAccessToken(accessToken);
+    final station = _stationsById[stationId];
+    if (station == null) {
+      throw const ApiException(
+        statusCode: 404,
+        error: ApiError(
+          code: ApiErrorCodes.notFound,
+          message: 'Station not found.',
+        ),
+      );
+    }
+
+    final codeNumber = (++_tokenSequence).toString().padLeft(4, '0');
+    final rawCode = 'PAIR-$codeNumber';
+    final expiresAtUtc = DateTime.utc(2026, 12, 6, 16, 15);
+    station
+      ..pairingCodeNormalized = normalizePairingCode(rawCode)
+      ..pairingCodeExpiresAtUtc = expiresAtUtc
+      ..pairingCodeExpired = false
+      ..updatedAtUtc = DateTime.utc(2026, 12, 6, 16, 1);
+
+    return StationPairingCode(
+      stationId: station.id,
+      pairingCode: rawCode,
+      expiresAtUtc: expiresAtUtc,
+    );
+  }
+
+  @override
+  Future<StationSummary> revokeStation({
+    required String accessToken,
+    required String stationId,
+  }) async {
+    _requireAdminAccessToken(accessToken);
+    final station = _stationsById[stationId];
+    if (station == null) {
+      throw const ApiException(
+        statusCode: 404,
+        error: ApiError(
+          code: ApiErrorCodes.notFound,
+          message: 'Station not found.',
+        ),
+      );
+    }
+    final nowUtc = DateTime.utc(2026, 12, 6, 16, 20);
+    if (station.deviceToken != null) {
+      station.revokedAtUtc = nowUtc;
+    }
+    station
+      ..pairingCodeNormalized = null
+      ..pairingCodeExpiresAtUtc = null
+      ..pairingCodeExpired = false
+      ..updatedAtUtc = nowUtc;
+    return station.toSummary();
+  }
+
+  @override
+  Future<StationSession> pairStation(PairStationRequest request) async {
+    final normalized = normalizePairingCode(request.pairingCode);
+    if (normalized.isEmpty) {
+      throw const ApiException(
+        statusCode: 400,
+        error: ApiError(
+          code: ApiErrorCodes.validationError,
+          message: 'Pairing code is required.',
+        ),
+      );
+    }
+
+    _FakeStationRecord? match;
+    for (final station in _stationsById.values) {
+      if (station.pairingCodeNormalized == normalized) {
+        match = station;
+        break;
+      }
+    }
+
+    if (match == null) {
+      throw const ApiException(
+        statusCode: 401,
+        error: ApiError(
+          code: ApiErrorCodes.invalidPairingCode,
+          message: 'Invalid or already used pairing code.',
+        ),
+      );
+    }
+
+    if (match.pairingCodeExpired) {
+      match
+        ..pairingCodeNormalized = null
+        ..pairingCodeExpiresAtUtc = null
+        ..pairingCodeExpired = false;
+      throw const ApiException(
+        statusCode: 401,
+        error: ApiError(
+          code: ApiErrorCodes.pairingCodeExpired,
+          message: 'This pairing code has expired. Ask an Admin to generate a '
+              'new code.',
+        ),
+      );
+    }
+
+    final nowUtc = DateTime.utc(2026, 12, 6, 16, 5);
+    final deviceToken =
+        '${stationDeviceTokenPrefix}fake-station-token-${++_tokenSequence}';
+    match
+      ..deviceToken = deviceToken
+      ..pairedAtUtc = nowUtc
+      ..revokedAtUtc = null
+      ..pairingCodeNormalized = null
+      ..pairingCodeExpiresAtUtc = null
+      ..pairingCodeExpired = false
+      ..updatedAtUtc = nowUtc;
+
+    return StationSession(
+      deviceToken: deviceToken,
+      station: match.toSummary(),
+    );
+  }
+
+  @override
+  Future<StationSummary> fetchCurrentStation({
+    required String deviceToken,
+  }) async {
+    if (failAuthWithNetworkError) {
+      throw const ApiException(
+        statusCode: 0,
+        error: ApiError(
+          code: ApiErrorCodes.networkError,
+          message: 'Temporary network outage.',
+        ),
+      );
+    }
+
+    if (!deviceToken.startsWith(stationDeviceTokenPrefix)) {
+      throw const ApiException(
+        statusCode: 403,
+        error: ApiError(
+          code: ApiErrorCodes.stationSessionRequired,
+          message:
+              'A paired Station device session is required for this endpoint.',
+        ),
+      );
+    }
+
+    for (final station in _stationsById.values) {
+      if (station.deviceToken == deviceToken) {
+        if (station.revokedAtUtc != null) {
+          throw const ApiException(
+            statusCode: 401,
+            error: ApiError(
+              code: ApiErrorCodes.tokenRevoked,
+              message: 'Station device token has been revoked.',
+            ),
+          );
+        }
+        return station.toSummary();
+      }
+    }
+
+    throw const ApiException(
+      statusCode: 401,
+      error: ApiError(
+        code: ApiErrorCodes.unauthenticated,
+        message: 'Invalid Station device token.',
+      ),
+    );
+  }
+
+  void _requireAdminAccessToken(String accessToken) {
+    if (accessToken.startsWith(stationDeviceTokenPrefix)) {
+      throw const ApiException(
+        statusCode: 403,
+        error: ApiError(
+          code: ApiErrorCodes.individualSessionRequired,
+          message: 'An individual authenticated session is required for this '
+              'endpoint; Station tokens are not permitted.',
+        ),
+      );
+    }
+    final record = _accessTokens[accessToken];
+    if (record == null) {
+      throw const ApiException(
+        statusCode: 401,
+        error: ApiError(
+          code: ApiErrorCodes.unauthenticated,
+          message: 'Invalid access token.',
+        ),
+      );
+    }
+    if (record.expired) {
+      throw const ApiException(
+        statusCode: 401,
+        error: ApiError(
+          code: ApiErrorCodes.tokenExpired,
+          message: 'Access token has expired.',
+        ),
+      );
+    }
+    final account = _accountsById[record.staffMemberId];
+    if (account == null || !account.profile.isActive) {
+      throw const ApiException(
+        statusCode: 401,
+        error: ApiError(
+          code: ApiErrorCodes.staffDeactivated,
+          message: 'This Staff Member account has been deactivated.',
+        ),
+      );
+    }
+    if (!account.profile.hasRole(StaffRole.admin)) {
+      throw const ApiException(
+        statusCode: 403,
+        error: ApiError(
+          code: ApiErrorCodes.forbidden,
+          message: 'You do not have permission to perform this action.',
+        ),
+      );
+    }
   }
 
   AuthSession _issueSession(

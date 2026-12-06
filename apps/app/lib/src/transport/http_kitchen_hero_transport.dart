@@ -71,6 +71,82 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
   }
 
   @override
+  Future<List<StationSummary>> listStations({
+    required String accessToken,
+  }) async {
+    final json = await _sendJson(
+      method: 'GET',
+      path: '/api/v1/admin/stations',
+      accessToken: accessToken,
+    );
+    return StationListResponse.fromJson(json).stations;
+  }
+
+  @override
+  Future<StationSummary> createStation({
+    required String accessToken,
+    required CreateStationRequest request,
+  }) async {
+    final json = await _sendJson(
+      method: 'POST',
+      path: '/api/v1/admin/stations',
+      body: request.toJson(),
+      accessToken: accessToken,
+    );
+    return StationSummary.fromJson(json);
+  }
+
+  @override
+  Future<StationPairingCode> generateStationPairingCode({
+    required String accessToken,
+    required String stationId,
+  }) async {
+    final encodedId = Uri.encodeComponent(stationId);
+    final json = await _sendJson(
+      method: 'POST',
+      path: '/api/v1/admin/stations/$encodedId/pairing_code',
+      accessToken: accessToken,
+    );
+    return StationPairingCode.fromJson(json);
+  }
+
+  @override
+  Future<StationSummary> revokeStation({
+    required String accessToken,
+    required String stationId,
+  }) async {
+    final encodedId = Uri.encodeComponent(stationId);
+    final json = await _sendJson(
+      method: 'POST',
+      path: '/api/v1/admin/stations/$encodedId/revoke',
+      accessToken: accessToken,
+    );
+    return StationSummary.fromJson(json);
+  }
+
+  @override
+  Future<StationSession> pairStation(PairStationRequest request) async {
+    final json = await _sendJson(
+      method: 'POST',
+      path: '/api/v1/stations/pair',
+      body: request.toJson(),
+    );
+    return StationSession.fromJson(json);
+  }
+
+  @override
+  Future<StationSummary> fetchCurrentStation({
+    required String deviceToken,
+  }) async {
+    final json = await _sendJson(
+      method: 'GET',
+      path: '/api/v1/stations/me',
+      accessToken: deviceToken,
+    );
+    return StationSummary.fromJson(json);
+  }
+
+  @override
   void dispose() {
     if (_ownsClient) {
       _httpClient.close();

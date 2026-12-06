@@ -10,6 +10,7 @@ import 'package:kitchen_hero_api/src/config/api_config.dart';
 import 'package:kitchen_hero_api/src/database/bistro_settings_store.dart';
 import 'package:kitchen_hero_api/src/database/migration_runner.dart';
 import 'package:kitchen_hero_api/src/health/health_service.dart';
+import 'package:kitchen_hero_api/src/stations/station_service.dart';
 import 'package:kitchen_hero_api/src/storage/object_storage_client.dart';
 import 'package:postgres/postgres.dart';
 
@@ -24,6 +25,7 @@ class ApiDependencies {
     required this.jwtTokenService,
     required this.tokenGenerator,
     required this.authBootstrapService,
+    required this.stationService,
     required this.authService,
     required this.objectStorage,
     required this.healthService,
@@ -38,6 +40,7 @@ class ApiDependencies {
   final JwtTokenService jwtTokenService;
   final OpaqueTokenGenerator tokenGenerator;
   final AuthBootstrapService authBootstrapService;
+  final StationService stationService;
   final AuthService authService;
   final ObjectStorageClient objectStorage;
   final HealthService healthService;
@@ -72,12 +75,19 @@ class ApiDependencies {
       passwordHasher: passwordHasher,
       clock: resolvedClock,
     );
+    final stationService = StationService(
+      pool: pool,
+      tokenGenerator: tokenGenerator,
+      pairingCodeTtl: config.auth.stationPairingCodeTtl,
+      clock: resolvedClock,
+    );
     final authService = AuthService(
       pool: pool,
       passwordHasher: passwordHasher,
       jwtTokenService: jwtTokenService,
       tokenGenerator: tokenGenerator,
       refreshTokenTtl: config.auth.refreshTokenTtl,
+      stationService: stationService,
       clock: resolvedClock,
     );
     final objectStorage = ObjectStorageClient.fromConfig(config.objectStorage);
@@ -111,6 +121,7 @@ class ApiDependencies {
       jwtTokenService: jwtTokenService,
       tokenGenerator: tokenGenerator,
       authBootstrapService: authBootstrapService,
+      stationService: stationService,
       authService: authService,
       objectStorage: objectStorage,
       healthService: healthService,

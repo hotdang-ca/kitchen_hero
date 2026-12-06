@@ -2,16 +2,39 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:crypto/crypto.dart';
+import 'package:kitchen_hero_shared/kitchen_hero_shared.dart';
 
 /// Cryptographically secure opaque token and UUID generator + SHA-256 hasher.
 class OpaqueTokenGenerator {
   OpaqueTokenGenerator({Random? random}) : _random = random ?? Random.secure();
+
+  /// Unambiguous uppercase alphanumeric alphabet (excludes 0/O and 1/I/L).
+  static const String _pairingAlphabet = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 
   final Random _random;
 
   String generateToken({int byteLength = 32}) {
     final bytes = List<int>.generate(byteLength, (_) => _random.nextInt(256));
     return base64UrlEncode(bytes).replaceAll('=', '');
+  }
+
+  String generateStationDeviceToken() {
+    return '$stationDeviceTokenPrefix${generateToken()}';
+  }
+
+  /// Generates a short human-readable single-use pairing code (`XXXX-XXXX`).
+  String generatePairingCode() {
+    String chunk() {
+      final buffer = StringBuffer();
+      for (var i = 0; i < 4; i++) {
+        buffer.write(
+          _pairingAlphabet[_random.nextInt(_pairingAlphabet.length)],
+        );
+      }
+      return buffer.toString();
+    }
+
+    return '${chunk()}-${chunk()}';
   }
 
   String hashToken(String token) {

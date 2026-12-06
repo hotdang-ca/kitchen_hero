@@ -1,5 +1,6 @@
 import 'package:kitchen_hero_shared/src/contracts/auth_contracts.dart';
 import 'package:kitchen_hero_shared/src/contracts/health_contracts.dart';
+import 'package:kitchen_hero_shared/src/contracts/station_contracts.dart';
 
 /// Shared typed client transport boundary for Kitchen Hero API and real-time
 /// operations. Implemented by the live HTTP/WebSocket transport in production
@@ -17,6 +18,31 @@ abstract interface class KitchenHeroTransport {
 
   Future<AuthenticatedIdentity> fetchCurrentIdentity({
     required String accessToken,
+  });
+
+  Future<List<StationSummary>> listStations({
+    required String accessToken,
+  });
+
+  Future<StationSummary> createStation({
+    required String accessToken,
+    required CreateStationRequest request,
+  });
+
+  Future<StationPairingCode> generateStationPairingCode({
+    required String accessToken,
+    required String stationId,
+  });
+
+  Future<StationSummary> revokeStation({
+    required String accessToken,
+    required String stationId,
+  });
+
+  Future<StationSession> pairStation(PairStationRequest request);
+
+  Future<StationSummary> fetchCurrentStation({
+    required String deviceToken,
   });
 
   void dispose();

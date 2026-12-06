@@ -208,5 +208,166 @@ void main() {
         ]),
       );
     });
+
+    test(
+        'station provisioning and pairing methods use /api/v1/admin/stations '
+        'and /api/v1/stations endpoints with expected headers and payloads',
+        () async {
+      final seenRequests = <String>[];
+      final now = DateTime.utc(2026, 12, 6, 16);
+      final station = StationSummary(
+        id: 'station-1',
+        name: 'Main Kitchen',
+        defaultView: StationDefaultView.kitchen,
+        idleTimeoutSeconds: 60,
+        status: StationStatus.unpaired,
+        createdAtUtc: now,
+        updatedAtUtc: now,
+      );
+      final activeStation = StationSummary(
+        id: 'station-1',
+        name: 'Main Kitchen',
+        defaultView: StationDefaultView.kitchen,
+        idleTimeoutSeconds: 60,
+        status: StationStatus.active,
+        pairedAtUtc: now,
+        createdAtUtc: now,
+        updatedAtUtc: now,
+      );
+      final revokedStation = StationSummary(
+        id: 'station-1',
+        name: 'Main Kitchen',
+        defaultView: StationDefaultView.kitchen,
+        idleTimeoutSeconds: 60,
+        status: StationStatus.revoked,
+        pairedAtUtc: now,
+        revokedAtUtc: now,
+        createdAtUtc: now,
+        updatedAtUtc: now,
+      );
+
+      final client = MockClient((request) async {
+        seenRequests.add('${request.method} ${request.url.path}');
+        if (request.method == 'POST' &&
+            request.url.path == '/api/v1/admin/stations') {
+          expect(request.headers['authorization'], 'Bearer admin-token');
+          final body = jsonDecode(request.body) as Map<String, Object?>;
+          expect(body['name'], 'Main Kitchen');
+          expect(body['defaultView'], 'kitchen');
+          expect(body['idleTimeoutSeconds'], 60);
+          return http.Response(
+            jsonEncode(station.toJson()),
+            HttpStatus.created,
+          );
+        }
+        if (request.method == 'GET' &&
+            request.url.path == '/api/v1/admin/stations') {
+          expect(request.headers['authorization'], 'Bearer admin-token');
+          return http.Response(
+            jsonEncode(
+              StationListResponse(stations: <StationSummary>[station]).toJson(),
+            ),
+            HttpStatus.ok,
+          );
+        }
+        if (request.method == 'POST' &&
+            request.url.path ==
+                '/api/v1/admin/stations/station-1/pairing_code') {
+          expect(request.headers['authorization'], 'Bearer admin-token');
+          return http.Response(
+            jsonEncode(
+              StationPairingCode(
+                stationId: 'station-1',
+                pairingCode: 'ABCD-EFGH',
+                expiresAtUtc: now.add(const Duration(minutes: 15)),
+              ).toJson(),
+            ),
+            HttpStatus.ok,
+          );
+        }
+        if (request.method == 'POST' &&
+            request.url.path == '/api/v1/stations/pair') {
+          final body = jsonDecode(request.body) as Map<String, Object?>;
+          expect(body['pairingCode'], 'ABCD-EFGH');
+          return http.Response(
+            jsonEncode(
+              StationSession(
+                deviceToken: 'khs_device-1',
+                station: activeStation,
+              ).toJson(),
+            ),
+            HttpStatus.ok,
+          );
+        }
+        if (request.method == 'GET' &&
+            request.url.path == '/api/v1/stations/me') {
+          expect(request.headers['authorization'], 'Bearer khs_device-1');
+          return http.Response(
+            jsonEncode(activeStation.toJson()),
+            HttpStatus.ok,
+          );
+        }
+        if (request.method == 'POST' &&
+            request.url.path == '/api/v1/admin/stations/station-1/revoke') {
+          expect(request.headers['authorization'], 'Bearer admin-token');
+          return http.Response(
+            jsonEncode(revokedStation.toJson()),
+            HttpStatus.ok,
+          );
+        }
+        return http.Response('not found', HttpStatus.notFound);
+      });
+
+      final transport = HttpKitchenHeroTransport(
+        baseUrl: Uri.parse('http://localhost:8080'),
+        httpClient: client,
+      );
+
+      final created = await transport.createStation(
+        accessToken: 'admin-token',
+        request: const CreateStationRequest(
+          name: 'Main Kitchen',
+          defaultView: StationDefaultView.kitchen,
+        ),
+      );
+      expect(created, equals(station));
+
+      final listed = await transport.listStations(accessToken: 'admin-token');
+      expect(listed, equals(<StationSummary>[station]));
+
+      final code = await transport.generateStationPairingCode(
+        accessToken: 'admin-token',
+        stationId: 'station-1',
+      );
+      expect(code.pairingCode, 'ABCD-EFGH');
+
+      final paired = await transport.pairStation(
+        PairStationRequest(pairingCode: code.pairingCode),
+      );
+      expect(paired.deviceToken, 'khs_device-1');
+
+      final current = await transport.fetchCurrentStation(
+        deviceToken: paired.deviceToken,
+      );
+      expect(current.status, StationStatus.active);
+
+      final revoked = await transport.revokeStation(
+        accessToken: 'admin-token',
+        stationId: 'station-1',
+      );
+      expect(revoked.status, StationStatus.revoked);
+
+      expect(
+        seenRequests,
+        equals(<String>[
+          'POST /api/v1/admin/stations',
+          'GET /api/v1/admin/stations',
+          'POST /api/v1/admin/stations/station-1/pairing_code',
+          'POST /api/v1/stations/pair',
+          'GET /api/v1/stations/me',
+          'POST /api/v1/admin/stations/station-1/revoke',
+        ]),
+      );
+    });
   });
 }

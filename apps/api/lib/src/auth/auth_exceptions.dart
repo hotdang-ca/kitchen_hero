@@ -97,6 +97,14 @@ class AuthException implements Exception {
     );
   }
 
+  factory AuthException.stationSessionRequired() {
+    return const AuthException(
+      statusCode: HttpStatus.forbidden,
+      code: ApiErrorCodes.stationSessionRequired,
+      message: 'A paired Station device session is required for this endpoint.',
+    );
+  }
+
   final int statusCode;
   final String code;
   final String message;

@@ -209,5 +209,58 @@ void main() {
         expect(secondStaffRows.first[1], initialPasswordHash);
       },
     );
+
+    test(
+      'creates stations table with view check constraint and 60s default idle '
+      'timeout',
+      () async {
+        final runner = MigrationRunner(
+          migrationsDirectory: migrationsDir,
+          clock: clock.nowUtc,
+        );
+        await runner.run(pool);
+
+        final inserted = await pool.execute(
+          Sql.named('''
+            INSERT INTO stations (name, default_view)
+            VALUES (@name, @defaultView)
+            RETURNING
+              id,
+              idle_timeout_seconds,
+              pairing_code_hash,
+              pairing_code_expires_at,
+              device_token_hash,
+              paired_at,
+              revoked_at
+          '''),
+          parameters: const <String, Object?>{
+            'name': 'Main Kitchen',
+            'defaultView': 'kitchen',
+          },
+        );
+
+        expect(inserted, hasLength(1));
+        expect(inserted.first[1], 60);
+        expect(inserted.first[2], isNull);
+        expect(inserted.first[3], isNull);
+        expect(inserted.first[4], isNull);
+        expect(inserted.first[5], isNull);
+        expect(inserted.first[6], isNull);
+
+        await expectLater(
+          () => pool.execute(
+            Sql.named('''
+              INSERT INTO stations (name, default_view)
+              VALUES (@name, @defaultView)
+            '''),
+            parameters: const <String, Object?>{
+              'name': 'Invalid View Station',
+              'defaultView': 'driver',
+            },
+          ),
+          throwsA(isA<ServerException>()),
+        );
+      },
+    );
   });
 }
