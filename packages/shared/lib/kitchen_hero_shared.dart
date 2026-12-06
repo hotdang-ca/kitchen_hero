@@ -1,0 +1,7 @@
+/// Shared domain contracts, DTOs, error envelopes, and typed transport
+/// interfaces for Kitchen Hero.
+library;
+
+export 'src/contracts/api_error.dart';
+export 'src/contracts/health_contracts.dart';
+export 'src/transport/kitchen_hero_transport.dart';

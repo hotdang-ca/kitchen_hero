@@ -1,0 +1,3 @@
+# Integration tests share a single PostgreSQL test database and MinIO test
+# bucket, so test suites run sequentially to keep per-test state isolated.
+concurrency: 1

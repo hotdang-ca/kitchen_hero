@@ -1,0 +1,10 @@
+name: kitchen_hero_workspace
+publish_to: none
+
+environment:
+  sdk: ^3.6.0
+
+workspace:
+  - packages/shared
+  - apps/api
+  - apps/app

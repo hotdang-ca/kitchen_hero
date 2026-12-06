@@ -1,0 +1,125 @@
+import 'package:kitchen_hero_shared/kitchen_hero_shared.dart';
+import 'package:test/test.dart';
+
+void main() {
+  group('Health contracts JSON round-trips', () {
+    test('LivenessStatus round-trips through JSON with UTC timestamp', () {
+      final localLike = DateTime.utc(2026, 12, 6, 15, 30, 45);
+      final original = LivenessStatus(
+        status: 'ok',
+        service: 'kitchen_hero_api',
+        timestampUtc: localLike,
+      );
+
+      final json = original.toJson();
+      expect(json, <String, Object?>{
+        'status': 'ok',
+        'service': 'kitchen_hero_api',
+        'timestampUtc': '2026-12-06T15:30:45.000Z',
+      });
+
+      final decoded = LivenessStatus.fromJson(json);
+      expect(decoded, equals(original));
+      expect(decoded.timestampUtc.isUtc, isTrue);
+    });
+
+    test('ReadinessStatus round-trips through JSON with dependencies', () {
+      final original = ReadinessStatus(
+        status: 'ok',
+        service: 'kitchen_hero_api',
+        bistroName: "Shelly's Indigenous Bistro",
+        bistroTimezone: 'America/Winnipeg',
+        timestampUtc: DateTime.utc(2026, 12, 6, 16),
+        postgres: const DependencyHealth(healthy: true),
+        objectStorage: const DependencyHealth(healthy: true),
+      );
+
+      final json = original.toJson();
+      expect(json, <String, Object?>{
+        'status': 'ok',
+        'service': 'kitchen_hero_api',
+        'bistroName': "Shelly's Indigenous Bistro",
+        'bistroTimezone': 'America/Winnipeg',
+        'timestampUtc': '2026-12-06T16:00:00.000Z',
+        'dependencies': <String, Object?>{
+          'postgres': <String, Object?>{'status': 'up'},
+          'objectStorage': <String, Object?>{'status': 'up'},
+        },
+      });
+
+      final decoded = ReadinessStatus.fromJson(json);
+      expect(decoded, equals(original));
+      expect(decoded.postgres.healthy, isTrue);
+      expect(decoded.objectStorage.healthy, isTrue);
+    });
+
+    test('DependencyHealth includes diagnostic message when down', () {
+      const down = DependencyHealth(
+        healthy: false,
+        message: 'Connection refused',
+      );
+
+      final json = down.toJson();
+      expect(json, <String, Object?>{
+        'status': 'down',
+        'message': 'Connection refused',
+      });
+
+      final decoded = DependencyHealth.fromJson(json);
+      expect(decoded, equals(down));
+      expect(decoded.healthy, isFalse);
+      expect(decoded.message, 'Connection refused');
+    });
+  });
+
+  group('ApiErrorEnvelope JSON round-trips', () {
+    test('round-trips minimal error envelope without details', () {
+      const original = ApiErrorEnvelope(
+        error: ApiError(
+          code: 'not_found',
+          message: 'Route not found',
+        ),
+      );
+
+      final json = original.toJson();
+      expect(json, <String, Object?>{
+        'error': <String, Object?>{
+          'code': 'not_found',
+          'message': 'Route not found',
+        },
+      });
+
+      final decoded = ApiErrorEnvelope.fromJson(json);
+      expect(decoded, equals(original));
+      expect(decoded.error.details, isNull);
+    });
+
+    test('round-trips error envelope with structured details', () {
+      const original = ApiErrorEnvelope(
+        error: ApiError(
+          code: 'service_unavailable',
+          message: 'One or more required dependencies are unavailable.',
+          details: <String, Object?>{
+            'dependencies': <String, Object?>{
+              'postgres': <String, Object?>{'status': 'up'},
+              'objectStorage': <String, Object?>{
+                'status': 'down',
+                'message': 'Bucket not found',
+              },
+            },
+          },
+        ),
+      );
+
+      final json = original.toJson();
+      final decoded = ApiErrorEnvelope.fromJson(json);
+
+      expect(decoded.error.code, 'service_unavailable');
+      expect(
+        decoded.error.message,
+        'One or more required dependencies are unavailable.',
+      );
+      expect(decoded.error.details, equals(original.error.details));
+    });
+  });
+}

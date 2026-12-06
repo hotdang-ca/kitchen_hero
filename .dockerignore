@@ -1,0 +1,8 @@
+.git
+.scratch
+.dart_tool
+**/build
+**/.dart_frog
+apps/app
+docs
+*.md

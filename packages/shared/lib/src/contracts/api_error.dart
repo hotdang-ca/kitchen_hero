@@ -1,0 +1,131 @@
+import 'package:meta/meta.dart';
+
+@immutable
+class ApiError {
+  const ApiError({
+    required this.code,
+    required this.message,
+    this.details,
+  });
+
+  factory ApiError.fromJson(Map<String, Object?> json) {
+    final rawDetails = json['details'];
+    return ApiError(
+      code: json['code']! as String,
+      message: json['message']! as String,
+      details: rawDetails == null
+          ? null
+          : Map<String, Object?>.from(rawDetails as Map<Object?, Object?>),
+    );
+  }
+
+  final String code;
+  final String message;
+  final Map<String, Object?>? details;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'code': code,
+      'message': message,
+      if (details != null) 'details': details,
+    };
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is ApiError &&
+        other.code == code &&
+        other.message == message &&
+        _deepEquals(other.details, details);
+  }
+
+  @override
+  int get hashCode => Object.hash(code, message, _deepHash(details));
+
+  @override
+  String toString() =>
+      'ApiError(code: $code, message: $message, details: $details)';
+}
+
+@immutable
+class ApiErrorEnvelope {
+  const ApiErrorEnvelope({required this.error});
+
+  factory ApiErrorEnvelope.fromJson(Map<String, Object?> json) {
+    return ApiErrorEnvelope(
+      error: ApiError.fromJson(
+        Map<String, Object?>.from(json['error']! as Map<Object?, Object?>),
+      ),
+    );
+  }
+
+  final ApiError error;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'error': error.toJson(),
+    };
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is ApiErrorEnvelope && other.error == error;
+  }
+
+  @override
+  int get hashCode => error.hashCode;
+
+  @override
+  String toString() => 'ApiErrorEnvelope(error: $error)';
+}
+
+class ApiException implements Exception {
+  const ApiException({
+    required this.statusCode,
+    required this.error,
+  });
+
+  final int statusCode;
+  final ApiError error;
+
+  @override
+  String toString() =>
+      'ApiException(statusCode: $statusCode, code: ${error.code}, '
+      'message: ${error.message})';
+}
+
+bool _deepEquals(Object? a, Object? b) {
+  if (identical(a, b)) return true;
+  if (a is Map && b is Map) {
+    if (a.length != b.length) return false;
+    for (final entry in a.entries) {
+      if (!b.containsKey(entry.key) ||
+          !_deepEquals(entry.value, b[entry.key])) {
+        return false;
+      }
+    }
+    return true;
+  }
+  if (a is List && b is List) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (!_deepEquals(a[i], b[i])) return false;
+    }
+    return true;
+  }
+  return a == b;
+}
+
+int _deepHash(Object? value) {
+  if (value is Map) {
+    return Object.hashAllUnordered(
+      value.entries.map((e) => Object.hash(e.key, _deepHash(e.value))),
+    );
+  }
+  if (value is List) {
+    return Object.hashAll(value.map(_deepHash));
+  }
+  return value.hashCode;
+}

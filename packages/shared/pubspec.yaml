@@ -1,0 +1,16 @@
+name: kitchen_hero_shared
+description: Shared domain contracts, DTOs, error envelopes, and typed transport interfaces for Kitchen Hero.
+publish_to: none
+version: 0.1.0
+
+environment:
+  sdk: ^3.6.0
+
+resolution: workspace
+
+dependencies:
+  meta: ^1.15.0
+
+dev_dependencies:
+  test: ^1.25.0
+  very_good_analysis: ^7.0.0

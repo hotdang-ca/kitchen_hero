@@ -1,0 +1,90 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-kitchen_hero}
+      POSTGRES_TEST_DB: ${POSTGRES_TEST_DB:-kitchen_hero_test}
+      POSTGRES_USER: ${POSTGRES_USER:-kitchen_hero}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-kitchen_hero_dev}
+      TZ: UTC
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./docker/postgres/init-test-db.sh:/docker-entrypoint-initdb.d/01-init-test-db.sh:ro
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -U ${POSTGRES_USER:-kitchen_hero} -d ${POSTGRES_DB:-kitchen_hero}",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  minio:
+    image: cgr.dev/chainguard/minio:latest
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-kitchen_hero_minio}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-kitchen_hero_minio_dev}
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio_data:/data
+
+  minio-init:
+    image: cgr.dev/chainguard/minio-client:latest-dev
+    depends_on:
+      - minio
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-kitchen_hero_minio}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-kitchen_hero_minio_dev}
+      MINIO_BUCKET: ${MINIO_BUCKET:-kitchen-hero-media}
+      MINIO_TEST_BUCKET: ${MINIO_TEST_BUCKET:-kitchen-hero-media-test}
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        until mc alias set local http://minio:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD"; do
+          sleep 1
+        done
+        mc mb --ignore-existing "local/$$MINIO_BUCKET"
+        mc mb --ignore-existing "local/$$MINIO_TEST_BUCKET"
+    restart: "no"
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+    environment:
+      PORT: 8080
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: ${POSTGRES_DB:-kitchen_hero}
+      POSTGRES_USER: ${POSTGRES_USER:-kitchen_hero}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-kitchen_hero_dev}
+      MINIO_ENDPOINT: http://minio:9000
+      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:-kitchen_hero_minio}
+      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-kitchen_hero_minio_dev}
+      MINIO_BUCKET: ${MINIO_BUCKET:-kitchen-hero-media}
+      MINIO_REGION: ${MINIO_REGION:-us-east-1}
+      BISTRO_NAME: ${BISTRO_NAME:-Shelly's Indigenous Bistro}
+      BISTRO_TIMEZONE: ${BISTRO_TIMEZONE:-America/Winnipeg}
+    ports:
+      - "${API_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/api/v1/health/live"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  postgres_data:
+  minio_data:

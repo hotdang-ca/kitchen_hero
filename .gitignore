@@ -1,0 +1,29 @@
+# Dart / Flutter / Pub
+.dart_tool/
+.packages
+build/
+.dart_frog/
+pubspec.lock
+*.iml
+
+# Flutter platform build artifacts
+apps/app/.flutter-plugins
+apps/app/.flutter-plugins-dependencies
+apps/app/ios/Flutter/ephemeral/
+apps/app/ios/Pods/
+apps/app/ios/.symlinks/
+apps/app/android/.gradle/
+apps/app/android/local.properties
+apps/app/android/gradlew
+apps/app/android/gradlew.bat
+
+# Environment & secrets
+.env
+.env.local
+
+# IDE & OS
+.DS_Store
+.idea/
+.vscode/
+*.log
+coverage/

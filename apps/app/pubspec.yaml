@@ -1,0 +1,25 @@
+name: kitchen_hero_app
+description: Kitchen Hero cross-platform Flutter application (Web, Tablet, Mobile).
+publish_to: none
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.6.0
+
+resolution: workspace
+
+dependencies:
+  cupertino_icons: ^1.0.8
+  flutter:
+    sdk: flutter
+  http: ^1.2.2
+  kitchen_hero_shared: any
+  material_ui: ^1.1.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  very_good_analysis: ^7.0.0
+
+flutter:
+  uses-material-design: true
