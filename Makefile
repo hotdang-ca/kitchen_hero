@@ -1,4 +1,4 @@
-.PHONY: pub-get setup-hooks format format-check analyze build-api build-docker-api migrate test test-shared test-api test-app check up down
+.PHONY: pub-get setup-hooks format format-check analyze build-api build-docker-api migrate test test-shared test-api test-app check-static check up down
 
 pub-get:
 	flutter pub get
@@ -35,7 +35,9 @@ test-app:
 
 test: test-shared test-api test-app
 
-check: format-check analyze build-api test
+check-static: format-check analyze test-shared
+
+check: check-static build-api test-api test-app
 
 up:
 	BUILDKIT_PROGRESS=plain docker compose up -d --build --quiet-pull

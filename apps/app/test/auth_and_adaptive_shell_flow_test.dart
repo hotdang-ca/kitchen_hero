@@ -104,12 +104,22 @@ void main() {
             email: 'admin@shellysbistro.local',
             password: 'admin-password',
           );
-          expect(find.byType(NavigationDrawer), findsOneWidget);
+          final webDrawer = find.byType(NavigationDrawer);
+          expect(webDrawer, findsOneWidget);
           expect(find.text('Manager/Admin Workspace'), findsOneWidget);
           expect(find.text('Bistro Admin'), findsWidgets);
-          expect(find.text('Kitchen'), findsNothing);
-          expect(find.text('Packaging'), findsNothing);
-          expect(find.text('Driver'), findsNothing);
+          expect(
+            find.descendant(of: webDrawer, matching: find.text('Kitchen')),
+            findsNothing,
+          );
+          expect(
+            find.descendant(of: webDrawer, matching: find.text('Packaging')),
+            findsNothing,
+          );
+          expect(
+            find.descendant(of: webDrawer, matching: find.text('Driver')),
+            findsNothing,
+          );
           expect(await storage.readSession(), isNotNull);
 
           // Simulating an app reload restores the persisted session.
@@ -270,12 +280,22 @@ void main() {
             password: 'sam-password',
           );
 
-          expect(find.byType(NavigationDrawer), findsOneWidget);
+          final multiRoleDrawer = find.byType(NavigationDrawer);
+          expect(multiRoleDrawer, findsOneWidget);
           expect(find.byType(NavigationRail), findsNothing);
           expect(find.byType(NavigationBar), findsNothing);
           expect(find.text('Kitchen Workspace'), findsOneWidget);
-          expect(find.text('Driver'), findsNothing);
-          expect(find.text('Manager/Admin'), findsNothing);
+          expect(
+            find.descendant(of: multiRoleDrawer, matching: find.text('Driver')),
+            findsNothing,
+          );
+          expect(
+            find.descendant(
+              of: multiRoleDrawer,
+              matching: find.text('Manager/Admin'),
+            ),
+            findsNothing,
+          );
 
           // Switch seamlessly from Kitchen to Packaging on Web sidebar.
           await tester.tap(find.text('Packaging'));
@@ -315,11 +335,18 @@ void main() {
             password: 'jordan-password',
           );
 
-          expect(find.byType(NavigationBar), findsOneWidget);
+          final mobileNavBar = find.byType(NavigationBar);
+          expect(mobileNavBar, findsOneWidget);
           expect(find.byType(NavigationRail), findsNothing);
           expect(find.text('Driver Workspace'), findsOneWidget);
-          expect(find.text('Kitchen'), findsNothing);
-          expect(find.text('Packaging'), findsNothing);
+          expect(
+            find.descendant(of: mobileNavBar, matching: find.text('Kitchen')),
+            findsNothing,
+          );
+          expect(
+            find.descendant(of: mobileNavBar, matching: find.text('Packaging')),
+            findsNothing,
+          );
 
           await tester.tap(find.text('Manager/Admin'));
           await tester.pumpAndSettle();

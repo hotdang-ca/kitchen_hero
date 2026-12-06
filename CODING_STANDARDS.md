@@ -9,13 +9,13 @@ Judgement-call standards for `/code-review`. Mechanical formatting, strict typin
 ## Dart Frog API (`apps/api`)
 
 - **Single routing tree:** Define every HTTP and WebSocket endpoint under `apps/api/routes/` with `apps/api/main.dart` as the sole server entrypoint. Keep `ApiTestHarness` mounted against those exact route files rather than maintaining a parallel router.
-- **Typed exceptions across boundaries:** Throw domain or infrastructure `Exception` subclasses (never `StateError` or `Error`) for expected runtime failures so route and service `on Exception catch` boundaries return structured `ApiErrorEnvelope` JSON responses instead of uncaught 500s.
+- **Typed exceptions across boundaries:** Throw domain or infrastructure `Exception` subclasses (never `StateError` or `Error`) for expected runtime failures, and map them centrally in `apiMiddleware` to structured `ApiErrorEnvelope` JSON responses rather than repeating `try/catch` blocks in individual route handlers.
 - **Grouped configuration:** Group per-dependency settings into value objects (`PostgresConfig`, `ObjectStorageConfig`) inside `ApiConfig`. Test code reads `POSTGRES_TEST_DB` and `MINIO_TEST_BUCKET` via `ApiConfig.forTests`.
 - **UTC storage:** Persist and serialize all timestamps in UTC (`TIMESTAMPTZ` / `.toUtc()`). Evaluate local business-day logic against the configured IANA timezone in `bistro_settings`.
 
 ## Flutter App (`apps/app`)
 
-- **Session & device token resilience:** Clear persisted local auth or Station storage only on terminal auth rejections (`token_expired`, `token_revoked`, `token_reuse_detected`, `staff_deactivated`, `unauthenticated`). Preserve stored credentials across transient network or 5xx outages.
+- **Session & device token resilience:** Clear persisted local auth or Station storage only on terminal auth rejections (`token_expired`, `token_revoked`, `token_reuse_detected`, `staff_deactivated`, `unauthenticated`). Preserve stored credentials across transient network or 5xx outages and surface an explicit Retry action so the **Staff Member** can recover without restarting the app.
 - **Adaptive Material 3 & glove ergonomics:** Prefer standard Material 3 navigation widgets (`NavigationDrawer`, `NavigationRail`, `NavigationBar`) so Seam 2 tests assert real widgets instead of test-only layout keys. Size shared counter-tablet controls for wet or gloved hands (`>= 56px` touch targets).
 
 ## Shared Contracts (`packages/shared`)

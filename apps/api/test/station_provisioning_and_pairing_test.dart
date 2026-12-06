@@ -696,6 +696,65 @@ void main() {
             },
           );
           expect(oldTokenResp.statusCode, HttpStatus.unauthorized);
+
+          // Revoking an unpaired Station clears any pending pairing code
+          // without marking a never-paired Station as revoked.
+          final unpairedCreateResp = await harness.httpClient.post(
+            harness.uri('/api/v1/admin/stations'),
+            headers: <String, String>{
+              'content-type': 'application/json',
+              'authorization': 'Bearer ${adminSession.accessToken}',
+            },
+            body: jsonEncode(
+              const CreateStationRequest(
+                name: 'Unpaired Prep',
+                defaultView: StationDefaultView.kitchen,
+              ).toJson(),
+            ),
+          );
+          final unpairedStation = StationSummary.fromJson(
+            jsonDecode(unpairedCreateResp.body) as Map<String, Object?>,
+          );
+          final pendingCodeResp = await harness.httpClient.post(
+            harness.uri(
+              '/api/v1/admin/stations/${unpairedStation.id}/pairing_code',
+            ),
+            headers: <String, String>{
+              'authorization': 'Bearer ${adminSession.accessToken}',
+            },
+          );
+          final pendingCode = StationPairingCode.fromJson(
+            jsonDecode(pendingCodeResp.body) as Map<String, Object?>,
+          );
+
+          final revokeUnpairedResp = await harness.httpClient.post(
+            harness.uri('/api/v1/admin/stations/${unpairedStation.id}/revoke'),
+            headers: <String, String>{
+              'authorization': 'Bearer ${adminSession.accessToken}',
+            },
+          );
+          expect(revokeUnpairedResp.statusCode, HttpStatus.ok);
+          final revokedUnpaired = StationSummary.fromJson(
+            jsonDecode(revokeUnpairedResp.body) as Map<String, Object?>,
+          );
+          expect(revokedUnpaired.status, StationStatus.unpaired);
+          expect(revokedUnpaired.revokedAtUtc, isNull);
+          expect(revokedUnpaired.pairingCodeExpiresAtUtc, isNull);
+
+          final invalidatedCodeResp = await harness.httpClient.post(
+            harness.uri('/api/v1/stations/pair'),
+            headers: const <String, String>{'content-type': 'application/json'},
+            body: jsonEncode(
+              PairStationRequest(pairingCode: pendingCode.pairingCode).toJson(),
+            ),
+          );
+          expect(invalidatedCodeResp.statusCode, HttpStatus.unauthorized);
+          expect(
+            ApiErrorEnvelope.fromJson(
+              jsonDecode(invalidatedCodeResp.body) as Map<String, Object?>,
+            ).error.code,
+            ApiErrorCodes.invalidPairingCode,
+          );
         },
       );
     },
