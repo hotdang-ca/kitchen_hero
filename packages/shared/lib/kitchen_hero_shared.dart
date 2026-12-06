@@ -3,5 +3,6 @@
 library;
 
 export 'src/contracts/api_error.dart';
+export 'src/contracts/auth_contracts.dart';
 export 'src/contracts/health_contracts.dart';
 export 'src/transport/kitchen_hero_transport.dart';

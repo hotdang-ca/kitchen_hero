@@ -92,5 +92,121 @@ void main() {
         ),
       );
     });
+
+    test(
+        'loginIndividual, refreshSession, fetchCurrentIdentity, and logout '
+        'use /api/v1/auth endpoints with expected headers and payloads',
+        () async {
+      final seenRequests = <String>[];
+      final client = MockClient((request) async {
+        seenRequests.add('${request.method} ${request.url.path}');
+        if (request.url.path == '/api/v1/auth/login') {
+          final body = jsonDecode(request.body) as Map<String, Object?>;
+          expect(body['email'], 'admin@shellysbistro.local');
+          expect(body['password'], 'secret');
+          return http.Response(
+            jsonEncode(
+              AuthSession(
+                accessToken: 'access-1',
+                accessTokenExpiresAtUtc: DateTime.utc(2026, 12, 6, 16, 15),
+                refreshToken: 'refresh-1',
+                refreshTokenExpiresAtUtc: DateTime.utc(2027, 1, 5, 16),
+                staffMember: const StaffMemberProfile(
+                  id: 'staff-1',
+                  displayName: 'Bistro Admin',
+                  email: 'admin@shellysbistro.local',
+                  roles: <StaffRole>[StaffRole.admin],
+                  isActive: true,
+                ),
+              ).toJson(),
+            ),
+            HttpStatus.ok,
+          );
+        }
+        if (request.url.path == '/api/v1/auth/refresh') {
+          final body = jsonDecode(request.body) as Map<String, Object?>;
+          expect(body['refreshToken'], 'refresh-1');
+          return http.Response(
+            jsonEncode(
+              AuthSession(
+                accessToken: 'access-2',
+                accessTokenExpiresAtUtc: DateTime.utc(2026, 12, 6, 16, 30),
+                refreshToken: 'refresh-2',
+                refreshTokenExpiresAtUtc: DateTime.utc(2027, 1, 5, 16, 15),
+                staffMember: const StaffMemberProfile(
+                  id: 'staff-1',
+                  displayName: 'Bistro Admin',
+                  email: 'admin@shellysbistro.local',
+                  roles: <StaffRole>[StaffRole.admin],
+                  isActive: true,
+                ),
+              ).toJson(),
+            ),
+            HttpStatus.ok,
+          );
+        }
+        if (request.url.path == '/api/v1/auth/me') {
+          expect(request.headers['authorization'], 'Bearer access-2');
+          return http.Response(
+            jsonEncode(
+              const AuthenticatedIdentity(
+                sessionType: AuthSessionType.individual,
+                staffMember: StaffMemberProfile(
+                  id: 'staff-1',
+                  displayName: 'Bistro Admin',
+                  email: 'admin@shellysbistro.local',
+                  roles: <StaffRole>[StaffRole.admin],
+                  isActive: true,
+                ),
+              ).toJson(),
+            ),
+            HttpStatus.ok,
+          );
+        }
+        if (request.url.path == '/api/v1/auth/logout') {
+          final body = jsonDecode(request.body) as Map<String, Object?>;
+          expect(body['refreshToken'], 'refresh-2');
+          return http.Response('', HttpStatus.noContent);
+        }
+        return http.Response('not found', HttpStatus.notFound);
+      });
+
+      final transport = HttpKitchenHeroTransport(
+        baseUrl: Uri.parse('http://localhost:8080'),
+        httpClient: client,
+      );
+
+      final loggedIn = await transport.loginIndividual(
+        const IndividualLoginRequest(
+          email: 'admin@shellysbistro.local',
+          password: 'secret',
+        ),
+      );
+      expect(loggedIn.accessToken, 'access-1');
+
+      final refreshed = await transport.refreshSession(
+        RefreshSessionRequest(refreshToken: loggedIn.refreshToken),
+      );
+      expect(refreshed.refreshToken, 'refresh-2');
+
+      final identity = await transport.fetchCurrentIdentity(
+        accessToken: refreshed.accessToken,
+      );
+      expect(identity.staffMember.displayName, 'Bistro Admin');
+
+      await transport.logout(
+        LogoutRequest(refreshToken: refreshed.refreshToken),
+      );
+
+      expect(
+        seenRequests,
+        equals(<String>[
+          'POST /api/v1/auth/login',
+          'POST /api/v1/auth/refresh',
+          'GET /api/v1/auth/me',
+          'POST /api/v1/auth/logout',
+        ]),
+      );
+    });
   });
 }

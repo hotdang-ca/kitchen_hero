@@ -1,0 +1,42 @@
+import 'package:kitchen_hero_shared/kitchen_hero_shared.dart';
+import 'package:meta/meta.dart';
+
+/// Unified authenticated request principal attached to Dart Frog request
+/// context by RBAC middleware.
+@immutable
+sealed class RequestPrincipal {
+  const RequestPrincipal();
+
+  AuthSessionType get sessionType;
+
+  StaffMemberProfile? get actingStaffMember;
+}
+
+@immutable
+final class IndividualPrincipal extends RequestPrincipal {
+  const IndividualPrincipal({required this.staffMember});
+
+  final StaffMemberProfile staffMember;
+
+  @override
+  AuthSessionType get sessionType => AuthSessionType.individual;
+
+  @override
+  StaffMemberProfile get actingStaffMember => staffMember;
+}
+
+@immutable
+final class StationPrincipal extends RequestPrincipal {
+  const StationPrincipal({
+    required this.stationId,
+    this.actingStaffMember,
+  });
+
+  final String stationId;
+
+  @override
+  final StaffMemberProfile? actingStaffMember;
+
+  @override
+  AuthSessionType get sessionType => AuthSessionType.station;
+}

@@ -17,6 +17,14 @@ Future<void> main() async {
       bistroName: config.bistroName,
       bistroTimezone: config.bistroTimezone,
     );
+    await AuthBootstrapService(
+      pool: pool,
+      passwordHasher: PasswordHasher(cost: config.auth.bcryptCost),
+    ).ensureBootstrapped(
+      adminName: config.auth.bootstrapAdminName,
+      adminEmail: config.auth.bootstrapAdminEmail,
+      adminPassword: config.auth.bootstrapAdminPassword,
+    );
 
     stdout.writeln(
       'Migrations complete: ${result.appliedVersions.length} applied, '

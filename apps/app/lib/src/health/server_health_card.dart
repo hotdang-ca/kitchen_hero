@@ -1,8 +1,8 @@
 import 'package:kitchen_hero_shared/kitchen_hero_shared.dart';
 import 'package:material_ui/material_ui.dart';
 
-class HealthStatusScreen extends StatefulWidget {
-  const HealthStatusScreen({
+class ServerHealthCard extends StatefulWidget {
+  const ServerHealthCard({
     required this.transport,
     super.key,
   });
@@ -10,10 +10,10 @@ class HealthStatusScreen extends StatefulWidget {
   final KitchenHeroTransport transport;
 
   @override
-  State<HealthStatusScreen> createState() => _HealthStatusScreenState();
+  State<ServerHealthCard> createState() => _ServerHealthCardState();
 }
 
-class _HealthStatusScreenState extends State<HealthStatusScreen> {
+class _ServerHealthCardState extends State<ServerHealthCard> {
   bool _loading = true;
   ReadinessStatus? _readiness;
   String? _errorMessage;
@@ -57,42 +57,25 @@ class _HealthStatusScreenState extends State<HealthStatusScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Kitchen Hero'),
-        actions: <Widget>[
-          IconButton(
-            onPressed: _loading ? null : _refresh,
-            tooltip: 'Refresh status',
-            icon: const Icon(Icons.refresh),
-          ),
-        ],
-      ),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 480),
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Card(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: _buildBody(theme),
-              ),
-            ),
-          ),
-        ),
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: _buildBody(theme),
       ),
     );
   }
 
   Widget _buildBody(ThemeData theme) {
     if (_loading) {
-      return const Column(
-        mainAxisSize: MainAxisSize.min,
+      return const Row(
         children: <Widget>[
-          CircularProgressIndicator(),
-          SizedBox(height: 16),
-          Text('Checking server health...'),
+          SizedBox(
+            width: 20,
+            height: 20,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+          SizedBox(width: 12),
+          Expanded(child: Text('Checking server health...')),
         ],
       );
     }
@@ -108,25 +91,30 @@ class _HealthStatusScreenState extends State<HealthStatusScreen> {
               Icon(
                 Icons.check_circle,
                 color: theme.colorScheme.primary,
-                size: 28,
+                size: 24,
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 10),
               Expanded(
                 child: Text(
                   'Server Healthy',
-                  style: theme.textTheme.headlineSmall,
+                  style: theme.textTheme.titleMedium,
                 ),
+              ),
+              IconButton(
+                onPressed: _refresh,
+                tooltip: 'Refresh status',
+                icon: const Icon(Icons.refresh),
               ),
             ],
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 8),
           Text(
             readiness.bistroName,
-            style: theme.textTheme.titleMedium,
+            style: theme.textTheme.titleSmall,
           ),
           const SizedBox(height: 4),
           Text(readiness.bistroTimezone),
-          const Divider(height: 24),
+          const Divider(height: 20),
           Text(
             'PostgreSQL: ${readiness.postgres.healthy ? 'Up' : 'Down'}',
           ),
@@ -134,11 +122,6 @@ class _HealthStatusScreenState extends State<HealthStatusScreen> {
           Text(
             'Object Storage: '
             '${readiness.objectStorage.healthy ? 'Up' : 'Down'}',
-          ),
-          const SizedBox(height: 8),
-          Text(
-            'UTC: ${readiness.timestampUtc.toUtc().toIso8601String()}',
-            style: theme.textTheme.bodySmall,
           ),
         ],
       );
@@ -153,22 +136,22 @@ class _HealthStatusScreenState extends State<HealthStatusScreen> {
             Icon(
               Icons.error_outline,
               color: theme.colorScheme.error,
-              size: 28,
+              size: 24,
             ),
-            const SizedBox(width: 12),
+            const SizedBox(width: 10),
             Expanded(
               child: Text(
                 'Server Unreachable',
-                style: theme.textTheme.headlineSmall,
+                style: theme.textTheme.titleMedium,
               ),
             ),
           ],
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 8),
         Text(
           _errorMessage ?? 'Unable to connect to the Kitchen Hero server.',
         ),
-        const SizedBox(height: 20),
+        const SizedBox(height: 16),
         FilledButton.icon(
           onPressed: _refresh,
           icon: const Icon(Icons.refresh),

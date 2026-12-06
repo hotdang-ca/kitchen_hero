@@ -77,6 +77,12 @@ services:
       MINIO_REGION: ${MINIO_REGION:-us-east-1}
       BISTRO_NAME: ${BISTRO_NAME:-Shelly's Indigenous Bistro}
       BISTRO_TIMEZONE: ${BISTRO_TIMEZONE:-America/Winnipeg}
+      AUTH_JWT_SECRET: ${AUTH_JWT_SECRET:-kitchen-hero-dev-jwt-secret-change-in-production}
+      AUTH_ACCESS_TOKEN_TTL_SECONDS: ${AUTH_ACCESS_TOKEN_TTL_SECONDS:-900}
+      AUTH_REFRESH_TOKEN_TTL_SECONDS: ${AUTH_REFRESH_TOKEN_TTL_SECONDS:-2592000}
+      BOOTSTRAP_ADMIN_NAME: ${BOOTSTRAP_ADMIN_NAME:-Bistro Admin}
+      BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-admin@shellysbistro.local}
+      BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-admin-dev-password}
     ports:
       - "${API_PORT:-8080}:8080"
     healthcheck:

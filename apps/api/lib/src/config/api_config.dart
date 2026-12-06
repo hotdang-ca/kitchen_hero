@@ -72,11 +72,54 @@ class ObjectStorageConfig {
 }
 
 @immutable
+class AuthConfig {
+  const AuthConfig({
+    required this.jwtSecret,
+    required this.accessTokenTtl,
+    required this.refreshTokenTtl,
+    required this.bcryptCost,
+    required this.bootstrapAdminName,
+    required this.bootstrapAdminEmail,
+    required this.bootstrapAdminPassword,
+  });
+
+  final String jwtSecret;
+  final Duration accessTokenTtl;
+  final Duration refreshTokenTtl;
+  final int bcryptCost;
+  final String bootstrapAdminName;
+  final String bootstrapAdminEmail;
+  final String bootstrapAdminPassword;
+
+  AuthConfig copyWith({
+    String? jwtSecret,
+    Duration? accessTokenTtl,
+    Duration? refreshTokenTtl,
+    int? bcryptCost,
+    String? bootstrapAdminName,
+    String? bootstrapAdminEmail,
+    String? bootstrapAdminPassword,
+  }) {
+    return AuthConfig(
+      jwtSecret: jwtSecret ?? this.jwtSecret,
+      accessTokenTtl: accessTokenTtl ?? this.accessTokenTtl,
+      refreshTokenTtl: refreshTokenTtl ?? this.refreshTokenTtl,
+      bcryptCost: bcryptCost ?? this.bcryptCost,
+      bootstrapAdminName: bootstrapAdminName ?? this.bootstrapAdminName,
+      bootstrapAdminEmail: bootstrapAdminEmail ?? this.bootstrapAdminEmail,
+      bootstrapAdminPassword:
+          bootstrapAdminPassword ?? this.bootstrapAdminPassword,
+    );
+  }
+}
+
+@immutable
 class ApiConfig {
   const ApiConfig({
     required this.port,
     required this.postgres,
     required this.objectStorage,
+    required this.auth,
     required this.bistroName,
     required this.bistroTimezone,
   });
@@ -88,6 +131,7 @@ class ApiConfig {
       defaultDatabase: 'kitchen_hero',
       bucketKey: 'MINIO_BUCKET',
       defaultBucket: 'kitchen-hero-media',
+      defaultBcryptCost: 10,
     );
   }
 
@@ -98,6 +142,7 @@ class ApiConfig {
       defaultDatabase: 'kitchen_hero_test',
       bucketKey: 'MINIO_TEST_BUCKET',
       defaultBucket: 'kitchen-hero-media-test',
+      defaultBcryptCost: 4,
     );
   }
 
@@ -107,6 +152,7 @@ class ApiConfig {
     required String defaultDatabase,
     required String bucketKey,
     required String defaultBucket,
+    required int defaultBcryptCost,
   }) {
     String read(String key, String fallback) {
       final value = env[key]?.trim();
@@ -136,6 +182,28 @@ class ApiConfig {
         bucket: read(bucketKey, defaultBucket),
         region: read('MINIO_REGION', 'us-east-1'),
       ),
+      auth: AuthConfig(
+        jwtSecret: read(
+          'AUTH_JWT_SECRET',
+          'kitchen-hero-dev-jwt-secret-change-in-production',
+        ),
+        accessTokenTtl: Duration(
+          seconds: int.parse(read('AUTH_ACCESS_TOKEN_TTL_SECONDS', '900')),
+        ),
+        refreshTokenTtl: Duration(
+          seconds: int.parse(
+            read('AUTH_REFRESH_TOKEN_TTL_SECONDS', '2592000'),
+          ),
+        ),
+        bcryptCost: int.parse(
+          read('AUTH_BCRYPT_COST', '$defaultBcryptCost'),
+        ),
+        bootstrapAdminName: read('BOOTSTRAP_ADMIN_NAME', 'Bistro Admin'),
+        bootstrapAdminEmail:
+            read('BOOTSTRAP_ADMIN_EMAIL', 'admin@shellysbistro.local'),
+        bootstrapAdminPassword:
+            read('BOOTSTRAP_ADMIN_PASSWORD', 'admin-dev-password'),
+      ),
       bistroName: read('BISTRO_NAME', "Shelly's Indigenous Bistro"),
       bistroTimezone: read('BISTRO_TIMEZONE', 'America/Winnipeg'),
     );
@@ -144,6 +212,7 @@ class ApiConfig {
   final int port;
   final PostgresConfig postgres;
   final ObjectStorageConfig objectStorage;
+  final AuthConfig auth;
   final String bistroName;
   final String bistroTimezone;
 
@@ -151,6 +220,7 @@ class ApiConfig {
     int? port,
     PostgresConfig? postgres,
     ObjectStorageConfig? objectStorage,
+    AuthConfig? auth,
     String? bistroName,
     String? bistroTimezone,
   }) {
@@ -158,6 +228,7 @@ class ApiConfig {
       port: port ?? this.port,
       postgres: postgres ?? this.postgres,
       objectStorage: objectStorage ?? this.objectStorage,
+      auth: auth ?? this.auth,
       bistroName: bistroName ?? this.bistroName,
       bistroTimezone: bistroTimezone ?? this.bistroTimezone,
     );

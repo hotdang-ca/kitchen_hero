@@ -19,14 +19,55 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
 
   @override
   Future<LivenessStatus> checkLiveness() async {
-    final json = await _getJson('/api/v1/health/live');
+    final json = await _sendJson(method: 'GET', path: '/api/v1/health/live');
     return LivenessStatus.fromJson(json);
   }
 
   @override
   Future<ReadinessStatus> checkReadiness() async {
-    final json = await _getJson('/api/v1/health/ready');
+    final json = await _sendJson(method: 'GET', path: '/api/v1/health/ready');
     return ReadinessStatus.fromJson(json);
+  }
+
+  @override
+  Future<AuthSession> loginIndividual(IndividualLoginRequest request) async {
+    final json = await _sendJson(
+      method: 'POST',
+      path: '/api/v1/auth/login',
+      body: request.toJson(),
+    );
+    return AuthSession.fromJson(json);
+  }
+
+  @override
+  Future<AuthSession> refreshSession(RefreshSessionRequest request) async {
+    final json = await _sendJson(
+      method: 'POST',
+      path: '/api/v1/auth/refresh',
+      body: request.toJson(),
+    );
+    return AuthSession.fromJson(json);
+  }
+
+  @override
+  Future<void> logout(LogoutRequest request) async {
+    await _sendNoContent(
+      method: 'POST',
+      path: '/api/v1/auth/logout',
+      body: request.toJson(),
+    );
+  }
+
+  @override
+  Future<AuthenticatedIdentity> fetchCurrentIdentity({
+    required String accessToken,
+  }) async {
+    final json = await _sendJson(
+      method: 'GET',
+      path: '/api/v1/auth/me',
+      accessToken: accessToken,
+    );
+    return AuthenticatedIdentity.fromJson(json);
   }
 
   @override
@@ -36,21 +77,18 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
     }
   }
 
-  Future<Map<String, Object?>> _getJson(String path) async {
-    final uri = baseUrl.resolve(path);
-    final http.Response response;
-    try {
-      response = await _httpClient.get(uri).timeout(_requestTimeout);
-    } on Exception catch (error) {
-      throw ApiException(
-        statusCode: 0,
-        error: ApiError(
-          code: ApiErrorCodes.networkError,
-          message: 'Unable to reach Kitchen Hero API: $error',
-        ),
-      );
-    }
-
+  Future<Map<String, Object?>> _sendJson({
+    required String method,
+    required String path,
+    Map<String, Object?>? body,
+    String? accessToken,
+  }) async {
+    final response = await _execute(
+      method: method,
+      path: path,
+      body: body,
+      accessToken: accessToken,
+    );
     final decoded = _tryDecodeJsonMap(response.body);
 
     if (response.statusCode >= 200 && response.statusCode < 300) {
@@ -66,19 +104,88 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
       return decoded;
     }
 
+    _throwResponseError(response.statusCode, decoded);
+  }
+
+  Future<void> _sendNoContent({
+    required String method,
+    required String path,
+    Map<String, Object?>? body,
+    String? accessToken,
+  }) async {
+    final response = await _execute(
+      method: method,
+      path: path,
+      body: body,
+      accessToken: accessToken,
+    );
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return;
+    }
+    _throwResponseError(
+      response.statusCode,
+      _tryDecodeJsonMap(response.body),
+    );
+  }
+
+  Future<http.Response> _execute({
+    required String method,
+    required String path,
+    Map<String, Object?>? body,
+    String? accessToken,
+  }) async {
+    final uri = baseUrl.resolve(path);
+    final headers = <String, String>{
+      if (body != null) 'content-type': 'application/json',
+      if (accessToken != null) 'authorization': 'Bearer $accessToken',
+    };
+
+    try {
+      return switch (method) {
+        'GET' =>
+          await _httpClient.get(uri, headers: headers).timeout(_requestTimeout),
+        'POST' => await _httpClient
+            .post(
+              uri,
+              headers: headers,
+              body: body == null ? null : jsonEncode(body),
+            )
+            .timeout(_requestTimeout),
+        _ => throw ApiException(
+            statusCode: 0,
+            error: ApiError(
+              code: ApiErrorCodes.methodNotAllowed,
+              message: 'Unsupported HTTP method: $method',
+            ),
+          ),
+      };
+    } on ApiException {
+      rethrow;
+    } on Exception catch (error) {
+      throw ApiException(
+        statusCode: 0,
+        error: ApiError(
+          code: ApiErrorCodes.networkError,
+          message: 'Unable to reach Kitchen Hero API: $error',
+        ),
+      );
+    }
+  }
+
+  Never _throwResponseError(int statusCode, Map<String, Object?>? decoded) {
     if (decoded != null && decoded['error'] is Map) {
       final envelope = ApiErrorEnvelope.fromJson(decoded);
       throw ApiException(
-        statusCode: response.statusCode,
+        statusCode: statusCode,
         error: envelope.error,
       );
     }
 
     throw ApiException(
-      statusCode: response.statusCode,
+      statusCode: statusCode,
       error: ApiError(
-        code: 'http_${response.statusCode}',
-        message: 'Server returned HTTP ${response.statusCode}.',
+        code: 'http_$statusCode',
+        message: 'Server returned HTTP $statusCode.',
       ),
     );
   }

@@ -1,9 +1,20 @@
 import 'package:meta/meta.dart';
 
 abstract final class ApiErrorCodes {
+  static const String badRequest = 'bad_request';
+  static const String validationError = 'validation_error';
+  static const String invalidCredentials = 'invalid_credentials';
+  static const String unauthenticated = 'unauthenticated';
+  static const String tokenExpired = 'token_expired';
+  static const String tokenRevoked = 'token_revoked';
+  static const String tokenReuseDetected = 'token_reuse_detected';
+  static const String staffDeactivated = 'staff_deactivated';
+  static const String forbidden = 'forbidden';
+  static const String individualSessionRequired = 'individual_session_required';
   static const String serviceUnavailable = 'service_unavailable';
   static const String notFound = 'not_found';
   static const String methodNotAllowed = 'method_not_allowed';
+  static const String internalError = 'internal_error';
   static const String networkError = 'network_error';
   static const String invalidResponse = 'invalid_response';
 }

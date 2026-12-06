@@ -1,5 +1,10 @@
 import 'dart:io';
 
+import 'package:kitchen_hero_api/src/auth/auth_bootstrap_service.dart';
+import 'package:kitchen_hero_api/src/auth/auth_service.dart';
+import 'package:kitchen_hero_api/src/auth/jwt_token_service.dart';
+import 'package:kitchen_hero_api/src/auth/opaque_token_generator.dart';
+import 'package:kitchen_hero_api/src/auth/password_hasher.dart';
 import 'package:kitchen_hero_api/src/clock.dart';
 import 'package:kitchen_hero_api/src/config/api_config.dart';
 import 'package:kitchen_hero_api/src/database/bistro_settings_store.dart';
@@ -15,6 +20,11 @@ class ApiDependencies {
     required this.pool,
     required this.migrationRunner,
     required this.bistroSettingsStore,
+    required this.passwordHasher,
+    required this.jwtTokenService,
+    required this.tokenGenerator,
+    required this.authBootstrapService,
+    required this.authService,
     required this.objectStorage,
     required this.healthService,
   });
@@ -24,6 +34,11 @@ class ApiDependencies {
   final Pool<void> pool;
   final MigrationRunner migrationRunner;
   final BistroSettingsStore bistroSettingsStore;
+  final PasswordHasher passwordHasher;
+  final JwtTokenService jwtTokenService;
+  final OpaqueTokenGenerator tokenGenerator;
+  final AuthBootstrapService authBootstrapService;
+  final AuthService authService;
   final ObjectStorageClient objectStorage;
   final HealthService healthService;
 
@@ -45,6 +60,26 @@ class ApiDependencies {
       pool: pool,
       clock: resolvedClock,
     );
+    final passwordHasher = PasswordHasher(cost: config.auth.bcryptCost);
+    final jwtTokenService = JwtTokenService(
+      secret: config.auth.jwtSecret,
+      accessTokenTtl: config.auth.accessTokenTtl,
+      clock: resolvedClock,
+    );
+    final tokenGenerator = OpaqueTokenGenerator();
+    final authBootstrapService = AuthBootstrapService(
+      pool: pool,
+      passwordHasher: passwordHasher,
+      clock: resolvedClock,
+    );
+    final authService = AuthService(
+      pool: pool,
+      passwordHasher: passwordHasher,
+      jwtTokenService: jwtTokenService,
+      tokenGenerator: tokenGenerator,
+      refreshTokenTtl: config.auth.refreshTokenTtl,
+      clock: resolvedClock,
+    );
     final objectStorage = ObjectStorageClient.fromConfig(config.objectStorage);
     final healthService = HealthService(
       pool: pool,
@@ -59,6 +94,11 @@ class ApiDependencies {
         bistroName: config.bistroName,
         bistroTimezone: config.bistroTimezone,
       );
+      await authBootstrapService.ensureBootstrapped(
+        adminName: config.auth.bootstrapAdminName,
+        adminEmail: config.auth.bootstrapAdminEmail,
+        adminPassword: config.auth.bootstrapAdminPassword,
+      );
     }
 
     return ApiDependencies._(
@@ -67,6 +107,11 @@ class ApiDependencies {
       pool: pool,
       migrationRunner: migrationRunner,
       bistroSettingsStore: bistroSettingsStore,
+      passwordHasher: passwordHasher,
+      jwtTokenService: jwtTokenService,
+      tokenGenerator: tokenGenerator,
+      authBootstrapService: authBootstrapService,
+      authService: authService,
       objectStorage: objectStorage,
       healthService: healthService,
     );

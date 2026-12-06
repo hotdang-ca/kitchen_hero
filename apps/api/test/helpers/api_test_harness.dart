@@ -5,6 +5,11 @@ import 'package:http/http.dart' as http;
 import 'package:kitchen_hero_api/kitchen_hero_api.dart';
 
 import '../../routes/_middleware.dart' as root_middleware;
+import '../../routes/api/v1/admin/bootstrap.dart' as admin_bootstrap_route;
+import '../../routes/api/v1/auth/login.dart' as auth_login_route;
+import '../../routes/api/v1/auth/logout.dart' as auth_logout_route;
+import '../../routes/api/v1/auth/me.dart' as auth_me_route;
+import '../../routes/api/v1/auth/refresh.dart' as auth_refresh_route;
 import '../../routes/api/v1/health/live.dart' as health_live_route;
 import '../../routes/api/v1/health/ready.dart' as health_ready_route;
 
@@ -73,6 +78,26 @@ class ApiTestHarness {
 
   static final Map<String, ({String path, Handler handler})> _mountedRoutes =
       <String, ({String path, Handler handler})>{
+    'api/v1/admin/bootstrap.dart': (
+      path: '/api/v1/admin/bootstrap',
+      handler: admin_bootstrap_route.onRequest,
+    ),
+    'api/v1/auth/login.dart': (
+      path: '/api/v1/auth/login',
+      handler: auth_login_route.onRequest,
+    ),
+    'api/v1/auth/logout.dart': (
+      path: '/api/v1/auth/logout',
+      handler: auth_logout_route.onRequest,
+    ),
+    'api/v1/auth/me.dart': (
+      path: '/api/v1/auth/me',
+      handler: auth_me_route.onRequest,
+    ),
+    'api/v1/auth/refresh.dart': (
+      path: '/api/v1/auth/refresh',
+      handler: auth_refresh_route.onRequest,
+    ),
     'api/v1/health/live.dart': (
       path: '/api/v1/health/live',
       handler: health_live_route.onRequest,
@@ -122,6 +147,11 @@ class ApiTestHarness {
       await dependencies.bistroSettingsStore.ensureConfigured(
         bistroName: dependencies.config.bistroName,
         bistroTimezone: dependencies.config.bistroTimezone,
+      );
+      await dependencies.authBootstrapService.ensureBootstrapped(
+        adminName: dependencies.config.auth.bootstrapAdminName,
+        adminEmail: dependencies.config.auth.bootstrapAdminEmail,
+        adminPassword: dependencies.config.auth.bootstrapAdminPassword,
       );
     }
 
