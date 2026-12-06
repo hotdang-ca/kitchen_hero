@@ -9,12 +9,8 @@ void main() {
   late MutableClock clock;
 
   setUpAll(() async {
-    final config = ApiConfig.fromEnvironment(
-      Platform.environment,
-      defaultDatabase: 'kitchen_hero_test',
-      defaultBucket: 'kitchen-hero-media-test',
-    );
-    pool = createPostgresPool(config);
+    final config = ApiConfig.forTests(Platform.environment);
+    pool = createPostgresPool(config.postgres);
   });
 
   tearDownAll(() async {

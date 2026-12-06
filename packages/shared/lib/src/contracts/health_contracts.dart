@@ -1,5 +1,11 @@
 import 'package:meta/meta.dart';
 
+abstract final class HealthStatuses {
+  static const String ok = 'ok';
+  static const String up = 'up';
+  static const String down = 'down';
+}
+
 @immutable
 class LivenessStatus {
   const LivenessStatus({
@@ -51,7 +57,7 @@ class DependencyHealth {
   factory DependencyHealth.fromJson(Map<String, Object?> json) {
     final status = json['status']! as String;
     return DependencyHealth(
-      healthy: status == 'up',
+      healthy: status == HealthStatuses.up,
       message: json['message'] as String?,
     );
   }
@@ -61,7 +67,7 @@ class DependencyHealth {
 
   Map<String, Object?> toJson() {
     return <String, Object?>{
-      'status': healthy ? 'up' : 'down',
+      'status': healthy ? HealthStatuses.up : HealthStatuses.down,
       if (message != null) 'message': message,
     };
   }
@@ -122,7 +128,7 @@ class ReadinessStatus {
   final DependencyHealth objectStorage;
 
   bool get isReady =>
-      status == 'ok' && postgres.healthy && objectStorage.healthy;
+      status == HealthStatuses.ok && postgres.healthy && objectStorage.healthy;
 
   Map<String, Object?> toJson() {
     return <String, Object?>{

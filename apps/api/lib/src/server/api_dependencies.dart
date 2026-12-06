@@ -34,7 +34,7 @@ class ApiDependencies {
     bool skipDatabaseBootstrap = false,
   }) async {
     final resolvedClock = clock ?? systemClock;
-    final pool = createPostgresPool(config);
+    final pool = createPostgresPool(config.postgres);
     final resolvedMigrationsDir =
         migrationsDirectory ?? resolveDefaultMigrationsDirectory();
     final migrationRunner = MigrationRunner(
@@ -45,13 +45,7 @@ class ApiDependencies {
       pool: pool,
       clock: resolvedClock,
     );
-    final objectStorage = ObjectStorageClient(
-      endpoint: config.minioEndpoint,
-      accessKey: config.minioAccessKey,
-      secretKey: config.minioSecretKey,
-      bucket: config.minioBucket,
-      region: config.minioRegion,
-    );
+    final objectStorage = ObjectStorageClient.fromConfig(config.objectStorage);
     final healthService = HealthService(
       pool: pool,
       bistroSettingsStore: bistroSettingsStore,

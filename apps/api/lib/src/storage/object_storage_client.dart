@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
+import 'package:kitchen_hero_api/src/config/api_config.dart';
 
 class ObjectStorageException implements Exception {
   const ObjectStorageException(this.message, {this.statusCode});
@@ -28,6 +29,22 @@ class ObjectStorageClient {
   })  : _httpClient = httpClient ?? http.Client(),
         _ownsClient = httpClient == null,
         _requestTimeout = requestTimeout;
+
+  factory ObjectStorageClient.fromConfig(
+    ObjectStorageConfig config, {
+    http.Client? httpClient,
+    Duration requestTimeout = const Duration(seconds: 5),
+  }) {
+    return ObjectStorageClient(
+      endpoint: config.endpoint,
+      accessKey: config.accessKey,
+      secretKey: config.secretKey,
+      bucket: config.bucket,
+      region: config.region,
+      httpClient: httpClient,
+      requestTimeout: requestTimeout,
+    );
+  }
 
   static const String _emptyPayloadHash =
       'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';

@@ -7,6 +7,23 @@ import 'package:test/test.dart';
 
 import 'helpers/api_test_harness.dart';
 
+({DependencyHealth postgres, DependencyHealth objectStorage})
+    _decodeDependencies(ApiErrorEnvelope envelope) {
+  final deps = Map<String, Object?>.from(
+    envelope.error.details!['dependencies']! as Map<Object?, Object?>,
+  );
+  return (
+    postgres: DependencyHealth.fromJson(
+      Map<String, Object?>.from(deps['postgres']! as Map<Object?, Object?>),
+    ),
+    objectStorage: DependencyHealth.fromJson(
+      Map<String, Object?>.from(
+        deps['objectStorage']! as Map<Object?, Object?>,
+      ),
+    ),
+  );
+}
+
 void main() {
   group('Health API endpoints (Seam 1: live HTTP + Postgres + MinIO)', () {
     late ApiTestHarness harness;
@@ -38,7 +55,7 @@ void main() {
       final body = jsonDecode(response.body) as Map<String, Object?>;
       final status = LivenessStatus.fromJson(body);
 
-      expect(status.status, 'ok');
+      expect(status.status, HealthStatuses.ok);
       expect(status.service, 'kitchen_hero_api');
       expect(status.timestampUtc, equals(DateTime.utc(2026, 12, 6, 15, 12)));
     });
@@ -74,7 +91,9 @@ void main() {
       () async {
         final brokenMinioHarness = await ApiTestHarness.start(
           configOverride: (config) => config.copyWith(
-            minioBucket: 'nonexistent-bucket-for-health-test',
+            objectStorage: config.objectStorage.copyWith(
+              bucket: 'nonexistent-bucket-for-health-test',
+            ),
           ),
           skipBucketReset: true,
         );
@@ -88,24 +107,11 @@ void main() {
         final body = jsonDecode(response.body) as Map<String, Object?>;
         final envelope = ApiErrorEnvelope.fromJson(body);
 
-        expect(envelope.error.code, 'service_unavailable');
-        expect(envelope.error.details, isNotNull);
-
-        final deps = Map<String, Object?>.from(
-          envelope.error.details!['dependencies']! as Map<Object?, Object?>,
-        );
-        final pg = DependencyHealth.fromJson(
-          Map<String, Object?>.from(deps['postgres']! as Map<Object?, Object?>),
-        );
-        final s3 = DependencyHealth.fromJson(
-          Map<String, Object?>.from(
-            deps['objectStorage']! as Map<Object?, Object?>,
-          ),
-        );
-
-        expect(pg.healthy, isTrue);
-        expect(s3.healthy, isFalse);
-        expect(s3.message, isNotEmpty);
+        expect(envelope.error.code, ApiErrorCodes.serviceUnavailable);
+        final deps = _decodeDependencies(envelope);
+        expect(deps.postgres.healthy, isTrue);
+        expect(deps.objectStorage.healthy, isFalse);
+        expect(deps.objectStorage.message, isNotEmpty);
       },
     );
 
@@ -114,7 +120,9 @@ void main() {
       'PostgreSQL is unavailable',
       () async {
         final brokenPgHarness = await ApiTestHarness.start(
-          configOverride: (config) => config.copyWith(postgresPort: 1),
+          configOverride: (config) => config.copyWith(
+            postgres: config.postgres.copyWith(port: 1),
+          ),
           skipDatabaseBootstrap: true,
         );
         addTearDown(brokenPgHarness.dispose);
@@ -127,22 +135,33 @@ void main() {
         final body = jsonDecode(response.body) as Map<String, Object?>;
         final envelope = ApiErrorEnvelope.fromJson(body);
 
-        expect(envelope.error.code, 'service_unavailable');
-        final deps = Map<String, Object?>.from(
-          envelope.error.details!['dependencies']! as Map<Object?, Object?>,
-        );
-        final pg = DependencyHealth.fromJson(
-          Map<String, Object?>.from(deps['postgres']! as Map<Object?, Object?>),
-        );
-        final s3 = DependencyHealth.fromJson(
-          Map<String, Object?>.from(
-            deps['objectStorage']! as Map<Object?, Object?>,
-          ),
+        expect(envelope.error.code, ApiErrorCodes.serviceUnavailable);
+        final deps = _decodeDependencies(envelope);
+        expect(deps.postgres.healthy, isFalse);
+        expect(deps.postgres.message, isNotEmpty);
+        expect(deps.objectStorage.healthy, isTrue);
+      },
+    );
+
+    test(
+      'GET /api/v1/health/ready returns 503 structured ApiErrorEnvelope when '
+      'bistro_settings is not initialized',
+      () async {
+        await harness.dependencies.pool.execute('DELETE FROM bistro_settings');
+
+        final response = await harness.httpClient.get(
+          harness.uri('/api/v1/health/ready'),
         );
 
-        expect(pg.healthy, isFalse);
-        expect(pg.message, isNotEmpty);
-        expect(s3.healthy, isTrue);
+        expect(response.statusCode, HttpStatus.serviceUnavailable);
+        final body = jsonDecode(response.body) as Map<String, Object?>;
+        final envelope = ApiErrorEnvelope.fromJson(body);
+
+        expect(envelope.error.code, ApiErrorCodes.serviceUnavailable);
+        final deps = _decodeDependencies(envelope);
+        expect(deps.postgres.healthy, isFalse);
+        expect(deps.postgres.message, contains('bistro_settings'));
+        expect(deps.objectStorage.healthy, isTrue);
       },
     );
 
@@ -152,7 +171,7 @@ void main() {
       expect(response.statusCode, HttpStatus.notFound);
       final body = jsonDecode(response.body) as Map<String, Object?>;
       final envelope = ApiErrorEnvelope.fromJson(body);
-      expect(envelope.error.code, 'not_found');
+      expect(envelope.error.code, ApiErrorCodes.notFound);
     });
   });
 }

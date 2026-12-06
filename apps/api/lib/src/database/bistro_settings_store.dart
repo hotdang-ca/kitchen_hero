@@ -11,6 +11,13 @@ class InvalidTimezoneException implements Exception {
   String toString() => 'Invalid IANA timezone: $timezone';
 }
 
+class BistroSettingsNotInitializedException implements Exception {
+  const BistroSettingsNotInitializedException();
+
+  @override
+  String toString() => 'bistro_settings has not been initialized.';
+}
+
 @immutable
 class BistroSettings {
   const BistroSettings({
@@ -89,7 +96,7 @@ class BistroSettingsStore {
       'FROM bistro_settings WHERE id = 1',
     );
     if (rows.isEmpty) {
-      throw StateError('bistro_settings has not been initialized.');
+      throw const BistroSettingsNotInitializedException();
     }
     return _rowToSettings(rows.first);
   }

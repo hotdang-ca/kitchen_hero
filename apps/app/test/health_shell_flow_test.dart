@@ -44,7 +44,7 @@ void main() {
         expect(find.text('Server Unreachable'), findsOneWidget);
         expect(find.textContaining('Connection refused'), findsOneWidget);
 
-        // Server recovers; user taps Retry.
+        // Server recovers; Staff Member taps Retry.
         transport.setHealthy(
           ReadinessStatus(
             status: 'ok',

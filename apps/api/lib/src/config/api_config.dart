@@ -2,28 +2,111 @@ import 'package:meta/meta.dart';
 import 'package:postgres/postgres.dart';
 
 @immutable
+class PostgresConfig {
+  const PostgresConfig({
+    required this.host,
+    required this.port,
+    required this.database,
+    required this.username,
+    required this.password,
+    required this.sslMode,
+  });
+
+  final String host;
+  final int port;
+  final String database;
+  final String username;
+  final String password;
+  final SslMode sslMode;
+
+  PostgresConfig copyWith({
+    String? host,
+    int? port,
+    String? database,
+    String? username,
+    String? password,
+    SslMode? sslMode,
+  }) {
+    return PostgresConfig(
+      host: host ?? this.host,
+      port: port ?? this.port,
+      database: database ?? this.database,
+      username: username ?? this.username,
+      password: password ?? this.password,
+      sslMode: sslMode ?? this.sslMode,
+    );
+  }
+}
+
+@immutable
+class ObjectStorageConfig {
+  const ObjectStorageConfig({
+    required this.endpoint,
+    required this.accessKey,
+    required this.secretKey,
+    required this.bucket,
+    required this.region,
+  });
+
+  final Uri endpoint;
+  final String accessKey;
+  final String secretKey;
+  final String bucket;
+  final String region;
+
+  ObjectStorageConfig copyWith({
+    Uri? endpoint,
+    String? accessKey,
+    String? secretKey,
+    String? bucket,
+    String? region,
+  }) {
+    return ObjectStorageConfig(
+      endpoint: endpoint ?? this.endpoint,
+      accessKey: accessKey ?? this.accessKey,
+      secretKey: secretKey ?? this.secretKey,
+      bucket: bucket ?? this.bucket,
+      region: region ?? this.region,
+    );
+  }
+}
+
+@immutable
 class ApiConfig {
   const ApiConfig({
     required this.port,
-    required this.postgresHost,
-    required this.postgresPort,
-    required this.postgresDatabase,
-    required this.postgresUser,
-    required this.postgresPassword,
-    required this.postgresSslMode,
-    required this.minioEndpoint,
-    required this.minioAccessKey,
-    required this.minioSecretKey,
-    required this.minioBucket,
-    required this.minioRegion,
+    required this.postgres,
+    required this.objectStorage,
     required this.bistroName,
     required this.bistroTimezone,
   });
 
-  factory ApiConfig.fromEnvironment(
+  factory ApiConfig.fromEnvironment(Map<String, String> env) {
+    return ApiConfig._fromEnvironment(
+      env,
+      databaseKey: 'POSTGRES_DB',
+      defaultDatabase: 'kitchen_hero',
+      bucketKey: 'MINIO_BUCKET',
+      defaultBucket: 'kitchen-hero-media',
+    );
+  }
+
+  factory ApiConfig.forTests(Map<String, String> env) {
+    return ApiConfig._fromEnvironment(
+      env,
+      databaseKey: 'POSTGRES_TEST_DB',
+      defaultDatabase: 'kitchen_hero_test',
+      bucketKey: 'MINIO_TEST_BUCKET',
+      defaultBucket: 'kitchen-hero-media-test',
+    );
+  }
+
+  factory ApiConfig._fromEnvironment(
     Map<String, String> env, {
-    String? defaultDatabase,
-    String? defaultBucket,
+    required String databaseKey,
+    required String defaultDatabase,
+    required String bucketKey,
+    required String defaultBucket,
   }) {
     String read(String key, String fallback) {
       final value = env[key]?.trim();
@@ -31,73 +114,50 @@ class ApiConfig {
     }
 
     return ApiConfig(
-      port: int.parse(read('PORT', '8080')),
-      postgresHost: read('POSTGRES_HOST', 'localhost'),
-      postgresPort: int.parse(read('POSTGRES_PORT', '5432')),
-      postgresDatabase: defaultDatabase ?? read('POSTGRES_DB', 'kitchen_hero'),
-      postgresUser: read('POSTGRES_USER', 'kitchen_hero'),
-      postgresPassword: read('POSTGRES_PASSWORD', 'kitchen_hero_dev'),
-      postgresSslMode: _parseSslMode(read('POSTGRES_SSL_MODE', 'disable')),
-      minioEndpoint: Uri.parse(read('MINIO_ENDPOINT', 'http://localhost:9000')),
-      minioAccessKey: read(
-        'MINIO_ACCESS_KEY',
-        read('MINIO_ROOT_USER', 'kitchen_hero_minio'),
+      port: int.parse(read('PORT', read('API_PORT', '8080'))),
+      postgres: PostgresConfig(
+        host: read('POSTGRES_HOST', 'localhost'),
+        port: int.parse(read('POSTGRES_PORT', '5432')),
+        database: read(databaseKey, defaultDatabase),
+        username: read('POSTGRES_USER', 'kitchen_hero'),
+        password: read('POSTGRES_PASSWORD', 'kitchen_hero_dev'),
+        sslMode: _parseSslMode(read('POSTGRES_SSL_MODE', 'disable')),
       ),
-      minioSecretKey: read(
-        'MINIO_SECRET_KEY',
-        read('MINIO_ROOT_PASSWORD', 'kitchen_hero_minio_dev'),
+      objectStorage: ObjectStorageConfig(
+        endpoint: Uri.parse(read('MINIO_ENDPOINT', 'http://localhost:9000')),
+        accessKey: read(
+          'MINIO_ACCESS_KEY',
+          read('MINIO_ROOT_USER', 'kitchen_hero_minio'),
+        ),
+        secretKey: read(
+          'MINIO_SECRET_KEY',
+          read('MINIO_ROOT_PASSWORD', 'kitchen_hero_minio_dev'),
+        ),
+        bucket: read(bucketKey, defaultBucket),
+        region: read('MINIO_REGION', 'us-east-1'),
       ),
-      minioBucket: defaultBucket ?? read('MINIO_BUCKET', 'kitchen-hero-media'),
-      minioRegion: read('MINIO_REGION', 'us-east-1'),
       bistroName: read('BISTRO_NAME', "Shelly's Indigenous Bistro"),
       bistroTimezone: read('BISTRO_TIMEZONE', 'America/Winnipeg'),
     );
   }
 
   final int port;
-  final String postgresHost;
-  final int postgresPort;
-  final String postgresDatabase;
-  final String postgresUser;
-  final String postgresPassword;
-  final SslMode postgresSslMode;
-  final Uri minioEndpoint;
-  final String minioAccessKey;
-  final String minioSecretKey;
-  final String minioBucket;
-  final String minioRegion;
+  final PostgresConfig postgres;
+  final ObjectStorageConfig objectStorage;
   final String bistroName;
   final String bistroTimezone;
 
   ApiConfig copyWith({
     int? port,
-    String? postgresHost,
-    int? postgresPort,
-    String? postgresDatabase,
-    String? postgresUser,
-    String? postgresPassword,
-    SslMode? postgresSslMode,
-    Uri? minioEndpoint,
-    String? minioAccessKey,
-    String? minioSecretKey,
-    String? minioBucket,
-    String? minioRegion,
+    PostgresConfig? postgres,
+    ObjectStorageConfig? objectStorage,
     String? bistroName,
     String? bistroTimezone,
   }) {
     return ApiConfig(
       port: port ?? this.port,
-      postgresHost: postgresHost ?? this.postgresHost,
-      postgresPort: postgresPort ?? this.postgresPort,
-      postgresDatabase: postgresDatabase ?? this.postgresDatabase,
-      postgresUser: postgresUser ?? this.postgresUser,
-      postgresPassword: postgresPassword ?? this.postgresPassword,
-      postgresSslMode: postgresSslMode ?? this.postgresSslMode,
-      minioEndpoint: minioEndpoint ?? this.minioEndpoint,
-      minioAccessKey: minioAccessKey ?? this.minioAccessKey,
-      minioSecretKey: minioSecretKey ?? this.minioSecretKey,
-      minioBucket: minioBucket ?? this.minioBucket,
-      minioRegion: minioRegion ?? this.minioRegion,
+      postgres: postgres ?? this.postgres,
+      objectStorage: objectStorage ?? this.objectStorage,
       bistroName: bistroName ?? this.bistroName,
       bistroTimezone: bistroTimezone ?? this.bistroTimezone,
     );
@@ -112,19 +172,19 @@ class ApiConfig {
   }
 }
 
-Pool<void> createPostgresPool(ApiConfig config) {
+Pool<void> createPostgresPool(PostgresConfig config) {
   return Pool<void>.withEndpoints(
     <Endpoint>[
       Endpoint(
-        host: config.postgresHost,
-        port: config.postgresPort,
-        database: config.postgresDatabase,
-        username: config.postgresUser,
-        password: config.postgresPassword,
+        host: config.host,
+        port: config.port,
+        database: config.database,
+        username: config.username,
+        password: config.password,
       ),
     ],
     settings: PoolSettings(
-      sslMode: config.postgresSslMode,
+      sslMode: config.sslMode,
       timeZone: 'UTC',
       connectTimeout: const Duration(seconds: 5),
       queryTimeout: const Duration(seconds: 10),

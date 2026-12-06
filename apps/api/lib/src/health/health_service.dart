@@ -37,7 +37,7 @@ class HealthService {
 
   LivenessStatus checkLiveness() {
     return LivenessStatus(
-      status: 'ok',
+      status: HealthStatuses.ok,
       service: serviceName,
       timestampUtc: _clock(),
     );
@@ -59,7 +59,7 @@ class HealthService {
       final settings = postgresProbe.settings!;
       return ReadinessCheckOutcome.ready(
         ReadinessStatus(
-          status: 'ok',
+          status: HealthStatuses.ok,
           service: serviceName,
           bistroName: settings.bistroName,
           bistroTimezone: settings.bistroTimezone,
@@ -73,7 +73,7 @@ class HealthService {
     return ReadinessCheckOutcome.unavailable(
       ApiErrorEnvelope(
         error: ApiError(
-          code: 'service_unavailable',
+          code: ApiErrorCodes.serviceUnavailable,
           message: 'One or more required dependencies are unavailable.',
           details: <String, Object?>{
             'service': serviceName,

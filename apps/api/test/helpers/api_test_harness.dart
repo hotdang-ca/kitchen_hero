@@ -4,9 +4,13 @@ import 'package:dart_frog/dart_frog.dart';
 import 'package:http/http.dart' as http;
 import 'package:kitchen_hero_api/kitchen_hero_api.dart';
 
+import '../../routes/_middleware.dart' as root_middleware;
+import '../../routes/api/v1/health/live.dart' as health_live_route;
+import '../../routes/api/v1/health/ready.dart' as health_ready_route;
+
 /// Seam 1 canonical backend integration harness:
-/// Boots the real Dart Frog HTTP server wired to real migrated PostgreSQL and
-/// real MinIO, with an injectable clock and clean per-test state reset.
+/// Boots the real Dart Frog route handlers wired to real migrated PostgreSQL
+/// and real MinIO, with an injectable clock and clean per-test state reset.
 class ApiTestHarness {
   ApiTestHarness._({
     required this.server,
@@ -38,11 +42,7 @@ class ApiTestHarness {
     bool skipDatabaseBootstrap = false,
     bool skipBucketReset = false,
   }) async {
-    final baseConfig = ApiConfig.fromEnvironment(
-      Platform.environment,
-      defaultDatabase: 'kitchen_hero_test',
-      defaultBucket: 'kitchen-hero-media-test',
-    );
+    final baseConfig = ApiConfig.forTests(Platform.environment);
     final config =
         configOverride != null ? configOverride(baseConfig) : baseConfig;
     final clock = MutableClock(
@@ -56,7 +56,7 @@ class ApiTestHarness {
     );
 
     final server = await serve(
-      createApiHandler(dependencies),
+      _buildDartFrogHandler(dependencies),
       InternetAddress.loopbackIPv4,
       0,
     );
@@ -69,6 +69,21 @@ class ApiTestHarness {
       skipDatabaseBootstrap: skipDatabaseBootstrap,
       skipBucketReset: skipBucketReset,
     );
+  }
+
+  static Handler _buildDartFrogHandler(ApiDependencies dependencies) {
+    final healthRouter = Router()
+      ..all('/live', health_live_route.onRequest)
+      ..all('/ready', health_ready_route.onRequest);
+
+    final rootRouter = Router()..mount('/api/v1/health', healthRouter.call);
+
+    final rootHandler = const Pipeline()
+        .addMiddleware(provider<ApiDependencies>((_) => dependencies))
+        .addMiddleware(root_middleware.middleware)
+        .addHandler(rootRouter.call);
+
+    return Cascade().add(rootHandler).handler;
   }
 
   /// Resets mutable database rows (preserving schema migrations) and clears

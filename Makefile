@@ -1,4 +1,4 @@
-.PHONY: pub-get format format-check analyze test test-shared test-api test-app check up down
+.PHONY: pub-get format format-check analyze migrate test test-shared test-api test-app check up down
 
 pub-get:
 	flutter pub get
@@ -11,6 +11,9 @@ format-check:
 
 analyze:
 	dart analyze --fatal-infos
+
+migrate:
+	cd apps/api && dart run bin/migrate.dart
 
 test-shared:
 	cd packages/shared && dart test

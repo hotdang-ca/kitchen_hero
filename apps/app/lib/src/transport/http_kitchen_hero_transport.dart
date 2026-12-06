@@ -45,7 +45,7 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
       throw ApiException(
         statusCode: 0,
         error: ApiError(
-          code: 'network_error',
+          code: ApiErrorCodes.networkError,
           message: 'Unable to reach Kitchen Hero API: $error',
         ),
       );
@@ -58,7 +58,7 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
         throw ApiException(
           statusCode: response.statusCode,
           error: const ApiError(
-            code: 'invalid_response',
+            code: ApiErrorCodes.invalidResponse,
             message: 'Expected JSON object from server.',
           ),
         );

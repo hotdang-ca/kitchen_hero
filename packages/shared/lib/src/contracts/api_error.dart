@@ -1,5 +1,13 @@
 import 'package:meta/meta.dart';
 
+abstract final class ApiErrorCodes {
+  static const String serviceUnavailable = 'service_unavailable';
+  static const String notFound = 'not_found';
+  static const String methodNotAllowed = 'method_not_allowed';
+  static const String networkError = 'network_error';
+  static const String invalidResponse = 'invalid_response';
+}
+
 @immutable
 class ApiError {
   const ApiError({
