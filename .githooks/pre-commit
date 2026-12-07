@@ -1,5 +1,4 @@
 #!/usr/bin/env sh
 set -eu
 
-make format-check
-make analyze
+make check-static

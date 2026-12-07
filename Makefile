@@ -1,4 +1,4 @@
-.PHONY: pub-get setup-hooks format format-check analyze build-api build-docker-api migrate test test-shared test-api test-app check-static check up down
+.PHONY: pub-get setup-hooks format format-check analyze build-api build-docker-api migrate seed-dev test test-shared test-api test-app check-static check up down
 
 pub-get:
 	flutter pub get
@@ -23,6 +23,9 @@ build-docker-api:
 
 migrate:
 	cd apps/api && dart run bin/migrate.dart
+
+seed-dev:
+	cd apps/api && dart run bin/seed_dev.dart
 
 test-shared:
 	cd packages/shared && dart test

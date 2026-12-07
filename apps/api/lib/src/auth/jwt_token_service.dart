@@ -37,8 +37,8 @@ class VerifiedActingStaffToken {
 }
 
 @immutable
-class IssuedAccessToken {
-  const IssuedAccessToken({
+class IssuedJwtToken {
+  const IssuedJwtToken({
     required this.token,
     required this.expiresAtUtc,
   });
@@ -71,7 +71,7 @@ class JwtTokenService {
   final Clock _clock;
   final String _issuer;
 
-  IssuedAccessToken issueIndividualAccessToken({
+  IssuedJwtToken issueIndividualAccessToken({
     required String staffMemberId,
     required List<StaffRole> roles,
   }) {
@@ -85,13 +85,13 @@ class JwtTokenService {
       'iat': nowUtc.millisecondsSinceEpoch ~/ 1000,
       'exp': expiresAtUtc.millisecondsSinceEpoch ~/ 1000,
     };
-    return IssuedAccessToken(
+    return IssuedJwtToken(
       token: _sign(payload),
       expiresAtUtc: expiresAtUtc,
     );
   }
 
-  IssuedAccessToken issueActingStaffToken({
+  IssuedJwtToken issueActingStaffToken({
     required String stationId,
     required String staffMemberId,
   }) {
@@ -105,7 +105,7 @@ class JwtTokenService {
       'iat': nowUtc.millisecondsSinceEpoch ~/ 1000,
       'exp': expiresAtUtc.millisecondsSinceEpoch ~/ 1000,
     };
-    return IssuedAccessToken(
+    return IssuedJwtToken(
       token: _sign(payload),
       expiresAtUtc: expiresAtUtc,
     );
