@@ -14,6 +14,11 @@ abstract final class ApiErrorCodes {
   static const String stationSessionRequired = 'station_session_required';
   static const String invalidPairingCode = 'invalid_pairing_code';
   static const String pairingCodeExpired = 'pairing_code_expired';
+  static const String invalidPin = 'invalid_pin';
+  static const String pinRateLimited = 'pin_rate_limited';
+  static const String actingStaffRequired = 'acting_staff_required';
+  static const String actingStaffStationMismatch =
+      'acting_staff_station_mismatch';
   static const String serviceUnavailable = 'service_unavailable';
   static const String notFound = 'not_found';
   static const String methodNotAllowed = 'method_not_allowed';

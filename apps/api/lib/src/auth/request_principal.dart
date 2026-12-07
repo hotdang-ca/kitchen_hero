@@ -42,3 +42,21 @@ final class StationPrincipal extends RequestPrincipal {
   @override
   AuthSessionType get sessionType => AuthSessionType.station;
 }
+
+/// Verified audit attribution attached to request context by
+/// `requireActingStaff`. Always provides [actingStaffMemberId] and carries
+/// [stationId] when the request originated from a paired shared Station tablet.
+@immutable
+class ActingStaffAttribution {
+  const ActingStaffAttribution({
+    required this.sessionType,
+    required this.actingStaffMember,
+    this.stationId,
+  });
+
+  final AuthSessionType sessionType;
+  final String? stationId;
+  final StaffMemberProfile actingStaffMember;
+
+  String get actingStaffMemberId => actingStaffMember.id;
+}

@@ -55,6 +55,30 @@ class StationException implements Exception {
     );
   }
 
+  factory StationException.invalidPin([
+    String message = 'Incorrect PIN. Please try again.',
+  ]) {
+    return StationException(
+      statusCode: HttpStatus.unauthorized,
+      code: ApiErrorCodes.invalidPin,
+      message: message,
+    );
+  }
+
+  factory StationException.pinRateLimited({
+    required int retryAfterSeconds,
+  }) {
+    return StationException(
+      statusCode: HttpStatus.tooManyRequests,
+      code: ApiErrorCodes.pinRateLimited,
+      message: 'Too many failed PIN attempts at this Station. '
+          'Please wait ${retryAfterSeconds}s and try again.',
+      details: <String, Object?>{
+        retryAfterSecondsDetailKey: retryAfterSeconds,
+      },
+    );
+  }
+
   final int statusCode;
   final String code;
   final String message;

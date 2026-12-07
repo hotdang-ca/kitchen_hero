@@ -369,5 +369,82 @@ void main() {
         ]),
       );
     });
+
+    test(
+        'fetchStationRoster and verifyStationPin call /api/v1/stations/roster '
+        'and /api/v1/stations/pin/verify with Station device token', () async {
+      final seenRequests = <String>[];
+      const cook = StationStaffMember(
+        id: 'staff-cook-1',
+        displayName: 'Sam Cook',
+        roles: <StaffRole>[StaffRole.cook],
+      );
+      final expiresAt = DateTime.utc(2026, 12, 6, 17, 15);
+
+      final client = MockClient((request) async {
+        seenRequests.add('${request.method} ${request.url.path}');
+        if (request.method == 'GET' &&
+            request.url.path == '/api/v1/stations/roster') {
+          expect(request.headers['authorization'], 'Bearer khs_device-1');
+          return http.Response(
+            jsonEncode(
+              const StationRosterResponse(
+                staffMembers: <StationStaffMember>[cook],
+              ).toJson(),
+            ),
+            HttpStatus.ok,
+          );
+        }
+        if (request.method == 'POST' &&
+            request.url.path == '/api/v1/stations/pin/verify') {
+          expect(request.headers['authorization'], 'Bearer khs_device-1');
+          final body = jsonDecode(request.body) as Map<String, Object?>;
+          expect(body['staffMemberId'], 'staff-cook-1');
+          expect(body['pin'], '4829');
+          return http.Response(
+            jsonEncode(
+              StationActingSession(
+                actingToken: 'acting-jwt-1',
+                expiresAtUtc: expiresAt,
+                stationId: 'station-1',
+                staffMember: cook,
+              ).toJson(),
+            ),
+            HttpStatus.ok,
+          );
+        }
+        return http.Response('not found', HttpStatus.notFound);
+      });
+
+      final transport = HttpKitchenHeroTransport(
+        baseUrl: Uri.parse('http://localhost:8080'),
+        httpClient: client,
+      );
+
+      final roster = await transport.fetchStationRoster(
+        deviceToken: 'khs_device-1',
+      );
+      expect(roster, equals(const <StationStaffMember>[cook]));
+
+      final actingSession = await transport.verifyStationPin(
+        deviceToken: 'khs_device-1',
+        request: const VerifyStationPinRequest(
+          staffMemberId: 'staff-cook-1',
+          pin: '4829',
+        ),
+      );
+      expect(actingSession.actingToken, 'acting-jwt-1');
+      expect(actingSession.stationId, 'station-1');
+      expect(actingSession.staffMember, equals(cook));
+      expect(actingSession.expiresAtUtc, equals(expiresAt));
+
+      expect(
+        seenRequests,
+        equals(<String>[
+          'GET /api/v1/stations/roster',
+          'POST /api/v1/stations/pin/verify',
+        ]),
+      );
+    });
   });
 }

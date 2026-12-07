@@ -19,6 +19,9 @@ import '../../routes/api/v1/health/live.dart' as health_live_route;
 import '../../routes/api/v1/health/ready.dart' as health_ready_route;
 import '../../routes/api/v1/stations/me.dart' as station_me_route;
 import '../../routes/api/v1/stations/pair.dart' as station_pair_route;
+import '../../routes/api/v1/stations/pin/verify.dart'
+    as station_pin_verify_route;
+import '../../routes/api/v1/stations/roster.dart' as station_roster_route;
 
 /// Seam 1 canonical backend integration harness:
 /// Boots the real Dart Frog route handlers wired to real migrated PostgreSQL
@@ -132,6 +135,14 @@ class ApiTestHarness {
     'api/v1/stations/pair.dart': (
       path: '/api/v1/stations/pair',
       handler: station_pair_route.onRequest,
+    ),
+    'api/v1/stations/pin/verify.dart': (
+      path: '/api/v1/stations/pin/verify',
+      handler: station_pin_verify_route.onRequest,
+    ),
+    'api/v1/stations/roster.dart': (
+      path: '/api/v1/stations/roster',
+      handler: station_roster_route.onRequest,
     ),
   };
 

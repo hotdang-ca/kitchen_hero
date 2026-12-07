@@ -227,6 +227,24 @@ class AuthService {
     return IndividualPrincipal(staffMember: staffMember);
   }
 
+  /// Verifies a Station-bound acting attribution JWT against [stationId] and
+  /// confirms the referenced Staff Member is still active.
+  Future<StaffMemberProfile> verifyStationActingToken({
+    required String stationId,
+    required String actingToken,
+  }) async {
+    final verified = _jwtTokenService.verifyActingStaffToken(actingToken);
+    if (verified.stationId != stationId) {
+      throw AuthException.actingStaffStationMismatch();
+    }
+
+    final staffMember = await _loadStaffMember(_pool, verified.staffMemberId);
+    if (staffMember == null || !staffMember.isActive) {
+      throw AuthException.staffDeactivated();
+    }
+    return staffMember;
+  }
+
   Future<({String tokenId, AuthSession session})> _issueAndStoreSession({
     required Session session,
     required StaffMemberProfile staffMember,

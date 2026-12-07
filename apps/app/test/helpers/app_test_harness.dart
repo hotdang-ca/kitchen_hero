@@ -10,11 +10,13 @@ export 'package:kitchen_hero_app/src/auth/session_storage.dart'
 class _FakeStaffAccount {
   _FakeStaffAccount({
     required this.profile,
-    required this.password,
+    this.password,
+    this.pin,
   });
 
   StaffMemberProfile profile;
-  final String password;
+  final String? password;
+  final String? pin;
 }
 
 class _FakeRefreshTokenRecord {
@@ -65,6 +67,10 @@ class _FakeStationRecord {
   String? deviceToken;
   DateTime? pairedAtUtc;
   DateTime? revokedAtUtc;
+  final Map<String, int> failedPinAttemptsByStaffId = <String, int>{};
+
+  int get totalFailedPinAttempts =>
+      failedPinAttemptsByStaffId.values.fold<int>(0, (sum, n) => sum + n);
 
   StationSummary toSummary() {
     final status = revokedAtUtc != null
@@ -138,14 +144,17 @@ class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
       <String, _FakeStationRecord>{};
   int _tokenSequence = 0;
   int _stationSequence = 0;
+  int pinMaxFailedAttempts = 5;
 
   void registerStaffMember(
     StaffMemberProfile profile, {
-    required String password,
+    String? password,
+    String? pin,
   }) {
     _accountsById[profile.id] = _FakeStaffAccount(
       profile: profile,
       password: password,
+      pin: pin,
     );
   }
 
@@ -240,7 +249,9 @@ class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
       }
     }
 
-    if (match == null || match.password != request.password) {
+    if (match == null ||
+        match.password == null ||
+        match.password != request.password) {
       throw const ApiException(
         statusCode: 401,
         error: ApiError(
@@ -579,6 +590,112 @@ class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
   Future<StationSummary> fetchCurrentStation({
     required String deviceToken,
   }) async {
+    final station = _requireStationDeviceToken(deviceToken);
+    return station.toSummary();
+  }
+
+  @override
+  Future<List<StationStaffMember>> fetchStationRoster({
+    required String deviceToken,
+  }) async {
+    _requireStationDeviceToken(deviceToken);
+    final eligible = _accountsById.values
+        .where((account) => account.profile.isActive && account.pin != null)
+        .map(
+          (account) => StationStaffMember(
+            id: account.profile.id,
+            displayName: account.profile.displayName,
+            roles: StaffRole.values
+                .where(account.profile.roles.contains)
+                .toList(growable: false),
+          ),
+        )
+        .toList()
+      ..sort((a, b) {
+        final nameCompare =
+            a.displayName.toLowerCase().compareTo(b.displayName.toLowerCase());
+        return nameCompare != 0 ? nameCompare : a.id.compareTo(b.id);
+      });
+    return eligible;
+  }
+
+  @override
+  Future<StationActingSession> verifyStationPin({
+    required String deviceToken,
+    required VerifyStationPinRequest request,
+  }) async {
+    final station = _requireStationDeviceToken(deviceToken);
+    if (!isValidStaffPin(request.pin)) {
+      throw const ApiException(
+        statusCode: 400,
+        error: ApiError(
+          code: ApiErrorCodes.validationError,
+          message: 'PIN must be exactly 4 digits.',
+        ),
+      );
+    }
+
+    if (station.totalFailedPinAttempts >= pinMaxFailedAttempts) {
+      throw const ApiException(
+        statusCode: 429,
+        error: ApiError(
+          code: ApiErrorCodes.pinRateLimited,
+          message:
+              'Too many failed PIN attempts at this Station. Please wait 300s '
+              'and try again.',
+          details: <String, Object?>{retryAfterSecondsDetailKey: 300},
+        ),
+      );
+    }
+
+    Never failInvalidPin() {
+      station.failedPinAttemptsByStaffId[request.staffMemberId] =
+          (station.failedPinAttemptsByStaffId[request.staffMemberId] ?? 0) + 1;
+      throw const ApiException(
+        statusCode: 401,
+        error: ApiError(
+          code: ApiErrorCodes.invalidPin,
+          message: 'Incorrect PIN. Please try again.',
+        ),
+      );
+    }
+
+    final account = _accountsById[request.staffMemberId];
+    if (account == null) {
+      failInvalidPin();
+    }
+
+    if (!account.profile.isActive) {
+      throw const ApiException(
+        statusCode: 401,
+        error: ApiError(
+          code: ApiErrorCodes.staffDeactivated,
+          message: 'This Staff Member account has been deactivated.',
+        ),
+      );
+    }
+
+    if (account.pin == null || account.pin != request.pin) {
+      failInvalidPin();
+    }
+
+    station.failedPinAttemptsByStaffId.remove(request.staffMemberId);
+    final nowUtc = DateTime.utc(2026, 12, 6, 17);
+    return StationActingSession(
+      actingToken: 'fake-acting-${station.id}-${++_tokenSequence}',
+      expiresAtUtc: nowUtc.add(const Duration(minutes: 15)),
+      stationId: station.id,
+      staffMember: StationStaffMember(
+        id: account.profile.id,
+        displayName: account.profile.displayName,
+        roles: StaffRole.values
+            .where(account.profile.roles.contains)
+            .toList(growable: false),
+      ),
+    );
+  }
+
+  _FakeStationRecord _requireStationDeviceToken(String deviceToken) {
     if (failAuthWithNetworkError) {
       throw const ApiException(
         statusCode: 0,
@@ -611,7 +728,7 @@ class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
             ),
           );
         }
-        return station.toSummary();
+        return station;
       }
     }
 

@@ -1,26 +1,445 @@
+import 'package:flutter/services.dart';
+import 'package:kitchen_hero_app/src/stations/station_acting_controller.dart';
+import 'package:kitchen_hero_app/src/stations/station_pin_pad.dart';
 import 'package:kitchen_hero_shared/kitchen_hero_shared.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Neutral shared-tablet shell for a paired Station, displaying the Station's
-/// configured operational view without any privileged Admin/Manager actions.
-class StationShell extends StatelessWidget {
+/// Shared-tablet shell for a paired Station. Displays large tappable Staff
+/// Member avatars and a 4-digit PIN pad in neutral mode, and once verified
+/// displays a prominent `"Acting as: [Name]"` banner with a one-tap
+/// `"Done / Switch"` button and automatic idle timeout clearing.
+class StationShell extends StatefulWidget {
   const StationShell({
-    required this.station,
+    required this.stationSession,
+    required this.transport,
     required this.onRefreshStatus,
     super.key,
   });
 
-  final StationSummary station;
+  final StationSession stationSession;
+  final KitchenHeroTransport transport;
   final Future<void> Function() onRefreshStatus;
 
   @override
+  State<StationShell> createState() => _StationShellState();
+}
+
+class _StationShellState extends State<StationShell> {
+  late final StationActingController _actingController;
+
+  List<StationStaffMember> _roster = const <StationStaffMember>[];
+  bool _isLoadingRoster = true;
+  String? _rosterError;
+
+  StationStaffMember? _selectedStaffMember;
+  String _enteredPin = '';
+  bool _isVerifyingPin = false;
+  String? _pinError;
+
+  StationSummary get _station => widget.stationSession.station;
+
+  @override
+  void initState() {
+    super.initState();
+    _actingController = StationActingController(
+      idleTimeout: Duration(seconds: _station.idleTimeoutSeconds),
+    );
+    HardwareKeyboard.instance.addHandler(_handleHardwareKeyEvent);
+    _loadRoster();
+  }
+
+  @override
+  void didUpdateWidget(covariant StationShell oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _actingController.updateIdleTimeout(
+      Duration(seconds: _station.idleTimeoutSeconds),
+    );
+    if (oldWidget.stationSession.deviceToken !=
+            widget.stationSession.deviceToken ||
+        oldWidget.stationSession.station.id !=
+            widget.stationSession.station.id) {
+      _actingController.clearActingSession();
+      _resetPinEntryState();
+      _loadRoster();
+    }
+  }
+
+  @override
+  void dispose() {
+    HardwareKeyboard.instance.removeHandler(_handleHardwareKeyEvent);
+    _actingController.dispose();
+    super.dispose();
+  }
+
+  bool _handleHardwareKeyEvent(KeyEvent event) {
+    if (event is KeyDownEvent || event is KeyRepeatEvent) {
+      if (_actingController.isActing) {
+        _actingController.recordInteraction();
+      }
+    }
+    return false;
+  }
+
+  Future<void> _loadRoster() async {
+    setState(() {
+      _isLoadingRoster = true;
+      _rosterError = null;
+    });
+
+    try {
+      final members = await widget.transport.fetchStationRoster(
+        deviceToken: widget.stationSession.deviceToken,
+      );
+      if (!mounted) return;
+      setState(() {
+        _roster = members;
+        _isLoadingRoster = false;
+        _rosterError = null;
+      });
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      if (_isTerminalStationError(error.error.code)) {
+        await widget.onRefreshStatus();
+        return;
+      }
+      setState(() {
+        _isLoadingRoster = false;
+        _rosterError = error.error.message;
+      });
+    } on Exception {
+      if (!mounted) return;
+      setState(() {
+        _isLoadingRoster = false;
+        _rosterError =
+            'Unable to load Staff Members for this Station. Please retry.';
+      });
+    }
+  }
+
+  Future<void> _handleRefreshAll() async {
+    await widget.onRefreshStatus();
+    if (!mounted) return;
+    await _loadRoster();
+  }
+
+  void _resetPinEntryState({StationStaffMember? selected}) {
+    _selectedStaffMember = selected;
+    _enteredPin = '';
+    _pinError = null;
+    _isVerifyingPin = false;
+  }
+
+  void _selectStaffMember(StationStaffMember member) {
+    setState(() => _resetPinEntryState(selected: member));
+  }
+
+  void _cancelPinEntry() {
+    setState(_resetPinEntryState);
+  }
+
+  void _onDigitPressed(String digit) {
+    if (_isVerifyingPin || _enteredPin.length >= staffPinLength) return;
+    final nextPin = '$_enteredPin$digit';
+    setState(() {
+      _enteredPin = nextPin;
+      _pinError = null;
+    });
+    if (nextPin.length == staffPinLength) {
+      _submitPin(nextPin);
+    }
+  }
+
+  void _onBackspacePressed() {
+    if (_isVerifyingPin || _enteredPin.isEmpty) return;
+    setState(() {
+      _enteredPin = _enteredPin.substring(0, _enteredPin.length - 1);
+      _pinError = null;
+    });
+  }
+
+  void _onClearPressed() {
+    if (_isVerifyingPin) return;
+    setState(() {
+      _enteredPin = '';
+      _pinError = null;
+    });
+  }
+
+  Future<void> _submitPin(String pin) async {
+    final selected = _selectedStaffMember;
+    if (selected == null) return;
+
+    setState(() {
+      _isVerifyingPin = true;
+      _pinError = null;
+    });
+
+    try {
+      final actingSession = await widget.transport.verifyStationPin(
+        deviceToken: widget.stationSession.deviceToken,
+        request: VerifyStationPinRequest(
+          staffMemberId: selected.id,
+          pin: pin,
+        ),
+      );
+      if (!mounted) return;
+      setState(_resetPinEntryState);
+      _actingController.startActingSession(actingSession);
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      if (_isTerminalStationError(error.error.code)) {
+        await widget.onRefreshStatus();
+        return;
+      }
+      if (error.error.code == ApiErrorCodes.staffDeactivated) {
+        setState(() {
+          _enteredPin = '';
+          _isVerifyingPin = false;
+          _pinError = error.error.message;
+        });
+        await _loadRoster();
+        return;
+      }
+      setState(() {
+        _enteredPin = '';
+        _isVerifyingPin = false;
+        _pinError = error.error.message;
+      });
+    } on Exception {
+      if (!mounted) return;
+      setState(() {
+        _enteredPin = '';
+        _isVerifyingPin = false;
+        _pinError = 'Unable to verify PIN right now. Please try again.';
+      });
+    }
+  }
+
+  bool _isTerminalStationError(String code) {
+    return code == ApiErrorCodes.tokenRevoked ||
+        code == ApiErrorCodes.unauthenticated;
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final viewIcon = switch (station.defaultView) {
+    final viewIcon = switch (_station.defaultView) {
       StationDefaultView.kitchen => Icons.restaurant,
       StationDefaultView.packaging => Icons.inventory_2_outlined,
     };
-    final viewDescription = switch (station.defaultView) {
+
+    return StationActingScope(
+      controller: _actingController,
+      child: Listener(
+        behavior: HitTestBehavior.translucent,
+        onPointerDown: (_) => _actingController.recordInteraction(),
+        onPointerMove: (_) => _actingController.recordInteraction(),
+        onPointerSignal: (_) => _actingController.recordInteraction(),
+        child: ListenableBuilder(
+          listenable: _actingController,
+          builder: (context, _) {
+            final actingSession = _actingController.actingSession;
+
+            return Scaffold(
+              appBar: AppBar(
+                toolbarHeight: 68,
+                title: Row(
+                  children: <Widget>[
+                    Icon(viewIcon, size: 28),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        _station.name,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
+                actions: <Widget>[
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    child: Chip(
+                      label: Text('${_station.defaultView.displayName} View'),
+                    ),
+                  ),
+                  IconButton(
+                    key: const Key('station_refresh_button'),
+                    tooltip: 'Verify Station Status',
+                    iconSize: 28,
+                    constraints:
+                        const BoxConstraints(minWidth: 56, minHeight: 56),
+                    onPressed: _handleRefreshAll,
+                    icon: const Icon(Icons.sync),
+                  ),
+                ],
+              ),
+              body: actingSession != null
+                  ? _buildActingWorkspace(context, actingSession, viewIcon)
+                  : (_selectedStaffMember != null
+                      ? StationPinPad(
+                          staffMember: _selectedStaffMember!,
+                          enteredLength: _enteredPin.length,
+                          isSubmitting: _isVerifyingPin,
+                          errorMessage: _pinError,
+                          onDigitPressed: _onDigitPressed,
+                          onBackspacePressed: _onBackspacePressed,
+                          onClearPressed: _onClearPressed,
+                          onBackPressed: _cancelPinEntry,
+                        )
+                      : _buildNeutralRosterView(context, viewIcon)),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _buildActingWorkspace(
+    BuildContext context,
+    StationActingSession actingSession,
+    IconData viewIcon,
+  ) {
+    final theme = Theme.of(context);
+    final staffMember = actingSession.staffMember;
+    final roleSummary = staffMember.roleSummary;
+    final viewDescription = switch (_station.defaultView) {
+      StationDefaultView.kitchen =>
+        'Shared Kitchen Station ready for Checklist Runs and prep logging.',
+      StationDefaultView.packaging =>
+        'Shared Packaging Station ready for Pack Lists, labels, and Handoffs.',
+    };
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Material(
+          key: const Key('acting_staff_banner'),
+          color: theme.colorScheme.primaryContainer,
+          elevation: 2,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              runSpacing: 12,
+              spacing: 16,
+              children: <Widget>[
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    CircleAvatar(
+                      radius: 22,
+                      backgroundColor: theme.colorScheme.primary,
+                      foregroundColor: theme.colorScheme.onPrimary,
+                      child: Text(
+                        staffMember.initials,
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          color: theme.colorScheme.onPrimary,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 14),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        Text(
+                          'Acting as: ${staffMember.displayName}',
+                          style: theme.textTheme.titleLarge?.copyWith(
+                            color: theme.colorScheme.onPrimaryContainer,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        if (roleSummary.isNotEmpty)
+                          Text(
+                            roleSummary,
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              color: theme.colorScheme.onPrimaryContainer,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+                FilledButton.icon(
+                  key: const Key('station_done_switch_button'),
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(180, 56),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                      vertical: 14,
+                    ),
+                  ),
+                  onPressed: _actingController.clearActingSession,
+                  icon: const Icon(Icons.swap_horiz, size: 24),
+                  label: const Text('Done / Switch'),
+                ),
+              ],
+            ),
+          ),
+        ),
+        Expanded(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(24),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 680),
+                child: Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(28),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Row(
+                          children: <Widget>[
+                            Icon(
+                              viewIcon,
+                              size: 36,
+                              color: theme.colorScheme.primary,
+                            ),
+                            const SizedBox(width: 14),
+                            Expanded(
+                              child: Text(
+                                '${_station.defaultView.displayName} Station '
+                                'Workspace',
+                                style: theme.textTheme.headlineSmall,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 16),
+                        Text(
+                          viewDescription,
+                          style: theme.textTheme.bodyLarge,
+                        ),
+                        const Divider(height: 32),
+                        Text(
+                          'Actions recorded here are attributed to '
+                          '${staffMember.displayName} at ${_station.name}.',
+                          style: theme.textTheme.titleMedium,
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          'Idle auto-clear timeout: '
+                          '${_station.idleTimeoutSeconds}s',
+                          style: theme.textTheme.bodyMedium,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildNeutralRosterView(BuildContext context, IconData viewIcon) {
+    final theme = Theme.of(context);
+    final viewDescription = switch (_station.defaultView) {
       StationDefaultView.kitchen =>
         'Shared Kitchen Station ready for Staff Member PIN check-in and '
             'Checklist Runs.',
@@ -29,85 +448,192 @@ class StationShell extends StatelessWidget {
             'Pack Lists, and Handoffs.',
     };
 
-    return Scaffold(
-      appBar: AppBar(
-        toolbarHeight: 68,
-        title: Row(
-          children: <Widget>[
-            Icon(viewIcon, size: 28),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                station.name,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-          ],
-        ),
-        actions: <Widget>[
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            child: Chip(
-              label: Text('${station.defaultView.displayName} View'),
-            ),
-          ),
-          IconButton(
-            key: const Key('station_refresh_button'),
-            tooltip: 'Verify Station Status',
-            iconSize: 28,
-            constraints: const BoxConstraints(minWidth: 56, minHeight: 56),
-            onPressed: onRefreshStatus,
-            icon: const Icon(Icons.sync),
-          ),
-        ],
-      ),
-      body: Center(
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(24),
+      child: Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 640),
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Card(
-              child: Padding(
-                padding: const EdgeInsets.all(28),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Row(
-                      children: <Widget>[
-                        Icon(
-                          viewIcon,
-                          size: 36,
-                          color: theme.colorScheme.primary,
-                        ),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: Text(
-                            '${station.defaultView.displayName} Station '
-                            'Workspace',
-                            style: theme.textTheme.headlineSmall,
+          constraints: const BoxConstraints(maxWidth: 920),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Row(
+                        children: <Widget>[
+                          Icon(
+                            viewIcon,
+                            size: 32,
+                            color: theme.colorScheme.primary,
                           ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text(
+                              '${_station.defaultView.displayName} Station '
+                              'Workspace',
+                              style: theme.textTheme.headlineSmall,
+                            ),
+                          ),
+                          Text(
+                            'Idle auto-clear: ${_station.idleTimeoutSeconds}s',
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        viewDescription,
+                        style: theme.textTheme.bodyLarge,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 20),
+              Text(
+                'Select Staff Member',
+                style: theme.textTheme.titleLarge,
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Tap your avatar and enter your 4-digit PIN to begin.',
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 16),
+              if (_isLoadingRoster)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 40),
+                  child: Center(child: CircularProgressIndicator()),
+                )
+              else if (_rosterError != null)
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Text(
+                          _rosterError!,
+                          style: theme.textTheme.bodyLarge?.copyWith(
+                            color: theme.colorScheme.error,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        FilledButton.icon(
+                          key: const Key('station_roster_retry_button'),
+                          style: FilledButton.styleFrom(
+                            minimumSize: const Size(140, 56),
+                          ),
+                          onPressed: _loadRoster,
+                          icon: const Icon(Icons.refresh),
+                          label: const Text('Retry'),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 16),
-                    Text(
-                      viewDescription,
+                  ),
+                )
+              else if (_roster.isEmpty)
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Text(
+                      'No PIN-enabled Staff Members are available for this '
+                      'Station yet.',
                       style: theme.textTheme.bodyLarge,
                     ),
-                    const Divider(height: 32),
-                    Text(
-                      'Neutral Station Mode — No acting Staff Member selected.',
-                      style: theme.textTheme.titleMedium,
+                  ),
+                )
+              else
+                Wrap(
+                  spacing: 16,
+                  runSpacing: 16,
+                  children: _roster
+                      .map(
+                        (member) => _StaffAvatarTile(
+                          member: member,
+                          onTap: () => _selectStaffMember(member),
+                        ),
+                      )
+                      .toList(growable: false),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _StaffAvatarTile extends StatelessWidget {
+  const _StaffAvatarTile({
+    required this.member,
+    required this.onTap,
+  });
+
+  final StationStaffMember member;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final roleSummary = member.roleSummary;
+
+    return SizedBox(
+      width: 196,
+      child: Card(
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          key: Key('station_staff_avatar_${member.id}'),
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 160, minHeight: 148),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: <Widget>[
+                  CircleAvatar(
+                    radius: 32,
+                    backgroundColor: theme.colorScheme.primaryContainer,
+                    foregroundColor: theme.colorScheme.onPrimaryContainer,
+                    child: Text(
+                      member.initials,
+                      style: theme.textTheme.headlineSmall?.copyWith(
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
-                    const SizedBox(height: 8),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    member.displayName,
+                    textAlign: TextAlign.center,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  if (roleSummary.isNotEmpty) ...<Widget>[
+                    const SizedBox(height: 4),
                     Text(
-                      'Idle auto-clear timeout: '
-                      '${station.idleTimeoutSeconds}s',
-                      style: theme.textTheme.bodyMedium,
+                      roleSummary,
+                      textAlign: TextAlign.center,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
                     ),
                   ],
-                ),
+                ],
               ),
             ),
           ),

@@ -105,6 +105,24 @@ class AuthException implements Exception {
     );
   }
 
+  factory AuthException.actingStaffRequired() {
+    return const AuthException(
+      statusCode: HttpStatus.forbidden,
+      code: ApiErrorCodes.actingStaffRequired,
+      message:
+          'An acting Staff Member PIN verification is required for Station '
+          'actions.',
+    );
+  }
+
+  factory AuthException.actingStaffStationMismatch() {
+    return const AuthException(
+      statusCode: HttpStatus.forbidden,
+      code: ApiErrorCodes.actingStaffStationMismatch,
+      message: 'Acting Staff Member token does not match this Station.',
+    );
+  }
+
   final int statusCode;
   final String code;
   final String message;

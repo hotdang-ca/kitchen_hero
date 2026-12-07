@@ -66,6 +66,65 @@ Middleware requireStationMiddleware() {
   };
 }
 
+/// Dart Frog middleware that enforces an attributable acting Staff Member:
+/// accepts either an [IndividualPrincipal] or a [StationPrincipal] paired with
+/// a matching, verified `X-Acting-Staff-Token` header. Attaches
+/// [ActingStaffAttribution] (exposing both `stationId` and
+/// `actingStaffMemberId`) and updates [RequestPrincipal] for downstream
+/// handlers, rejecting unattributed Station mutations.
+Middleware requireActingStaff() {
+  return (Handler handler) {
+    return (RequestContext context) async {
+      final principal = context.read<RequestPrincipal>();
+      if (principal is IndividualPrincipal) {
+        final attribution = ActingStaffAttribution(
+          sessionType: AuthSessionType.individual,
+          actingStaffMember: principal.staffMember,
+        );
+        return handler(
+          context.provide<ActingStaffAttribution>(() => attribution),
+        );
+      }
+
+      if (principal is StationPrincipal) {
+        final actingToken =
+            context.request.headers[actingStaffTokenHeader]?.trim();
+        if (actingToken == null || actingToken.isEmpty) {
+          return authErrorResponse(AuthException.actingStaffRequired());
+        }
+
+        try {
+          final dependencies = context.read<ApiDependencies>();
+          final actingStaff =
+              await dependencies.authService.verifyStationActingToken(
+            stationId: principal.stationId,
+            actingToken: actingToken,
+          );
+          final attributedPrincipal = StationPrincipal(
+            stationId: principal.stationId,
+            station: principal.station,
+            actingStaffMember: actingStaff,
+          );
+          final attribution = ActingStaffAttribution(
+            sessionType: AuthSessionType.station,
+            stationId: principal.stationId,
+            actingStaffMember: actingStaff,
+          );
+          return await handler(
+            context
+                .provide<RequestPrincipal>(() => attributedPrincipal)
+                .provide<ActingStaffAttribution>(() => attribution),
+          );
+        } on AuthException catch (error) {
+          return authErrorResponse(error);
+        }
+      }
+
+      return authErrorResponse(AuthException.unauthenticated());
+    };
+  };
+}
+
 /// Authenticates the Bearer token and invokes [next] with the attached
 /// [RequestPrincipal].
 Future<Response> withAuthenticatedPrincipal(
@@ -118,6 +177,27 @@ Future<Response> withStationPrincipal(
       (authenticatedContext) => next(
         authenticatedContext,
         authenticatedContext.read<RequestPrincipal>() as StationPrincipal,
+      ),
+    ),
+  );
+  return await handler(context);
+}
+
+/// Authenticates the Bearer token and enforces an attributable acting Staff
+/// Member (either an individual session or a paired Station + verified acting
+/// PIN token), passing [ActingStaffAttribution] to [next].
+Future<Response> withActingStaff(
+  RequestContext context,
+  Future<Response> Function(
+    RequestContext authenticatedContext,
+    ActingStaffAttribution attribution,
+  ) next,
+) async {
+  final handler = authenticateBearerMiddleware()(
+    requireActingStaff()(
+      (authenticatedContext) => next(
+        authenticatedContext,
+        authenticatedContext.read<ActingStaffAttribution>(),
       ),
     ),
   );

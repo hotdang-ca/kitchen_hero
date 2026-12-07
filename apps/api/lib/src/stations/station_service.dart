@@ -1,5 +1,7 @@
 import 'package:kitchen_hero_api/src/auth/auth_exceptions.dart';
+import 'package:kitchen_hero_api/src/auth/jwt_token_service.dart';
 import 'package:kitchen_hero_api/src/auth/opaque_token_generator.dart';
+import 'package:kitchen_hero_api/src/auth/password_hasher.dart';
 import 'package:kitchen_hero_api/src/clock.dart';
 import 'package:kitchen_hero_api/src/stations/station_exceptions.dart';
 import 'package:kitchen_hero_shared/kitchen_hero_shared.dart';
@@ -16,11 +18,19 @@ class StationService {
   StationService({
     required Pool<void> pool,
     required OpaqueTokenGenerator tokenGenerator,
+    required PasswordHasher passwordHasher,
+    required JwtTokenService jwtTokenService,
     required Duration pairingCodeTtl,
+    int pinMaxFailedAttempts = 5,
+    Duration pinRateLimitWindow = const Duration(minutes: 5),
     Clock? clock,
   })  : _pool = pool,
         _tokenGenerator = tokenGenerator,
+        _passwordHasher = passwordHasher,
+        _jwtTokenService = jwtTokenService,
         _pairingCodeTtl = pairingCodeTtl,
+        _pinMaxFailedAttempts = pinMaxFailedAttempts,
+        _pinRateLimitWindow = pinRateLimitWindow,
         _clock = clock ?? systemClock;
 
   static const String _stationSummaryColumns = '''
@@ -38,7 +48,11 @@ class StationService {
 
   final Pool<void> _pool;
   final OpaqueTokenGenerator _tokenGenerator;
+  final PasswordHasher _passwordHasher;
+  final JwtTokenService _jwtTokenService;
   final Duration _pairingCodeTtl;
+  final int _pinMaxFailedAttempts;
+  final Duration _pinRateLimitWindow;
   final Clock _clock;
 
   Future<List<StationSummary>> listStations() async {
@@ -273,6 +287,200 @@ class StationService {
     }
 
     return _mapStationSummary(row, nowUtc: nowUtc);
+  }
+
+  /// Returns active PIN-eligible Staff Members with only safe display fields
+  /// (id, displayName, roles), ordered deterministically by display name.
+  Future<List<StationStaffMember>> listEligibleRoster() async {
+    final rows = await _pool.execute('''
+      SELECT s.id, s.display_name, r.role_name
+      FROM staff_members s
+      LEFT JOIN staff_member_roles r ON r.staff_member_id = s.id
+      WHERE s.is_active = TRUE
+        AND s.pin_hash IS NOT NULL
+      ORDER BY LOWER(s.display_name) ASC, s.id ASC
+    ''');
+
+    final membersById =
+        <String, ({String displayName, Set<StaffRole> roles})>{};
+    for (final row in rows) {
+      final id = row[0]! as String;
+      final displayName = row[1]! as String;
+      final rawRole = row[2] as String?;
+      final entry = membersById.putIfAbsent(
+        id,
+        () => (displayName: displayName, roles: <StaffRole>{}),
+      );
+      if (rawRole != null) {
+        final parsed = StaffRole.tryFromWireValue(rawRole);
+        if (parsed != null) {
+          entry.roles.add(parsed);
+        }
+      }
+    }
+
+    return membersById.entries
+        .map(
+          (entry) => StationStaffMember(
+            id: entry.key,
+            displayName: entry.value.displayName,
+            roles: StaffRole.values
+                .where(entry.value.roles.contains)
+                .toList(growable: false),
+          ),
+        )
+        .toList(growable: false);
+  }
+
+  /// Verifies a Staff Member's 4-digit PIN at [stationId], enforcing
+  /// per-Station rate limiting and active-staff checks, and issues a
+  /// short-lived acting attribution token bound to both IDs.
+  Future<StationActingSession> verifyPin({
+    required String stationId,
+    required VerifyStationPinRequest request,
+  }) async {
+    final normalizedStaffId = request.staffMemberId.trim();
+    if (!_uuidPattern.hasMatch(normalizedStaffId)) {
+      throw StationException.validation(
+        'Field "staffMemberId" must be a valid Staff Member ID.',
+      );
+    }
+    if (!isValidStaffPin(request.pin)) {
+      throw StationException.validation('PIN must be exactly 4 digits.');
+    }
+
+    final nowUtc = _clock().toUtc();
+    final windowStartUtc = nowUtc.subtract(_pinRateLimitWindow);
+
+    final attemptRows = await _pool.execute(
+      Sql.named('''
+        SELECT attempted_at
+        FROM station_pin_attempts
+        WHERE station_id = @stationId
+          AND attempted_at > @windowStart
+        ORDER BY attempted_at ASC
+      '''),
+      parameters: <String, Object?>{
+        'stationId': stationId,
+        'windowStart': windowStartUtc,
+      },
+    );
+
+    if (attemptRows.length >= _pinMaxFailedAttempts) {
+      final oldestAttemptUtc = (attemptRows.first[0]! as DateTime).toUtc();
+      final unlockAtUtc = oldestAttemptUtc.add(_pinRateLimitWindow);
+      final remainingMs = unlockAtUtc.difference(nowUtc).inMilliseconds;
+      final retryAfterSeconds =
+          remainingMs <= 0 ? 1 : ((remainingMs + 999) ~/ 1000);
+      throw StationException.pinRateLimited(
+        retryAfterSeconds: retryAfterSeconds,
+      );
+    }
+
+    final staffRows = await _pool.execute(
+      Sql.named('''
+        SELECT id, display_name, pin_hash, is_active
+        FROM staff_members
+        WHERE id = @id
+        LIMIT 1
+      '''),
+      parameters: <String, Object?>{'id': normalizedStaffId},
+    );
+
+    if (staffRows.isEmpty) {
+      await _failInvalidPin(
+        stationId: stationId,
+        staffMemberId: normalizedStaffId,
+        nowUtc: nowUtc,
+      );
+    }
+
+    final staffRow = staffRows.first;
+    final staffId = staffRow[0]! as String;
+    final displayName = staffRow[1]! as String;
+    final pinHash = staffRow[2] as String?;
+    final isActive = staffRow[3]! as bool;
+
+    if (!isActive) {
+      throw AuthException.staffDeactivated();
+    }
+
+    if (pinHash == null || !_passwordHasher.verify(request.pin, pinHash)) {
+      await _failInvalidPin(
+        stationId: stationId,
+        staffMemberId: staffId,
+        nowUtc: nowUtc,
+      );
+    }
+
+    // Clear only this Staff Member's own failed attempts at this Station so
+    // mistypes clear after succeeding while failed guesses against colleagues
+    // remain counted in the per-Station sliding rate-limit window.
+    await _pool.execute(
+      Sql.named('''
+        DELETE FROM station_pin_attempts
+        WHERE station_id = @stationId
+          AND staff_member_id = @staffMemberId
+      '''),
+      parameters: <String, Object?>{
+        'stationId': stationId,
+        'staffMemberId': staffId,
+      },
+    );
+
+    final roleRows = await _pool.execute(
+      Sql.named('''
+        SELECT role_name
+        FROM staff_member_roles
+        WHERE staff_member_id = @staffMemberId
+      '''),
+      parameters: <String, Object?>{'staffMemberId': staffId},
+    );
+    final assignedRoles = roleRows
+        .map((row) => StaffRole.tryFromWireValue(row[0]! as String))
+        .whereType<StaffRole>()
+        .toSet();
+    final orderedRoles =
+        StaffRole.values.where(assignedRoles.contains).toList(growable: false);
+
+    final issued = _jwtTokenService.issueActingStaffToken(
+      stationId: stationId,
+      staffMemberId: staffId,
+    );
+
+    return StationActingSession(
+      actingToken: issued.token,
+      expiresAtUtc: issued.expiresAtUtc,
+      stationId: stationId,
+      staffMember: StationStaffMember(
+        id: staffId,
+        displayName: displayName,
+        roles: orderedRoles,
+      ),
+    );
+  }
+
+  Future<Never> _failInvalidPin({
+    required String stationId,
+    required String staffMemberId,
+    required DateTime nowUtc,
+  }) async {
+    await _pool.execute(
+      Sql.named('''
+        INSERT INTO station_pin_attempts (
+          station_id,
+          staff_member_id,
+          attempted_at
+        )
+        VALUES (@stationId, @staffMemberId, @attemptedAt)
+      '''),
+      parameters: <String, Object?>{
+        'stationId': stationId,
+        'staffMemberId': staffMemberId,
+        'attemptedAt': nowUtc,
+      },
+    );
+    throw StationException.invalidPin();
   }
 
   String _requireStationUuid(String stationId) {

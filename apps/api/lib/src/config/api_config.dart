@@ -78,6 +78,9 @@ class AuthConfig {
     required this.accessTokenTtl,
     required this.refreshTokenTtl,
     required this.stationPairingCodeTtl,
+    required this.actingStaffTokenTtl,
+    required this.stationPinMaxFailedAttempts,
+    required this.stationPinRateLimitWindow,
     required this.bcryptCost,
     required this.bootstrapAdminName,
     required this.bootstrapAdminEmail,
@@ -88,6 +91,9 @@ class AuthConfig {
   final Duration accessTokenTtl;
   final Duration refreshTokenTtl;
   final Duration stationPairingCodeTtl;
+  final Duration actingStaffTokenTtl;
+  final int stationPinMaxFailedAttempts;
+  final Duration stationPinRateLimitWindow;
   final int bcryptCost;
   final String bootstrapAdminName;
   final String bootstrapAdminEmail;
@@ -98,6 +104,9 @@ class AuthConfig {
     Duration? accessTokenTtl,
     Duration? refreshTokenTtl,
     Duration? stationPairingCodeTtl,
+    Duration? actingStaffTokenTtl,
+    int? stationPinMaxFailedAttempts,
+    Duration? stationPinRateLimitWindow,
     int? bcryptCost,
     String? bootstrapAdminName,
     String? bootstrapAdminEmail,
@@ -109,6 +118,11 @@ class AuthConfig {
       refreshTokenTtl: refreshTokenTtl ?? this.refreshTokenTtl,
       stationPairingCodeTtl:
           stationPairingCodeTtl ?? this.stationPairingCodeTtl,
+      actingStaffTokenTtl: actingStaffTokenTtl ?? this.actingStaffTokenTtl,
+      stationPinMaxFailedAttempts:
+          stationPinMaxFailedAttempts ?? this.stationPinMaxFailedAttempts,
+      stationPinRateLimitWindow:
+          stationPinRateLimitWindow ?? this.stationPinRateLimitWindow,
       bcryptCost: bcryptCost ?? this.bcryptCost,
       bootstrapAdminName: bootstrapAdminName ?? this.bootstrapAdminName,
       bootstrapAdminEmail: bootstrapAdminEmail ?? this.bootstrapAdminEmail,
@@ -203,6 +217,19 @@ class ApiConfig {
         stationPairingCodeTtl: Duration(
           seconds: int.parse(
             read('STATION_PAIRING_CODE_TTL_SECONDS', '900'),
+          ),
+        ),
+        actingStaffTokenTtl: Duration(
+          seconds: int.parse(
+            read('ACTING_STAFF_TOKEN_TTL_SECONDS', '900'),
+          ),
+        ),
+        stationPinMaxFailedAttempts: int.parse(
+          read('STATION_PIN_MAX_FAILED_ATTEMPTS', '5'),
+        ),
+        stationPinRateLimitWindow: Duration(
+          seconds: int.parse(
+            read('STATION_PIN_RATE_LIMIT_WINDOW_SECONDS', '300'),
           ),
         ),
         bcryptCost: int.parse(

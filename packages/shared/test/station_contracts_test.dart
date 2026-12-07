@@ -112,5 +112,66 @@ void main() {
       );
       expect(StationSession.fromJson(session.toJson()), equals(session));
     });
+
+    test('isValidStaffPin accepts only exact 4 ASCII digits', () {
+      expect(isValidStaffPin('0000'), isTrue);
+      expect(isValidStaffPin('4829'), isTrue);
+      expect(isValidStaffPin('123'), isFalse);
+      expect(isValidStaffPin('12345'), isFalse);
+      expect(isValidStaffPin('12a4'), isFalse);
+      expect(isValidStaffPin(' 1234'), isFalse);
+      expect(isValidStaffPin(''), isFalse);
+    });
+
+    test(
+        'StationStaffMember, StationRosterResponse, VerifyStationPinRequest, '
+        'and StationActingSession round-trip JSON with only safe fields', () {
+      const staffMember = StationStaffMember(
+        id: '22222222-2222-4222-8222-222222222222',
+        displayName: 'Sam Cook',
+        roles: <StaffRole>[StaffRole.cook, StaffRole.packager],
+      );
+      final staffJson = staffMember.toJson();
+      expect(
+        staffJson.keys.toSet(),
+        equals(<String>{'id', 'displayName', 'roles'}),
+      );
+      expect(StationStaffMember.fromJson(staffJson), equals(staffMember));
+      expect(staffMember.initials, 'SC');
+      expect(
+        const StationStaffMember(
+          id: 'id-single',
+          displayName: 'Maya',
+          roles: <StaffRole>[StaffRole.cook],
+        ).initials,
+        'MA',
+      );
+
+      const roster = StationRosterResponse(
+        staffMembers: <StationStaffMember>[staffMember],
+      );
+      expect(StationRosterResponse.fromJson(roster.toJson()), equals(roster));
+
+      const verifyRequest = VerifyStationPinRequest(
+        staffMemberId: '22222222-2222-4222-8222-222222222222',
+        pin: '4829',
+      );
+      expect(
+        VerifyStationPinRequest.fromJson(verifyRequest.toJson()),
+        equals(verifyRequest),
+      );
+
+      final actingSession = StationActingSession(
+        actingToken: 'acting-jwt-token',
+        expiresAtUtc: DateTime.utc(2026, 12, 6, 16, 30),
+        stationId: '11111111-1111-4111-8111-111111111111',
+        staffMember: staffMember,
+      );
+      expect(
+        StationActingSession.fromJson(actingSession.toJson()),
+        equals(actingSession),
+      );
+      expect(actingStaffTokenHeader, 'x-acting-staff-token');
+    });
   });
 }

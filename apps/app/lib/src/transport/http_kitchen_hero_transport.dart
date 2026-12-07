@@ -147,6 +147,32 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
   }
 
   @override
+  Future<List<StationStaffMember>> fetchStationRoster({
+    required String deviceToken,
+  }) async {
+    final json = await _sendJson(
+      method: 'GET',
+      path: '/api/v1/stations/roster',
+      accessToken: deviceToken,
+    );
+    return StationRosterResponse.fromJson(json).staffMembers;
+  }
+
+  @override
+  Future<StationActingSession> verifyStationPin({
+    required String deviceToken,
+    required VerifyStationPinRequest request,
+  }) async {
+    final json = await _sendJson(
+      method: 'POST',
+      path: '/api/v1/stations/pin/verify',
+      body: request.toJson(),
+      accessToken: deviceToken,
+    );
+    return StationActingSession.fromJson(json);
+  }
+
+  @override
   void dispose() {
     if (_ownsClient) {
       _httpClient.close();

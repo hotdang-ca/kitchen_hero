@@ -22,6 +22,21 @@ class VerifiedAccessToken {
 }
 
 @immutable
+class VerifiedActingStaffToken {
+  const VerifiedActingStaffToken({
+    required this.stationId,
+    required this.staffMemberId,
+    required this.issuedAtUtc,
+    required this.expiresAtUtc,
+  });
+
+  final String stationId;
+  final String staffMemberId;
+  final DateTime issuedAtUtc;
+  final DateTime expiresAtUtc;
+}
+
+@immutable
 class IssuedAccessToken {
   const IssuedAccessToken({
     required this.token,
@@ -32,21 +47,27 @@ class IssuedAccessToken {
   final DateTime expiresAtUtc;
 }
 
-/// HS256 JWT issuer and verifier for individual Staff Member access tokens,
-/// driven by an injectable UTC [Clock].
+/// HS256 JWT issuer and verifier for individual Staff Member access tokens and
+/// Station-bound acting Staff Member attribution tokens, driven by an
+/// injectable UTC [Clock].
 class JwtTokenService {
   JwtTokenService({
     required String secret,
     required Duration accessTokenTtl,
+    Duration actingStaffTokenTtl = const Duration(minutes: 15),
     Clock? clock,
     String issuer = 'kitchen_hero_api',
   })  : _secretBytes = utf8.encode(secret),
         _accessTokenTtl = accessTokenTtl,
+        _actingStaffTokenTtl = actingStaffTokenTtl,
         _clock = clock ?? systemClock,
         _issuer = issuer;
 
+  static const String _actingTokenType = 'acting_staff';
+
   final List<int> _secretBytes;
   final Duration _accessTokenTtl;
+  final Duration _actingStaffTokenTtl;
   final Clock _clock;
   final String _issuer;
 
@@ -70,37 +91,31 @@ class JwtTokenService {
     );
   }
 
+  IssuedAccessToken issueActingStaffToken({
+    required String stationId,
+    required String staffMemberId,
+  }) {
+    final nowUtc = _clock().toUtc();
+    final expiresAtUtc = nowUtc.add(_actingStaffTokenTtl);
+    final payload = <String, Object?>{
+      'iss': _issuer,
+      'sub': staffMemberId,
+      'stationId': stationId,
+      'tokenType': _actingTokenType,
+      'iat': nowUtc.millisecondsSinceEpoch ~/ 1000,
+      'exp': expiresAtUtc.millisecondsSinceEpoch ~/ 1000,
+    };
+    return IssuedAccessToken(
+      token: _sign(payload),
+      expiresAtUtc: expiresAtUtc,
+    );
+  }
+
   VerifiedAccessToken verify(String token) {
-    final parts = token.split('.');
-    if (parts.length != 3) {
-      throw AuthException.unauthenticated('Malformed access token.');
-    }
-
-    final headerSegment = parts[0];
-    final payloadSegment = parts[1];
-    final signatureSegment = parts[2];
-
-    final signingInput = '$headerSegment.$payloadSegment';
-    final expectedSignature = _computeSignature(signingInput);
-    final providedSignature = _tryDecodeBase64Url(signatureSegment);
-    if (providedSignature == null ||
-        !_constantTimeEquals(expectedSignature, providedSignature)) {
-      throw AuthException.unauthenticated('Invalid access token signature.');
-    }
-
-    final header = _tryDecodeJsonMap(headerSegment);
-    if (header == null || header['alg'] != 'HS256') {
-      throw AuthException.unauthenticated('Unsupported access token header.');
-    }
-
-    final payload = _tryDecodeJsonMap(payloadSegment);
-    if (payload == null) {
-      throw AuthException.unauthenticated('Malformed access token payload.');
-    }
-
-    if (payload['iss'] != _issuer) {
-      throw AuthException.unauthenticated('Invalid access token issuer.');
-    }
+    final payload = _verifyAndDecodePayload(
+      token,
+      tokenLabel: 'access token',
+    );
 
     final sub = payload['sub'];
     final iat = payload['iat'];
@@ -141,6 +156,84 @@ class JwtTokenService {
       expiresAtUtc:
           DateTime.fromMillisecondsSinceEpoch(exp * 1000, isUtc: true),
     );
+  }
+
+  VerifiedActingStaffToken verifyActingStaffToken(String token) {
+    final payload = _verifyAndDecodePayload(
+      token,
+      tokenLabel: 'acting Staff Member token',
+    );
+
+    final sub = payload['sub'];
+    final stationId = payload['stationId'];
+    final tokenType = payload['tokenType'];
+    final iat = payload['iat'];
+    final exp = payload['exp'];
+
+    if (sub is! String ||
+        sub.isEmpty ||
+        stationId is! String ||
+        stationId.isEmpty ||
+        tokenType != _actingTokenType ||
+        iat is! int ||
+        exp is! int) {
+      throw AuthException.unauthenticated(
+        'Incomplete acting Staff Member token claims.',
+      );
+    }
+
+    final nowSeconds = _clock().toUtc().millisecondsSinceEpoch ~/ 1000;
+    if (nowSeconds >= exp) {
+      throw AuthException.tokenExpired(
+        'Acting Staff Member token has expired.',
+      );
+    }
+
+    return VerifiedActingStaffToken(
+      stationId: stationId,
+      staffMemberId: sub,
+      issuedAtUtc: DateTime.fromMillisecondsSinceEpoch(iat * 1000, isUtc: true),
+      expiresAtUtc:
+          DateTime.fromMillisecondsSinceEpoch(exp * 1000, isUtc: true),
+    );
+  }
+
+  Map<String, Object?> _verifyAndDecodePayload(
+    String token, {
+    required String tokenLabel,
+  }) {
+    final parts = token.split('.');
+    if (parts.length != 3) {
+      throw AuthException.unauthenticated('Malformed $tokenLabel.');
+    }
+
+    final headerSegment = parts[0];
+    final payloadSegment = parts[1];
+    final signatureSegment = parts[2];
+
+    final signingInput = '$headerSegment.$payloadSegment';
+    final expectedSignature = _computeSignature(signingInput);
+    final providedSignature = _tryDecodeBase64Url(signatureSegment);
+    if (providedSignature == null ||
+        !_constantTimeEquals(expectedSignature, providedSignature)) {
+      throw AuthException.unauthenticated('Invalid $tokenLabel signature.');
+    }
+
+    final header = _tryDecodeJsonMap(headerSegment);
+    if (header == null || header['alg'] != 'HS256') {
+      throw AuthException.unauthenticated('Unsupported $tokenLabel header.');
+    }
+
+    final payload = _tryDecodeJsonMap(payloadSegment);
+    if (payload == null) {
+      throw AuthException.unauthenticated('Malformed $tokenLabel payload.');
+    }
+
+    if (payload['iss'] != _issuer) {
+      throw AuthException.unauthenticated('Invalid $tokenLabel issuer.');
+    }
+
+    return payload;
   }
 
   String _sign(Map<String, Object?> payload) {

@@ -72,7 +72,8 @@ class _KitchenHeroAppState extends State<KitchenHeroApp> {
                 accessToken: _authController.session!.accessToken,
               ),
             AuthStatus.stationPaired => StationShell(
-                station: _authController.stationSession!.station,
+                stationSession: _authController.stationSession!,
+                transport: widget.transport,
                 onRefreshStatus: _authController.verifyStationSession,
               ),
           };

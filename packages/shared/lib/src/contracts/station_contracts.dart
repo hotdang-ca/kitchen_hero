@@ -4,6 +4,21 @@ import 'package:meta/meta.dart';
 /// Prefix distinguishing opaque Station device tokens from individual JWTs.
 const String stationDeviceTokenPrefix = 'khs_';
 
+/// HTTP request header carrying a PIN-verified acting Staff Member token on
+/// requests authenticated with a Station device token.
+const String actingStaffTokenHeader = 'x-acting-staff-token';
+
+/// Structured error `details` key carrying rate-limit retry wait in seconds.
+const String retryAfterSecondsDetailKey = 'retryAfterSeconds';
+
+/// Required length of a Staff Member's Station PIN.
+const int staffPinLength = 4;
+
+final RegExp _staffPinPattern = RegExp(r'^\d{4}$');
+
+/// Returns true iff [pin] is an exact 4-digit ASCII numeric PIN.
+bool isValidStaffPin(String pin) => _staffPinPattern.hasMatch(pin);
+
 /// Default idle auto-clear duration (in seconds) for a paired Station tablet.
 const int defaultStationIdleTimeoutSeconds = 60;
 
@@ -387,4 +402,210 @@ class StationSession {
 
   @override
   int get hashCode => Object.hash(deviceToken, station);
+}
+
+/// Safe public display representation of an active PIN-eligible Staff Member
+/// shown on a paired Station tablet. Never includes email or credential hashes.
+@immutable
+class StationStaffMember {
+  const StationStaffMember({
+    required this.id,
+    required this.displayName,
+    required this.roles,
+  });
+
+  factory StationStaffMember.fromJson(Map<String, Object?> json) {
+    final rawRoles = json['roles']! as List<Object?>;
+    return StationStaffMember(
+      id: json['id']! as String,
+      displayName: json['displayName']! as String,
+      roles: rawRoles
+          .map((value) => StaffRole.fromWireValue(value! as String))
+          .toList(growable: false),
+    );
+  }
+
+  final String id;
+  final String displayName;
+  final List<StaffRole> roles;
+
+  /// Short uppercase initials derived from [displayName] for avatar badges.
+  String get initials {
+    final parts = displayName
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((part) => part.isNotEmpty)
+        .toList(growable: false);
+    if (parts.isEmpty) return '?';
+    if (parts.length == 1) {
+      final word = parts.first;
+      return (word.length >= 2 ? word.substring(0, 2) : word).toUpperCase();
+    }
+    return '${parts.first[0]}${parts.last[0]}'.toUpperCase();
+  }
+
+  /// Human-readable summary of assigned Roles for Station avatar and banner UI.
+  String get roleSummary => roles.map((role) => role.displayName).join(' • ');
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'id': id,
+      'displayName': displayName,
+      'roles': roles.map((role) => role.wireValue).toList(growable: false),
+    };
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    if (other is! StationStaffMember ||
+        other.id != id ||
+        other.displayName != displayName ||
+        other.roles.length != roles.length) {
+      return false;
+    }
+    for (var i = 0; i < roles.length; i++) {
+      if (other.roles[i] != roles[i]) return false;
+    }
+    return true;
+  }
+
+  @override
+  int get hashCode => Object.hash(id, displayName, Object.hashAll(roles));
+}
+
+@immutable
+class StationRosterResponse {
+  const StationRosterResponse({required this.staffMembers});
+
+  factory StationRosterResponse.fromJson(Map<String, Object?> json) {
+    final rawMembers = json['staffMembers']! as List<Object?>;
+    return StationRosterResponse(
+      staffMembers: rawMembers
+          .map(
+            (item) => StationStaffMember.fromJson(
+              Map<String, Object?>.from(item! as Map<Object?, Object?>),
+            ),
+          )
+          .toList(growable: false),
+    );
+  }
+
+  final List<StationStaffMember> staffMembers;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'staffMembers':
+          staffMembers.map((member) => member.toJson()).toList(growable: false),
+    };
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    if (other is! StationRosterResponse ||
+        other.staffMembers.length != staffMembers.length) {
+      return false;
+    }
+    for (var i = 0; i < staffMembers.length; i++) {
+      if (other.staffMembers[i] != staffMembers[i]) return false;
+    }
+    return true;
+  }
+
+  @override
+  int get hashCode => Object.hashAll(staffMembers);
+}
+
+@immutable
+class VerifyStationPinRequest {
+  const VerifyStationPinRequest({
+    required this.staffMemberId,
+    required this.pin,
+  });
+
+  factory VerifyStationPinRequest.fromJson(Map<String, Object?> json) {
+    return VerifyStationPinRequest(
+      staffMemberId: json['staffMemberId']! as String,
+      pin: json['pin']! as String,
+    );
+  }
+
+  final String staffMemberId;
+  final String pin;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'staffMemberId': staffMemberId,
+      'pin': pin,
+    };
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is VerifyStationPinRequest &&
+        other.staffMemberId == staffMemberId &&
+        other.pin == pin;
+  }
+
+  @override
+  int get hashCode => Object.hash(staffMemberId, pin);
+}
+
+/// Short-lived PIN-verified acting attribution session bound to both a paired
+/// Station and the verified Staff Member.
+@immutable
+class StationActingSession {
+  const StationActingSession({
+    required this.actingToken,
+    required this.expiresAtUtc,
+    required this.stationId,
+    required this.staffMember,
+  });
+
+  factory StationActingSession.fromJson(Map<String, Object?> json) {
+    return StationActingSession(
+      actingToken: json['actingToken']! as String,
+      expiresAtUtc: DateTime.parse(json['expiresAtUtc']! as String).toUtc(),
+      stationId: json['stationId']! as String,
+      staffMember: StationStaffMember.fromJson(
+        Map<String, Object?>.from(
+          json['staffMember']! as Map<Object?, Object?>,
+        ),
+      ),
+    );
+  }
+
+  final String actingToken;
+  final DateTime expiresAtUtc;
+  final String stationId;
+  final StationStaffMember staffMember;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'actingToken': actingToken,
+      'expiresAtUtc': expiresAtUtc.toUtc().toIso8601String(),
+      'stationId': stationId,
+      'staffMember': staffMember.toJson(),
+    };
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is StationActingSession &&
+        other.actingToken == actingToken &&
+        other.expiresAtUtc.toUtc() == expiresAtUtc.toUtc() &&
+        other.stationId == stationId &&
+        other.staffMember == staffMember;
+  }
+
+  @override
+  int get hashCode => Object.hash(
+        actingToken,
+        expiresAtUtc.toUtc(),
+        stationId,
+        staffMember,
+      );
 }

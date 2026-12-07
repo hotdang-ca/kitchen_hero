@@ -161,3 +161,46 @@ Future<Response> handleCurrentStation(RequestContext context) async {
     return Response.json(body: station.toJson());
   });
 }
+
+Future<Response> handleStationRoster(RequestContext context) async {
+  final rejected = rejectUnlessMethod(context, HttpMethod.get);
+  if (rejected != null) return rejected;
+
+  return withStationPrincipal(context, (authenticatedContext, _) async {
+    final dependencies = authenticatedContext.read<ApiDependencies>();
+    final staffMembers = await dependencies.stationService.listEligibleRoster();
+    return Response.json(
+      body: StationRosterResponse(staffMembers: staffMembers).toJson(),
+    );
+  });
+}
+
+Future<Response> handleVerifyStationPin(RequestContext context) async {
+  final rejected = rejectUnlessMethod(context, HttpMethod.post);
+  if (rejected != null) return rejected;
+
+  return withStationPrincipal(context, (authenticatedContext, principal) async {
+    final body = await readJsonObjectBody(authenticatedContext);
+    if (body.error != null) return body.error!;
+
+    final rawStaffMemberId = body.json!['staffMemberId'];
+    final rawPin = body.json!['pin'];
+    if (rawStaffMemberId is! String || rawPin is! String) {
+      return apiErrorResponse(
+        statusCode: HttpStatus.badRequest,
+        code: ApiErrorCodes.validationError,
+        message: 'Fields "staffMemberId" and "pin" must be strings.',
+      );
+    }
+
+    final dependencies = authenticatedContext.read<ApiDependencies>();
+    final actingSession = await dependencies.stationService.verifyPin(
+      stationId: principal.stationId,
+      request: VerifyStationPinRequest(
+        staffMemberId: rawStaffMemberId,
+        pin: rawPin,
+      ),
+    );
+    return Response.json(body: actingSession.toJson());
+  });
+}

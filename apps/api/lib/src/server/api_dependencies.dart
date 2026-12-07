@@ -67,6 +67,7 @@ class ApiDependencies {
     final jwtTokenService = JwtTokenService(
       secret: config.auth.jwtSecret,
       accessTokenTtl: config.auth.accessTokenTtl,
+      actingStaffTokenTtl: config.auth.actingStaffTokenTtl,
       clock: resolvedClock,
     );
     final tokenGenerator = OpaqueTokenGenerator();
@@ -78,7 +79,11 @@ class ApiDependencies {
     final stationService = StationService(
       pool: pool,
       tokenGenerator: tokenGenerator,
+      passwordHasher: passwordHasher,
+      jwtTokenService: jwtTokenService,
       pairingCodeTtl: config.auth.stationPairingCodeTtl,
+      pinMaxFailedAttempts: config.auth.stationPinMaxFailedAttempts,
+      pinRateLimitWindow: config.auth.stationPinRateLimitWindow,
       clock: resolvedClock,
     );
     final authService = AuthService(

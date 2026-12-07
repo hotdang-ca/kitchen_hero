@@ -45,5 +45,14 @@ abstract interface class KitchenHeroTransport {
     required String deviceToken,
   });
 
+  Future<List<StationStaffMember>> fetchStationRoster({
+    required String deviceToken,
+  });
+
+  Future<StationActingSession> verifyStationPin({
+    required String deviceToken,
+    required VerifyStationPinRequest request,
+  });
+
   void dispose();
 }
