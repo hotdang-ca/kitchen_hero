@@ -19,11 +19,11 @@ A physical work area in the bistro (such as the Packaging Station or Main Kitche
 ### Checklists
 
 **Checklist Template**:
-A reusable blueprint of operational tasks maintained by an **Admin** and assigned to a **Role** or **Station**.
+A reusable blueprint of operational tasks maintained by an **Admin**, assigned to one or more **Roles** and optionally a default **Station**.
 _Avoid_: Master checklist, form
 
 **Checklist Run**:
-A single scheduled or ad-hoc instance of a **Checklist Template** with a due window, completed collaboratively by one or more **Staff Members** with item-level attribution.
+A single scheduled or ad-hoc instance of a **Checklist Template** (with a due window when scheduled), completed collaboratively by one or more **Staff Members** with item-level attribution.
 _Avoid_: Checklist instance, sheet
 
 ### Catering & Packaging
