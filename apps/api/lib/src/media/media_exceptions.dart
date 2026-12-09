@@ -1,8 +1,9 @@
 import 'dart:io';
 
+import 'package:kitchen_hero_api/src/http/api_http_exception.dart';
 import 'package:kitchen_hero_shared/kitchen_hero_shared.dart';
 
-class MediaException implements Exception {
+class MediaException implements ApiHttpException {
   const MediaException({
     required this.statusCode,
     required this.code,
@@ -87,9 +88,13 @@ class MediaException implements Exception {
     );
   }
 
+  @override
   final int statusCode;
+  @override
   final String code;
+  @override
   final String message;
+  @override
   final Map<String, Object?>? details;
 
   @override

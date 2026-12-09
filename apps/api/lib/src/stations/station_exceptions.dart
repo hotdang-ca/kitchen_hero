@@ -1,10 +1,11 @@
 import 'dart:io';
 
+import 'package:kitchen_hero_api/src/http/api_http_exception.dart';
 import 'package:kitchen_hero_shared/kitchen_hero_shared.dart';
 
 /// Typed domain failure for Station provisioning and device pairing operations,
 /// mapped to structured [ApiErrorEnvelope] HTTP responses.
-class StationException implements Exception {
+class StationException implements ApiHttpException {
   const StationException({
     required this.statusCode,
     required this.code,
@@ -79,9 +80,13 @@ class StationException implements Exception {
     );
   }
 
+  @override
   final int statusCode;
+  @override
   final String code;
+  @override
   final String message;
+  @override
   final Map<String, Object?>? details;
 
   @override

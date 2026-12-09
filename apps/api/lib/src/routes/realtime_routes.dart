@@ -19,7 +19,7 @@ Future<Response> handleRealtimeEvents(RequestContext context) async {
 
   final token = _extractRealtimeToken(context);
   if (token == null) {
-    return authErrorResponse(AuthException.unauthenticated());
+    return apiHttpExceptionResponse(AuthException.unauthenticated());
   }
 
   final dependencies = context.read<ApiDependencies>();

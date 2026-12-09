@@ -16,6 +16,10 @@ Single-context layout (`GLOSSARY.md` and `docs/adr/` at the repo root). See `doc
 
 See `docs/agents/workspace.md` before editing Flutter UI, Dart Frog routes, Docker services, or Seam 1/2 tests.
 
+### Coding standards
+
+Consult `CODING_STANDARDS.md` during code review.
+
 ## Git commits
 
 - Keep commit messages concise (roughly under 200 characters) and clearly summarize what was committed.

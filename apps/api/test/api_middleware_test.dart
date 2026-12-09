@@ -62,6 +62,26 @@ void main() {
     );
 
     test(
+      'maps MediaException to structured ApiErrorEnvelope with CORS headers',
+      () async {
+        final response = await _sendThroughApiMiddleware(
+          (_) => throw MediaException.payloadTooLarge(
+            maxBytes: 256,
+            receivedBytes: 512,
+          ),
+        );
+
+        expect(response.statusCode, HttpStatus.requestEntityTooLarge);
+        expect(response.headers['access-control-allow-origin'], '*');
+        final envelope = ApiErrorEnvelope.fromJson(
+          jsonDecode(response.body) as Map<String, Object?>,
+        );
+        expect(envelope.error.code, ApiErrorCodes.payloadTooLarge);
+        expect(envelope.error.details?[mediaMaxBytesDetailKey], 256);
+      },
+    );
+
+    test(
       'maps BistroSettingsNotInitializedException to 503 service_unavailable',
       () async {
         final response = await _sendThroughApiMiddleware(

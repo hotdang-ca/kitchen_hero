@@ -36,7 +36,7 @@ Future<Response> handleIndividualLogin(RequestContext context) async {
     );
     return Response.json(body: session.toJson());
   } on AuthException catch (error) {
-    return authErrorResponse(error);
+    return apiHttpExceptionResponse(error);
   }
 }
 
@@ -67,7 +67,7 @@ Future<Response> handleRefreshSession(RequestContext context) async {
     );
     return Response.json(body: session.toJson());
   } on AuthException catch (error) {
-    return authErrorResponse(error);
+    return apiHttpExceptionResponse(error);
   }
 }
 
@@ -94,7 +94,7 @@ Future<Response> handleLogout(RequestContext context) async {
     );
     return Response(statusCode: HttpStatus.noContent);
   } on AuthException catch (error) {
-    return authErrorResponse(error);
+    return apiHttpExceptionResponse(error);
   }
 }
 
@@ -105,7 +105,7 @@ Future<Response> handleCurrentIdentity(RequestContext context) async {
   return withAuthenticatedPrincipal(context, (_, principal) async {
     final staffMember = principal.actingStaffMember;
     if (staffMember == null) {
-      return authErrorResponse(
+      return apiHttpExceptionResponse(
         AuthException.forbidden(
           'No acting Staff Member is associated with this session.',
         ),

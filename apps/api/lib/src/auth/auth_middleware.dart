@@ -15,7 +15,7 @@ Middleware authenticateBearerMiddleware() {
         context.request.headers['authorization'],
       );
       if (token == null) {
-        return authErrorResponse(AuthException.unauthenticated());
+        return apiHttpExceptionResponse(AuthException.unauthenticated());
       }
 
       try {
@@ -26,7 +26,7 @@ Middleware authenticateBearerMiddleware() {
           context.provide<RequestPrincipal>(() => principal),
         );
       } on AuthException catch (error) {
-        return authErrorResponse(error);
+        return apiHttpExceptionResponse(error);
       }
     };
   };
@@ -40,11 +40,13 @@ Middleware requireIndividualRoleMiddleware(Set<StaffRole> allowedRoles) {
     return (RequestContext context) async {
       final principal = context.read<RequestPrincipal>();
       if (principal is! IndividualPrincipal) {
-        return authErrorResponse(AuthException.individualSessionRequired());
+        return apiHttpExceptionResponse(
+          AuthException.individualSessionRequired(),
+        );
       }
 
       if (!principal.staffMember.hasAnyRole(allowedRoles)) {
-        return authErrorResponse(AuthException.forbidden());
+        return apiHttpExceptionResponse(AuthException.forbidden());
       }
 
       return handler(context);
@@ -59,7 +61,7 @@ Middleware requireStationMiddleware() {
     return (RequestContext context) async {
       final principal = context.read<RequestPrincipal>();
       if (principal is! StationPrincipal) {
-        return authErrorResponse(AuthException.stationSessionRequired());
+        return apiHttpExceptionResponse(AuthException.stationSessionRequired());
       }
       return handler(context);
     };
@@ -90,7 +92,7 @@ Middleware requireActingStaff() {
         final actingToken =
             context.request.headers[actingStaffTokenHeader]?.trim();
         if (actingToken == null || actingToken.isEmpty) {
-          return authErrorResponse(AuthException.actingStaffRequired());
+          return apiHttpExceptionResponse(AuthException.actingStaffRequired());
         }
 
         try {
@@ -116,11 +118,11 @@ Middleware requireActingStaff() {
                 .provide<ActingStaffAttribution>(() => attribution),
           );
         } on AuthException catch (error) {
-          return authErrorResponse(error);
+          return apiHttpExceptionResponse(error);
         }
       }
 
-      return authErrorResponse(AuthException.unauthenticated());
+      return apiHttpExceptionResponse(AuthException.unauthenticated());
     };
   };
 }

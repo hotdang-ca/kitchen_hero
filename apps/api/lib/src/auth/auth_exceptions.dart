@@ -1,10 +1,11 @@
 import 'dart:io';
 
+import 'package:kitchen_hero_api/src/http/api_http_exception.dart';
 import 'package:kitchen_hero_shared/kitchen_hero_shared.dart';
 
 /// Typed authentication and authorization failure mapped to structured
 /// [ApiErrorEnvelope] HTTP responses.
-class AuthException implements Exception {
+class AuthException implements ApiHttpException {
   const AuthException({
     required this.statusCode,
     required this.code,
@@ -123,9 +124,13 @@ class AuthException implements Exception {
     );
   }
 
+  @override
   final int statusCode;
+  @override
   final String code;
+  @override
   final String message;
+  @override
   final Map<String, Object?>? details;
 
   @override

@@ -14,6 +14,7 @@ export 'src/config/api_config.dart';
 export 'src/database/bistro_settings_store.dart';
 export 'src/database/migration_runner.dart';
 export 'src/health/health_service.dart';
+export 'src/http/api_http_exception.dart';
 export 'src/http/api_responses.dart';
 export 'src/media/media_exceptions.dart';
 export 'src/media/media_service.dart';

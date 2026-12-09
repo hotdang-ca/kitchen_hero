@@ -9,10 +9,11 @@ Judgement-call standards for `/code-review`. Mechanical formatting, strict typin
 ## Dart Frog API (`apps/api`)
 
 - **Single routing tree:** Define every HTTP and WebSocket endpoint under `apps/api/routes/` with `apps/api/main.dart` as the sole server entrypoint. Keep `ApiTestHarness` mounted against those exact route files rather than maintaining a parallel router.
-- **Typed exceptions across boundaries:** Throw domain or infrastructure `Exception` subclasses (never `StateError` or `Error`) for expected runtime failures, and map them centrally in `apiMiddleware` to structured `ApiErrorEnvelope` JSON responses rather than repeating `try/catch` blocks in individual route handlers.
+- **Typed exceptions across boundaries:** Implement `ApiHttpException` for expected domain or infrastructure runtime failures (never `StateError` or `Error`), and rely on `apiMiddleware` to map them centrally to structured `ApiErrorEnvelope` JSON responses rather than repeating `try/catch` blocks in individual route handlers.
 - **Grouped configuration:** Group per-dependency settings into value objects (`PostgresConfig`, `ObjectStorageConfig`) inside `ApiConfig`. Test code reads `POSTGRES_TEST_DB` and `MINIO_TEST_BUCKET` via `ApiConfig.forTests`.
 - **UTC storage:** Persist and serialize all timestamps in UTC (`TIMESTAMPTZ` / `.toUtc()`). Evaluate local business-day logic against the configured IANA timezone in `bistro_settings`.
 - **Shared-device auth & rate-limit scoping:** Scope rate-limit or lockout resets on shared **Stations** to the verified `(stationId, staffMemberId)` pair rather than clearing shared device counters, and pair auth or middleware changes with negative Seam 1 tests for cross-**Station** and cross-principal token misuse.
+- **Binary uploads & downloads:** Validate untrusted uploads by content (magic bytes/signature) as well as `Content-Type`, enforce bounded stream reads before writing to object storage, and stream binary downloads (`Response.stream`) instead of buffering full payloads in memory.
 
 ## Flutter App (`apps/app`)
 
