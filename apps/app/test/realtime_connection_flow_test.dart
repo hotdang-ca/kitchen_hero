@@ -35,6 +35,14 @@ const StaffMemberProfile _driverStaff = StaffMemberProfile(
   isActive: true,
 );
 
+const StaffMemberProfile _packagerStaff = StaffMemberProfile(
+  id: '44444444-4444-4444-8444-444444444444',
+  displayName: 'Alex Packager',
+  email: 'packager@shellysbistro.local',
+  roles: <StaffRole>[StaffRole.packager],
+  isActive: true,
+);
+
 const StaffMemberProfile _samCook = StaffMemberProfile(
   id: '33333333-3333-4333-8333-333333333333',
   displayName: 'Sam Cook',
@@ -256,6 +264,7 @@ void main() {
           expect(
             transport.activeRealtimeSockets.single.subscribedTopics,
             equals(const <EventTopic>{
+              EventTopic.checklists,
               EventTopic.orders,
               EventTopic.trips,
               EventTopic.alerts,
@@ -402,6 +411,80 @@ void main() {
               matching: find.text('Connected'),
             ),
             findsOneWidget,
+          );
+        },
+      );
+
+      testWidgets(
+        'subscribes individual Packaging sessions to the checklists topic '
+        'alongside their existing topics',
+        (tester) async {
+          final transport = InMemoryKitchenHeroTransport.healthy(
+            readiness: _healthyReadiness(),
+          )..registerStaffMember(
+              _packagerStaff,
+              password: 'packager-password',
+            );
+
+          final packagerStorage = await _createLoggedInStorage(
+            transport,
+            email: 'packager@shellysbistro.local',
+            password: 'packager-password',
+          );
+          final packagerHarness = AppTestHarness(
+            transport: transport,
+            sessionStorage: packagerStorage,
+          );
+          await packagerHarness.pumpApp(tester);
+          await tester.pumpAndSettle();
+
+          expect(transport.activeRealtimeSockets, hasLength(1));
+          expect(
+            transport.activeRealtimeSockets.single.subscribedTopics,
+            equals(const <EventTopic>{
+              EventTopic.checklists,
+              EventTopic.orders,
+              EventTopic.packaging,
+              EventTopic.alerts,
+            }),
+          );
+        },
+      );
+
+      testWidgets(
+        'subscribes paired Packaging Stations to the checklists topic '
+        'alongside their existing topics',
+        (tester) async {
+          final transport = InMemoryKitchenHeroTransport.healthy(
+            readiness: _healthyReadiness(),
+          )
+            ..registerStaffMember(_adminStaff, password: 'admin-password')
+            ..registerStaffMember(_samCook, pin: '4829');
+
+          final packagingStationStorage = await _createPairedStationStorage(
+            transport,
+            name: 'Packaging Counter',
+            defaultView: StationDefaultView.packaging,
+          );
+          final stationHarness = AppTestHarness(
+            transport: transport,
+            sessionStorage: packagingStationStorage,
+          );
+          await stationHarness.pumpApp(
+            tester,
+            viewportSize: const Size(1024, 768),
+          );
+          await tester.pumpAndSettle();
+
+          expect(transport.activeRealtimeSockets, hasLength(1));
+          expect(
+            transport.activeRealtimeSockets.single.subscribedTopics,
+            equals(const <EventTopic>{
+              EventTopic.checklists,
+              EventTopic.orders,
+              EventTopic.packaging,
+              EventTopic.alerts,
+            }),
           );
         },
       );

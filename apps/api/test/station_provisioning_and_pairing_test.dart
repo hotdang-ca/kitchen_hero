@@ -113,7 +113,8 @@ void main() {
 
       test(
         'Admin creates and lists Stations with default 60s or custom idle '
-        'timeout while non-Admin individual staff are rejected with 403',
+        'timeout; Manager has read-only listing access while mutations and '
+        'non-manager listing are rejected with 403',
         () async {
           final adminSession = await _loginAdmin(harness);
           final managerSession = await _insertAndLoginStaff(
@@ -123,8 +124,15 @@ void main() {
             password: 'manager-password',
             roles: const <StaffRole>[StaffRole.manager],
           );
+          final driverSession = await _insertAndLoginStaff(
+            harness,
+            displayName: 'Maya Driver',
+            email: 'maya@shellysbistro.local',
+            password: 'driver-password',
+            roles: const <StaffRole>[StaffRole.driver],
+          );
 
-          // Manager cannot create or list Stations (Admin-only).
+          // Manager cannot create Stations (Admin-only).
           final managerCreateResp = await harness.httpClient.post(
             harness.uri('/api/v1/admin/stations'),
             headers: <String, String>{
@@ -240,6 +248,66 @@ void main() {
           expect(
             listed.stations.map((s) => s.id).toList(),
             equals(<String>[kitchen.id, packaging.id]),
+          );
+
+          // Manager can list Stations read-only.
+          final managerListResp = await harness.httpClient.get(
+            harness.uri('/api/v1/admin/stations'),
+            headers: <String, String>{
+              'authorization': 'Bearer ${managerSession.accessToken}',
+            },
+          );
+          expect(managerListResp.statusCode, HttpStatus.ok);
+          final managerListed = StationListResponse.fromJson(
+            jsonDecode(managerListResp.body) as Map<String, Object?>,
+          );
+          expect(
+            managerListed.stations.map((s) => s.id).toList(),
+            equals(<String>[kitchen.id, packaging.id]),
+          );
+
+          // Manager cannot generate pairing codes or revoke Stations.
+          final managerPairingResp = await harness.httpClient.post(
+            harness.uri('/api/v1/admin/stations/${kitchen.id}/pairing_code'),
+            headers: <String, String>{
+              'authorization': 'Bearer ${managerSession.accessToken}',
+            },
+          );
+          expect(managerPairingResp.statusCode, HttpStatus.forbidden);
+          expect(
+            ApiErrorEnvelope.fromJson(
+              jsonDecode(managerPairingResp.body) as Map<String, Object?>,
+            ).error.code,
+            ApiErrorCodes.forbidden,
+          );
+
+          final managerRevokeResp = await harness.httpClient.post(
+            harness.uri('/api/v1/admin/stations/${kitchen.id}/revoke'),
+            headers: <String, String>{
+              'authorization': 'Bearer ${managerSession.accessToken}',
+            },
+          );
+          expect(managerRevokeResp.statusCode, HttpStatus.forbidden);
+          expect(
+            ApiErrorEnvelope.fromJson(
+              jsonDecode(managerRevokeResp.body) as Map<String, Object?>,
+            ).error.code,
+            ApiErrorCodes.forbidden,
+          );
+
+          // Non-manager operational roles cannot list Stations.
+          final driverListResp = await harness.httpClient.get(
+            harness.uri('/api/v1/admin/stations'),
+            headers: <String, String>{
+              'authorization': 'Bearer ${driverSession.accessToken}',
+            },
+          );
+          expect(driverListResp.statusCode, HttpStatus.forbidden);
+          expect(
+            ApiErrorEnvelope.fromJson(
+              jsonDecode(driverListResp.body) as Map<String, Object?>,
+            ).error.code,
+            ApiErrorCodes.forbidden,
           );
         },
       );

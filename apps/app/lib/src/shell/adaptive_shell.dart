@@ -1,6 +1,6 @@
 import 'package:kitchen_hero_app/src/media/media_upload_preview_card.dart';
 import 'package:kitchen_hero_app/src/realtime/connection_status_indicator.dart';
-import 'package:kitchen_hero_app/src/stations/station_provisioning_view.dart';
+import 'package:kitchen_hero_app/src/shell/manager_admin_workspace.dart';
 import 'package:kitchen_hero_shared/kitchen_hero_shared.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -298,9 +298,8 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
   }
 
   Widget _buildSectionContent(OperationalSection section) {
-    if (section == OperationalSection.managerAdmin &&
-        widget.staffMember.hasRole(StaffRole.admin)) {
-      return StationProvisioningView(
+    if (section == OperationalSection.managerAdmin) {
+      return ManagerAdminWorkspace(
         transport: widget.transport,
         accessToken: widget.accessToken,
         staffMember: widget.staffMember,
