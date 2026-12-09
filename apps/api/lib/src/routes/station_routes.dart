@@ -21,7 +21,7 @@ Future<Response> handleAdminStations(RequestContext context) async {
 Future<Response> _handleListStations(RequestContext context) async {
   return withIndividualRole(
     context,
-    const <StaffRole>{StaffRole.admin},
+    const <StaffRole>{StaffRole.admin, StaffRole.manager},
     (authenticatedContext, _) async {
       final dependencies = authenticatedContext.read<ApiDependencies>();
       final stations = await dependencies.stationService.listStations();

@@ -528,7 +528,10 @@ class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
   Future<List<StationSummary>> listStations({
     required String accessToken,
   }) async {
-    _requireAdminAccessToken(accessToken);
+    _requireIndividualRoleAccessToken(
+      accessToken,
+      const <StaffRole>{StaffRole.admin, StaffRole.manager},
+    );
     return _stationsById.values
         .map((record) => record.toSummary())
         .toList(growable: false);
@@ -880,6 +883,16 @@ class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
   }
 
   void _requireAdminAccessToken(String accessToken) {
+    _requireIndividualRoleAccessToken(
+      accessToken,
+      const <StaffRole>{StaffRole.admin},
+    );
+  }
+
+  void _requireIndividualRoleAccessToken(
+    String accessToken,
+    Set<StaffRole> allowedRoles,
+  ) {
     if (accessToken.startsWith(stationDeviceTokenPrefix)) {
       throw const ApiException(
         statusCode: 403,
@@ -919,7 +932,7 @@ class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
         ),
       );
     }
-    if (!account.profile.hasRole(StaffRole.admin)) {
+    if (!account.profile.hasAnyRole(allowedRoles)) {
       throw const ApiException(
         statusCode: 403,
         error: ApiError(
