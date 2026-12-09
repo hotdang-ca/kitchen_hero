@@ -19,6 +19,8 @@ abstract final class ApiErrorCodes {
   static const String actingStaffRequired = 'acting_staff_required';
   static const String actingStaffStationMismatch =
       'acting_staff_station_mismatch';
+  static const String unsupportedMediaType = 'unsupported_media_type';
+  static const String payloadTooLarge = 'payload_too_large';
   static const String serviceUnavailable = 'service_unavailable';
   static const String notFound = 'not_found';
   static const String methodNotAllowed = 'method_not_allowed';

@@ -10,6 +10,7 @@ import 'package:kitchen_hero_api/src/config/api_config.dart';
 import 'package:kitchen_hero_api/src/database/bistro_settings_store.dart';
 import 'package:kitchen_hero_api/src/database/migration_runner.dart';
 import 'package:kitchen_hero_api/src/health/health_service.dart';
+import 'package:kitchen_hero_api/src/media/media_service.dart';
 import 'package:kitchen_hero_api/src/realtime/event_broadcaster.dart';
 import 'package:kitchen_hero_api/src/realtime/websocket_event_hub.dart';
 import 'package:kitchen_hero_api/src/stations/station_service.dart';
@@ -30,6 +31,7 @@ class ApiDependencies {
     required this.stationService,
     required this.authService,
     required this.objectStorage,
+    required this.mediaService,
     required this.healthService,
     required this.eventHub,
   });
@@ -46,6 +48,7 @@ class ApiDependencies {
   final StationService stationService;
   final AuthService authService;
   final ObjectStorageClient objectStorage;
+  final MediaService mediaService;
   final HealthService healthService;
   final WebSocketEventHub eventHub;
 
@@ -107,6 +110,13 @@ class ApiDependencies {
       clock: resolvedClock,
     );
     final objectStorage = ObjectStorageClient.fromConfig(config.objectStorage);
+    final mediaService = MediaService(
+      pool: pool,
+      objectStorage: objectStorage,
+      tokenGenerator: tokenGenerator,
+      maxUploadBytes: config.media.maxUploadBytes,
+      clock: resolvedClock,
+    );
     final healthService = HealthService(
       pool: pool,
       bistroSettingsStore: bistroSettingsStore,
@@ -140,6 +150,7 @@ class ApiDependencies {
       stationService: stationService,
       authService: authService,
       objectStorage: objectStorage,
+      mediaService: mediaService,
       healthService: healthService,
       eventHub: eventHub,
     );

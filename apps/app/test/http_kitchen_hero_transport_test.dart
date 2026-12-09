@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -535,6 +536,182 @@ void main() {
             topics: <EventTopic>[EventTopic.checklists, EventTopic.alerts],
           ),
           PongMessage(timestampUtc: DateTime.utc(2026, 12, 9, 18, 30)),
+        ]),
+      );
+    });
+
+    test(
+        'uploadMedia applies image compression hook for images, bypasses it '
+        'for PDFs, sends Station acting header when present, and '
+        'fetchMediaMetadata/downloadMedia retrieve authorized content',
+        () async {
+      final seenRequests = <String>[];
+      final rawImageBytes = Uint8List.fromList(<int>[1, 2, 3, 4, 5, 6, 7, 8]);
+      final compressedImageBytes = Uint8List.fromList(<int>[9, 8, 7]);
+      final pdfBytes = Uint8List.fromList(utf8.encode('%PDF-1.4\n%%EOF\n'));
+      var compressionCalls = 0;
+
+      final now = DateTime.utc(2026, 12, 9, 21);
+      final imageSummary = MediaObjectSummary(
+        id: 'media-img-1',
+        storageKey: 'media/2026/12/09/img-1.jpg',
+        contentType: MediaContentType.jpeg,
+        byteSize: compressedImageBytes.length,
+        staffMemberId: 'staff-1',
+        stationId: 'station-1',
+        createdAtUtc: now,
+        downloadUrl: '/api/v1/media/media-img-1/content',
+      );
+      final pdfSummary = MediaObjectSummary(
+        id: 'media-pdf-1',
+        storageKey: 'media/2026/12/09/doc-1.pdf',
+        contentType: MediaContentType.pdf,
+        byteSize: pdfBytes.length,
+        staffMemberId: 'staff-1',
+        createdAtUtc: now,
+        downloadUrl: '/api/v1/media/media-pdf-1/content',
+      );
+
+      final client = MockClient((request) async {
+        seenRequests.add('${request.method} ${request.url.path}');
+        if (request.method == 'POST' && request.url.path == mediaUploadPath) {
+          final contentType = request.headers['content-type'];
+          if (contentType == MediaContentType.jpeg.wireValue) {
+            expect(request.headers['authorization'], 'Bearer khs_device-1');
+            expect(
+              request.headers[actingStaffTokenHeader],
+              'acting-jwt-1',
+            );
+            expect(request.bodyBytes, equals(compressedImageBytes));
+            return http.Response(
+              jsonEncode(imageSummary.toJson()),
+              HttpStatus.created,
+            );
+          }
+          if (contentType == MediaContentType.pdf.wireValue) {
+            expect(request.headers['authorization'], 'Bearer access-1');
+            expect(
+              request.headers.containsKey(actingStaffTokenHeader),
+              isFalse,
+            );
+            expect(request.bodyBytes, equals(pdfBytes));
+            return http.Response(
+              jsonEncode(pdfSummary.toJson()),
+              HttpStatus.created,
+            );
+          }
+        }
+        if (request.method == 'GET' &&
+            request.url.path == '/api/v1/media/media-img-1') {
+          expect(request.headers['authorization'], 'Bearer khs_device-1');
+          return http.Response(
+            jsonEncode(imageSummary.toJson()),
+            HttpStatus.ok,
+          );
+        }
+        if (request.method == 'GET' &&
+            request.url.path == '/api/v1/media/media-img-1/content') {
+          expect(request.headers['authorization'], 'Bearer khs_device-1');
+          return http.Response.bytes(
+            compressedImageBytes,
+            HttpStatus.ok,
+            headers: <String, String>{
+              'content-type': MediaContentType.jpeg.wireValue,
+            },
+          );
+        }
+        if (request.method == 'GET' &&
+            request.url.path == '/api/v1/media/missing-id/content') {
+          return http.Response(
+            jsonEncode(
+              const ApiErrorEnvelope(
+                error: ApiError(
+                  code: ApiErrorCodes.notFound,
+                  message: 'Media object not found.',
+                ),
+              ).toJson(),
+            ),
+            HttpStatus.notFound,
+          );
+        }
+        return http.Response('not found', HttpStatus.notFound);
+      });
+
+      final transport = HttpKitchenHeroTransport(
+        baseUrl: Uri.parse('http://localhost:8080'),
+        httpClient: client,
+        imageCompressor: (input) async {
+          compressionCalls += 1;
+          return MediaUploadRequest(
+            bytes: compressedImageBytes,
+            contentType: MediaContentType.jpeg,
+          );
+        },
+      );
+
+      final uploadedImage = await transport.uploadMedia(
+        token: 'khs_device-1',
+        actingStaffToken: 'acting-jwt-1',
+        request: MediaUploadRequest(
+          bytes: rawImageBytes,
+          contentType: MediaContentType.png,
+        ),
+      );
+      expect(uploadedImage, equals(imageSummary));
+      expect(compressionCalls, 1);
+
+      // PDF upload bypasses image compressor completely.
+      final uploadedPdf = await transport.uploadMedia(
+        token: 'access-1',
+        request: MediaUploadRequest(
+          bytes: pdfBytes,
+          contentType: MediaContentType.pdf,
+        ),
+      );
+      expect(uploadedPdf, equals(pdfSummary));
+      expect(compressionCalls, 1);
+
+      final metadata = await transport.fetchMediaMetadata(
+        token: 'khs_device-1',
+        mediaId: 'media-img-1',
+      );
+      expect(metadata, equals(imageSummary));
+
+      final downloaded = await transport.downloadMedia(
+        token: 'khs_device-1',
+        mediaId: 'media-img-1',
+      );
+      expect(
+        downloaded,
+        equals(
+          DownloadedMedia(
+            mediaId: 'media-img-1',
+            contentType: MediaContentType.jpeg,
+            bytes: compressedImageBytes,
+          ),
+        ),
+      );
+
+      await expectLater(
+        () => transport.downloadMedia(
+          token: 'khs_device-1',
+          mediaId: 'missing-id',
+        ),
+        throwsA(
+          isA<ApiException>()
+              .having((e) => e.statusCode, 'statusCode', 404)
+              .having((e) => e.error.code, 'code', ApiErrorCodes.notFound),
+        ),
+      );
+
+      expect(
+        seenRequests,
+        equals(<String>[
+          'POST /api/v1/media',
+          'POST /api/v1/media',
+          'GET /api/v1/media/media-img-1',
+          'GET /api/v1/media/media-img-1/content',
+          'GET /api/v1/media/missing-id/content',
         ]),
       );
     });

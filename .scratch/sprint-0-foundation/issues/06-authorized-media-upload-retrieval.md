@@ -4,11 +4,11 @@
 
 **Blocked by:** 04 (Station Tap-Avatar & 4-Digit PIN Attribution with Idle Auto-Clear)
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Migrations create `media_objects` tracking storage key, content type, byte size, uploading `staff_member_id`, optional `station_id`, and creation timestamp.
-- [ ] The media upload endpoint requires `requireActingStaff` (succeeding for both individual logins and **Station** + verified PIN sessions, and rejecting unattributed **Station** requests) and stores uploaded bytes in S3-compatible object storage (MinIO in local/test environments) while recording attribution metadata in PostgreSQL.
-- [ ] Upload validation enforces allowed MIME types (images such as JPEG/PNG/WebP and PDF) and configurable maximum byte size, returning clear structured errors without leaving orphan objects in storage when validation fails.
-- [ ] Authorized clients can retrieve an uploaded media object via a scoped download/stream URL while unauthenticated callers are denied.
-- [ ] The Flutter client transport exposes typed media upload (with client-side image compression hook) and authorized retrieval helpers exercised through an end-to-end upload/preview flow.
-- [ ] Seam 1 backend tests against real PostgreSQL and real MinIO (covering individual upload, **Station**+PIN upload, unattributed **Station** rejection, disallowed MIME type, oversized payload, and download round-trip) and Seam 2 Flutter flow tests pass end-to-end.
+- [x] Migrations create `media_objects` tracking storage key, content type, byte size, uploading `staff_member_id`, optional `station_id`, and creation timestamp.
+- [x] The media upload endpoint requires `requireActingStaff` (succeeding for both individual logins and **Station** + verified PIN sessions, and rejecting unattributed **Station** requests) and stores uploaded bytes in S3-compatible object storage (MinIO in local/test environments) while recording attribution metadata in PostgreSQL.
+- [x] Upload validation enforces allowed MIME types (images such as JPEG/PNG/WebP and PDF) and configurable maximum byte size, returning clear structured errors without leaving orphan objects in storage when validation fails.
+- [x] Authorized clients can retrieve an uploaded media object via a scoped download/stream URL while unauthenticated callers are denied.
+- [x] The Flutter client transport exposes typed media upload (with client-side image compression hook) and authorized retrieval helpers exercised through an end-to-end upload/preview flow.
+- [x] Seam 1 backend tests against real PostgreSQL and real MinIO (covering individual upload, **Station**+PIN upload, unattributed **Station** rejection, disallowed MIME type, oversized payload, and download round-trip) and Seam 2 Flutter flow tests pass end-to-end.

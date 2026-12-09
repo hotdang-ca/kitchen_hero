@@ -1,3 +1,4 @@
+import 'package:kitchen_hero_shared/kitchen_hero_shared.dart';
 import 'package:meta/meta.dart';
 import 'package:postgres/postgres.dart';
 
@@ -133,12 +134,30 @@ class AuthConfig {
 }
 
 @immutable
+class MediaConfig {
+  const MediaConfig({
+    required this.maxUploadBytes,
+  });
+
+  final int maxUploadBytes;
+
+  MediaConfig copyWith({
+    int? maxUploadBytes,
+  }) {
+    return MediaConfig(
+      maxUploadBytes: maxUploadBytes ?? this.maxUploadBytes,
+    );
+  }
+}
+
+@immutable
 class ApiConfig {
   const ApiConfig({
     required this.port,
     required this.postgres,
     required this.objectStorage,
     required this.auth,
+    required this.media,
     required this.bistroName,
     required this.bistroTimezone,
   });
@@ -241,6 +260,11 @@ class ApiConfig {
         bootstrapAdminPassword:
             read('BOOTSTRAP_ADMIN_PASSWORD', 'admin-dev-password'),
       ),
+      media: MediaConfig(
+        maxUploadBytes: int.parse(
+          read('MEDIA_MAX_UPLOAD_BYTES', '$defaultMediaMaxBytes'),
+        ),
+      ),
       bistroName: read('BISTRO_NAME', "Shelly's Indigenous Bistro"),
       bistroTimezone: read('BISTRO_TIMEZONE', 'America/Winnipeg'),
     );
@@ -250,6 +274,7 @@ class ApiConfig {
   final PostgresConfig postgres;
   final ObjectStorageConfig objectStorage;
   final AuthConfig auth;
+  final MediaConfig media;
   final String bistroName;
   final String bistroTimezone;
 
@@ -258,6 +283,7 @@ class ApiConfig {
     PostgresConfig? postgres,
     ObjectStorageConfig? objectStorage,
     AuthConfig? auth,
+    MediaConfig? media,
     String? bistroName,
     String? bistroTimezone,
   }) {
@@ -266,6 +292,7 @@ class ApiConfig {
       postgres: postgres ?? this.postgres,
       objectStorage: objectStorage ?? this.objectStorage,
       auth: auth ?? this.auth,
+      media: media ?? this.media,
       bistroName: bistroName ?? this.bistroName,
       bistroTimezone: bistroTimezone ?? this.bistroTimezone,
     );

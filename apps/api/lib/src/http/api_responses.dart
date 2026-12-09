@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:dart_frog/dart_frog.dart';
 import 'package:kitchen_hero_api/src/auth/auth_exceptions.dart';
 import 'package:kitchen_hero_api/src/database/bistro_settings_store.dart';
+import 'package:kitchen_hero_api/src/media/media_exceptions.dart';
 import 'package:kitchen_hero_api/src/stations/station_exceptions.dart';
 import 'package:kitchen_hero_shared/kitchen_hero_shared.dart';
 import 'package:shelf/shelf.dart' show HijackException;
@@ -44,6 +45,15 @@ Response authErrorResponse(AuthException error) {
 }
 
 Response stationErrorResponse(StationException error) {
+  return apiErrorResponse(
+    statusCode: error.statusCode,
+    code: error.code,
+    message: error.message,
+    details: error.details,
+  );
+}
+
+Response mediaErrorResponse(MediaException error) {
   return apiErrorResponse(
     statusCode: error.statusCode,
     code: error.code,
@@ -118,6 +128,8 @@ Handler apiMiddleware(Handler handler) {
       response = authErrorResponse(error);
     } on StationException catch (error) {
       response = stationErrorResponse(error);
+    } on MediaException catch (error) {
+      response = mediaErrorResponse(error);
     } on BistroSettingsNotInitializedException {
       response = apiErrorResponse(
         statusCode: HttpStatus.serviceUnavailable,

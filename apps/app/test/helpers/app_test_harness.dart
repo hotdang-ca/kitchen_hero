@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kitchen_hero_app/src/app/kitchen_hero_app.dart';
 import 'package:kitchen_hero_app/src/auth/session_storage.dart';
+import 'package:kitchen_hero_app/src/media/media_upload_preview_card.dart';
 import 'package:kitchen_hero_shared/kitchen_hero_shared.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -120,6 +122,28 @@ class _FakeAccessTokenRecord {
   bool expired = false;
 }
 
+class _FakeActingTokenRecord {
+  _FakeActingTokenRecord({
+    required this.token,
+    required this.stationId,
+    required this.staffMemberId,
+  });
+
+  final String token;
+  final String stationId;
+  final String staffMemberId;
+}
+
+class _FakeMediaRecord {
+  _FakeMediaRecord({
+    required this.summary,
+    required this.bytes,
+  });
+
+  final MediaObjectSummary summary;
+  final Uint8List bytes;
+}
+
 class _FakeStationRecord {
   _FakeStationRecord({
     required this.id,
@@ -225,9 +249,17 @@ class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
       <String, _FakeRefreshTokenRecord>{};
   final Map<String, _FakeStationRecord> _stationsById =
       <String, _FakeStationRecord>{};
+  final Map<String, _FakeActingTokenRecord> _actingTokens =
+      <String, _FakeActingTokenRecord>{};
+  final Map<String, _FakeMediaRecord> _mediaById = <String, _FakeMediaRecord>{};
   int _tokenSequence = 0;
   int _stationSequence = 0;
+  int _mediaSequence = 0;
   int pinMaxFailedAttempts = 5;
+  int maxMediaUploadBytes = defaultMediaMaxBytes;
+
+  List<MediaObjectSummary> get storedMedia =>
+      _mediaById.values.map((record) => record.summary).toList(growable: false);
 
   void registerStaffMember(
     StaffMemberProfile profile, {
@@ -781,8 +813,14 @@ class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
 
     station.failedPinAttemptsByStaffId.remove(request.staffMemberId);
     final nowUtc = DateTime.utc(2026, 12, 6, 17);
+    final actingToken = 'fake-acting-${station.id}-${++_tokenSequence}';
+    _actingTokens[actingToken] = _FakeActingTokenRecord(
+      token: actingToken,
+      stationId: station.id,
+      staffMemberId: account.profile.id,
+    );
     return StationActingSession(
-      actingToken: 'fake-acting-${station.id}-${++_tokenSequence}',
+      actingToken: actingToken,
       expiresAtUtc: nowUtc.add(const Duration(minutes: 15)),
       stationId: station.id,
       staffMember: StationStaffMember(
@@ -997,6 +1035,165 @@ class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
   }
 
   @override
+  Future<MediaObjectSummary> uploadMedia({
+    required String token,
+    required MediaUploadRequest request,
+    String? actingStaffToken,
+    MediaImageCompressor? compressImage,
+  }) async {
+    final ({String staffMemberId, String? stationId}) attribution;
+    if (token.startsWith(stationDeviceTokenPrefix)) {
+      final station = _requireStationDeviceToken(token);
+      final trimmedActing = actingStaffToken?.trim();
+      if (trimmedActing == null || trimmedActing.isEmpty) {
+        throw const ApiException(
+          statusCode: 403,
+          error: ApiError(
+            code: ApiErrorCodes.actingStaffRequired,
+            message: 'A PIN-verified acting Staff Member is required for this '
+                'Station action.',
+          ),
+        );
+      }
+      final actingRecord = _actingTokens[trimmedActing];
+      if (actingRecord == null) {
+        throw const ApiException(
+          statusCode: 401,
+          error: ApiError(
+            code: ApiErrorCodes.unauthenticated,
+            message: 'Invalid acting Staff Member token.',
+          ),
+        );
+      }
+      if (actingRecord.stationId != station.id) {
+        throw const ApiException(
+          statusCode: 403,
+          error: ApiError(
+            code: ApiErrorCodes.actingStaffStationMismatch,
+            message: 'Acting Staff Member token does not match this Station.',
+          ),
+        );
+      }
+      final actingAccount = _accountsById[actingRecord.staffMemberId];
+      if (actingAccount == null || !actingAccount.profile.isActive) {
+        throw const ApiException(
+          statusCode: 401,
+          error: ApiError(
+            code: ApiErrorCodes.staffDeactivated,
+            message: 'This Staff Member account has been deactivated.',
+          ),
+        );
+      }
+      attribution = (
+        staffMemberId: actingAccount.profile.id,
+        stationId: station.id,
+      );
+    } else {
+      final identity = await fetchCurrentIdentity(accessToken: token);
+      attribution = (
+        staffMemberId: identity.staffMember.id,
+        stationId: null,
+      );
+    }
+
+    final prepared = (request.contentType.isImage && compressImage != null)
+        ? await compressImage(request)
+        : request;
+
+    if (prepared.bytes.isEmpty) {
+      throw const ApiException(
+        statusCode: 400,
+        error: ApiError(
+          code: ApiErrorCodes.validationError,
+          message: 'Media upload payload cannot be empty.',
+        ),
+      );
+    }
+    if (prepared.bytes.length > maxMediaUploadBytes) {
+      throw ApiException(
+        statusCode: 413,
+        error: ApiError(
+          code: ApiErrorCodes.payloadTooLarge,
+          message: 'Media upload exceeds maximum allowed size of '
+              '$maxMediaUploadBytes bytes.',
+          details: <String, Object?>{
+            mediaMaxBytesDetailKey: maxMediaUploadBytes,
+            mediaReceivedBytesDetailKey: prepared.bytes.length,
+          },
+        ),
+      );
+    }
+
+    final mediaId = 'media-${++_mediaSequence}';
+    final summary = MediaObjectSummary(
+      id: mediaId,
+      storageKey: 'media/2026/12/09/$mediaId.'
+          '${prepared.contentType.fileExtension}',
+      contentType: prepared.contentType,
+      byteSize: prepared.bytes.length,
+      staffMemberId: attribution.staffMemberId,
+      stationId: attribution.stationId,
+      createdAtUtc: DateTime.utc(2026, 12, 9, 20, _mediaSequence),
+      downloadUrl: mediaContentPath(mediaId),
+    );
+    _mediaById[mediaId] = _FakeMediaRecord(
+      summary: summary,
+      bytes: Uint8List.fromList(prepared.bytes),
+    );
+    return summary;
+  }
+
+  @override
+  Future<MediaObjectSummary> fetchMediaMetadata({
+    required String token,
+    required String mediaId,
+  }) async {
+    await _requireAnyAuthenticatedToken(token);
+    final record = _mediaById[mediaId];
+    if (record == null) {
+      throw const ApiException(
+        statusCode: 404,
+        error: ApiError(
+          code: ApiErrorCodes.notFound,
+          message: 'Media object not found.',
+        ),
+      );
+    }
+    return record.summary;
+  }
+
+  @override
+  Future<DownloadedMedia> downloadMedia({
+    required String token,
+    required String mediaId,
+  }) async {
+    await _requireAnyAuthenticatedToken(token);
+    final record = _mediaById[mediaId];
+    if (record == null) {
+      throw const ApiException(
+        statusCode: 404,
+        error: ApiError(
+          code: ApiErrorCodes.notFound,
+          message: 'Media object not found.',
+        ),
+      );
+    }
+    return DownloadedMedia(
+      mediaId: mediaId,
+      contentType: record.summary.contentType,
+      bytes: Uint8List.fromList(record.bytes),
+    );
+  }
+
+  Future<void> _requireAnyAuthenticatedToken(String token) async {
+    if (token.startsWith(stationDeviceTokenPrefix)) {
+      _requireStationDeviceToken(token);
+    } else {
+      await fetchCurrentIdentity(accessToken: token);
+    }
+  }
+
+  @override
   void dispose() {
     disposed = true;
     for (final socket in List<FakeRealtimeSocket>.of(_activeRealtimeSockets)) {
@@ -1011,10 +1208,14 @@ class AppTestHarness {
   AppTestHarness({
     required this.transport,
     SessionStorage? sessionStorage,
+    this.mediaPicker,
+    this.imageCompressor,
   }) : sessionStorage = sessionStorage ?? InMemorySessionStorage();
 
   final InMemoryKitchenHeroTransport transport;
   final SessionStorage sessionStorage;
+  final MediaFilePicker? mediaPicker;
+  final MediaImageCompressor? imageCompressor;
 
   Future<void> pumpApp(
     WidgetTester tester, {
@@ -1032,6 +1233,8 @@ class AppTestHarness {
         key: UniqueKey(),
         transport: transport,
         sessionStorage: sessionStorage,
+        mediaPicker: mediaPicker,
+        imageCompressor: imageCompressor,
       ),
     );
   }

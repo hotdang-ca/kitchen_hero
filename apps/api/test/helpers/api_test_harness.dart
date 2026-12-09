@@ -17,6 +17,9 @@ import '../../routes/api/v1/auth/me.dart' as auth_me_route;
 import '../../routes/api/v1/auth/refresh.dart' as auth_refresh_route;
 import '../../routes/api/v1/health/live.dart' as health_live_route;
 import '../../routes/api/v1/health/ready.dart' as health_ready_route;
+import '../../routes/api/v1/media/[id]/content.dart' as media_content_route;
+import '../../routes/api/v1/media/[id]/index.dart' as media_metadata_route;
+import '../../routes/api/v1/media/index.dart' as media_upload_route;
 import '../../routes/api/v1/stations/me.dart' as station_me_route;
 import '../../routes/api/v1/stations/pair.dart' as station_pair_route;
 import '../../routes/api/v1/stations/pin/verify.dart'
@@ -139,6 +142,18 @@ class ApiTestHarness {
     'api/v1/health/ready.dart': (
       path: '/api/v1/health/ready',
       handler: health_ready_route.onRequest,
+    ),
+    'api/v1/media/index.dart': (
+      path: '/api/v1/media',
+      handler: media_upload_route.onRequest,
+    ),
+    'api/v1/media/[id]/index.dart': (
+      path: '/api/v1/media/<id>',
+      handler: media_metadata_route.onRequest,
+    ),
+    'api/v1/media/[id]/content.dart': (
+      path: '/api/v1/media/<id>/content',
+      handler: media_content_route.onRequest,
     ),
     'api/v1/stations/me.dart': (
       path: '/api/v1/stations/me',

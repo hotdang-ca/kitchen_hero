@@ -1,5 +1,6 @@
 import 'package:kitchen_hero_shared/src/contracts/auth_contracts.dart';
 import 'package:kitchen_hero_shared/src/contracts/health_contracts.dart';
+import 'package:kitchen_hero_shared/src/contracts/media_contracts.dart';
 import 'package:kitchen_hero_shared/src/contracts/realtime_contracts.dart';
 import 'package:kitchen_hero_shared/src/contracts/station_contracts.dart';
 
@@ -72,6 +73,30 @@ abstract interface class KitchenHeroTransport {
   /// individual JWT access token or an active Station device token.
   Future<KitchenHeroRealtimeSocket> connectRealtime({
     required String token,
+  });
+
+  /// Uploads an image or PDF through the authorized media pipeline.
+  ///
+  /// When `request.contentType.isImage` is true, an optional client-side
+  /// [compressImage] hook (or transport-level image compressor) runs before
+  /// uploading. Non-image uploads (such as PDFs) bypass image compression.
+  Future<MediaObjectSummary> uploadMedia({
+    required String token,
+    required MediaUploadRequest request,
+    String? actingStaffToken,
+    MediaImageCompressor? compressImage,
+  });
+
+  /// Fetches persisted metadata for an uploaded media object.
+  Future<MediaObjectSummary> fetchMediaMetadata({
+    required String token,
+    required String mediaId,
+  });
+
+  /// Retrieves authorized binary bytes for an uploaded media object.
+  Future<DownloadedMedia> downloadMedia({
+    required String token,
+    required String mediaId,
   });
 
   void dispose();

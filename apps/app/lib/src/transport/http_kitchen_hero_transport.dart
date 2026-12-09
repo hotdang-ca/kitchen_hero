@@ -16,17 +16,20 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
     required this.baseUrl,
     http.Client? httpClient,
     WebSocketChannelFactory? webSocketChannelFactory,
+    MediaImageCompressor? imageCompressor,
     Duration requestTimeout = const Duration(seconds: 5),
   })  : _httpClient = httpClient ?? http.Client(),
         _ownsClient = httpClient == null,
         _webSocketChannelFactory =
             webSocketChannelFactory ?? openAuthenticatedWebSocket,
+        _imageCompressor = imageCompressor,
         _requestTimeout = requestTimeout;
 
   final Uri baseUrl;
   final http.Client _httpClient;
   final bool _ownsClient;
   final WebSocketChannelFactory _webSocketChannelFactory;
+  final MediaImageCompressor? _imageCompressor;
   final Duration _requestTimeout;
 
   @override
@@ -212,6 +215,82 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
   }
 
   @override
+  Future<MediaObjectSummary> uploadMedia({
+    required String token,
+    required MediaUploadRequest request,
+    String? actingStaffToken,
+    MediaImageCompressor? compressImage,
+  }) async {
+    final compressor = compressImage ?? _imageCompressor;
+    final prepared = (request.contentType.isImage && compressor != null)
+        ? await compressor(request)
+        : request;
+
+    final response = await _executeRaw(
+      method: 'POST',
+      path: mediaUploadPath,
+      headers: <String, String>{
+        'authorization': 'Bearer $token',
+        'content-type': prepared.contentType.wireValue,
+        if (actingStaffToken != null && actingStaffToken.trim().isNotEmpty)
+          actingStaffTokenHeader: actingStaffToken.trim(),
+      },
+      body: prepared.bytes,
+    );
+    return MediaObjectSummary.fromJson(_decodeJsonMapResponse(response));
+  }
+
+  @override
+  Future<MediaObjectSummary> fetchMediaMetadata({
+    required String token,
+    required String mediaId,
+  }) async {
+    final json = await _sendJson(
+      method: 'GET',
+      path: mediaMetadataPath(mediaId),
+      accessToken: token,
+    );
+    return MediaObjectSummary.fromJson(json);
+  }
+
+  @override
+  Future<DownloadedMedia> downloadMedia({
+    required String token,
+    required String mediaId,
+  }) async {
+    final response = await _execute(
+      method: 'GET',
+      path: mediaContentPath(mediaId),
+      accessToken: token,
+    );
+
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      final parsedType = MediaContentType.tryFromWireValue(
+        response.headers['content-type'],
+      );
+      if (parsedType == null) {
+        throw ApiException(
+          statusCode: response.statusCode,
+          error: const ApiError(
+            code: ApiErrorCodes.invalidResponse,
+            message: 'Server returned an unsupported media Content-Type.',
+          ),
+        );
+      }
+      return DownloadedMedia(
+        mediaId: mediaId,
+        contentType: parsedType,
+        bytes: response.bodyBytes,
+      );
+    }
+
+    _throwResponseError(
+      response.statusCode,
+      _tryDecodeJsonMap(response.body),
+    );
+  }
+
+  @override
   void dispose() {
     if (_ownsClient) {
       _httpClient.close();
@@ -230,8 +309,11 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
       body: body,
       accessToken: accessToken,
     );
-    final decoded = _tryDecodeJsonMap(response.body);
+    return _decodeJsonMapResponse(response);
+  }
 
+  Map<String, Object?> _decodeJsonMapResponse(http.Response response) {
+    final decoded = _tryDecodeJsonMap(response.body);
     if (response.statusCode >= 200 && response.statusCode < 300) {
       if (decoded == null) {
         throw ApiException(
@@ -244,7 +326,6 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
       }
       return decoded;
     }
-
     _throwResponseError(response.statusCode, decoded);
   }
 
@@ -274,23 +355,32 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
     required String path,
     Map<String, Object?>? body,
     String? accessToken,
-  }) async {
-    final uri = baseUrl.resolve(path);
+  }) {
     final headers = <String, String>{
       if (body != null) 'content-type': 'application/json',
       if (accessToken != null) 'authorization': 'Bearer $accessToken',
     };
+    return _executeRaw(
+      method: method,
+      path: path,
+      headers: headers,
+      body: body == null ? null : jsonEncode(body),
+    );
+  }
 
+  Future<http.Response> _executeRaw({
+    required String method,
+    required String path,
+    required Map<String, String> headers,
+    Object? body,
+  }) async {
+    final uri = baseUrl.resolve(path);
     try {
       return switch (method) {
         'GET' =>
           await _httpClient.get(uri, headers: headers).timeout(_requestTimeout),
         'POST' => await _httpClient
-            .post(
-              uri,
-              headers: headers,
-              body: body == null ? null : jsonEncode(body),
-            )
+            .post(uri, headers: headers, body: body)
             .timeout(_requestTimeout),
         _ => throw ApiException(
             statusCode: 0,

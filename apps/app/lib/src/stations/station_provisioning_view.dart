@@ -1,3 +1,4 @@
+import 'package:kitchen_hero_app/src/media/media_upload_preview_card.dart';
 import 'package:kitchen_hero_shared/kitchen_hero_shared.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -380,6 +381,11 @@ class _StationProvisioningViewState extends State<StationProvisioningView> {
                     onRevoke: () => _revokeStation(station),
                   ),
                 ),
+              const SizedBox(height: 16),
+              MediaUploadPreviewCard(
+                transport: widget.transport,
+                authToken: widget.accessToken,
+              ),
             ],
           ),
         ),

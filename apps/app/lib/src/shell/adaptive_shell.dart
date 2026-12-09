@@ -1,3 +1,4 @@
+import 'package:kitchen_hero_app/src/media/media_upload_preview_card.dart';
 import 'package:kitchen_hero_app/src/realtime/connection_status_indicator.dart';
 import 'package:kitchen_hero_app/src/stations/station_provisioning_view.dart';
 import 'package:kitchen_hero_shared/kitchen_hero_shared.dart';
@@ -308,6 +309,8 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
     return _OperationalPlaceholderView(
       section: section,
       staffMember: widget.staffMember,
+      transport: widget.transport,
+      accessToken: widget.accessToken,
     );
   }
 
@@ -331,10 +334,14 @@ class _OperationalPlaceholderView extends StatelessWidget {
   const _OperationalPlaceholderView({
     required this.section,
     required this.staffMember,
+    required this.transport,
+    required this.accessToken,
   });
 
   final OperationalSection section;
   final StaffMemberProfile staffMember;
+  final KitchenHeroTransport transport;
+  final String accessToken;
 
   @override
   Widget build(BuildContext context) {
@@ -352,38 +359,51 @@ class _OperationalPlaceholderView extends StatelessWidget {
             'administration will appear here.',
     };
 
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 540),
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Card(
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Text(
-                    '${section.label} Workspace',
-                    style: theme.textTheme.headlineSmall,
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(24),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 540),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(
+                        '${section.label} Workspace',
+                        style: theme.textTheme.headlineSmall,
+                      ),
+                      const SizedBox(height: 12),
+                      Text(description, style: theme.textTheme.bodyLarge),
+                      const Divider(height: 28),
+                      Text(
+                        'Signed in as ${staffMember.displayName}',
+                        style: theme.textTheme.titleSmall,
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        'Roles: '
+                        '${staffMember.roles.map(
+                              (role) => role.displayName,
+                            ).join(', ')}',
+                        style: theme.textTheme.bodyMedium,
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 12),
-                  Text(description, style: theme.textTheme.bodyLarge),
-                  const Divider(height: 28),
-                  Text(
-                    'Signed in as ${staffMember.displayName}',
-                    style: theme.textTheme.titleSmall,
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    'Roles: '
-                    '${staffMember.roles.map((r) => r.displayName).join(', ')}',
-                    style: theme.textTheme.bodyMedium,
-                  ),
-                ],
+                ),
               ),
-            ),
+              const SizedBox(height: 16),
+              MediaUploadPreviewCard(
+                transport: transport,
+                authToken: accessToken,
+              ),
+            ],
           ),
         ),
       ),

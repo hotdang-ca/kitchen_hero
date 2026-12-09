@@ -1,4 +1,5 @@
 import 'package:flutter/services.dart';
+import 'package:kitchen_hero_app/src/media/media_upload_preview_card.dart';
 import 'package:kitchen_hero_app/src/realtime/connection_status_indicator.dart';
 import 'package:kitchen_hero_app/src/stations/station_acting_controller.dart';
 import 'package:kitchen_hero_app/src/stations/station_pin_pad.dart';
@@ -384,55 +385,67 @@ class _StationShellState extends State<StationShell> {
           ),
         ),
         Expanded(
-          child: Center(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(24),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 680),
-                child: Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(28),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
-                        Row(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(28),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: <Widget>[
-                            Icon(
-                              viewIcon,
-                              size: 36,
-                              color: theme.colorScheme.primary,
+                            Row(
+                              children: <Widget>[
+                                Icon(
+                                  viewIcon,
+                                  size: 36,
+                                  color: theme.colorScheme.primary,
+                                ),
+                                const SizedBox(width: 14),
+                                Expanded(
+                                  child: Text(
+                                    '${_station.defaultView.displayName} '
+                                    'Station Workspace',
+                                    style: theme.textTheme.headlineSmall,
+                                  ),
+                                ),
+                              ],
                             ),
-                            const SizedBox(width: 14),
-                            Expanded(
-                              child: Text(
-                                '${_station.defaultView.displayName} Station '
-                                'Workspace',
-                                style: theme.textTheme.headlineSmall,
-                              ),
+                            const SizedBox(height: 16),
+                            Text(
+                              viewDescription,
+                              style: theme.textTheme.bodyLarge,
+                            ),
+                            const Divider(height: 32),
+                            Text(
+                              'Actions recorded here are attributed to '
+                              '${staffMember.displayName} at ${_station.name}.',
+                              style: theme.textTheme.titleMedium,
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              'Idle auto-clear timeout: '
+                              '${_station.idleTimeoutSeconds}s',
+                              style: theme.textTheme.bodyMedium,
                             ),
                           ],
                         ),
-                        const SizedBox(height: 16),
-                        Text(
-                          viewDescription,
-                          style: theme.textTheme.bodyLarge,
-                        ),
-                        const Divider(height: 32),
-                        Text(
-                          'Actions recorded here are attributed to '
-                          '${staffMember.displayName} at ${_station.name}.',
-                          style: theme.textTheme.titleMedium,
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          'Idle auto-clear timeout: '
-                          '${_station.idleTimeoutSeconds}s',
-                          style: theme.textTheme.bodyMedium,
-                        ),
-                      ],
+                      ),
                     ),
-                  ),
+                    const SizedBox(height: 16),
+                    MediaUploadPreviewCard(
+                      transport: widget.transport,
+                      authToken: widget.stationSession.deviceToken,
+                      actingStaffToken: actingSession.actingToken,
+                    ),
+                  ],
                 ),
               ),
             ),
