@@ -19,6 +19,7 @@ Judgement-call standards for `/code-review`. Mechanical formatting, strict typin
 - **Session & device token resilience:** Clear persisted local auth or Station storage only on terminal auth rejections (`token_expired`, `token_revoked`, `token_reuse_detected`, `staff_deactivated`, `unauthenticated`). Preserve stored credentials across transient network or 5xx outages and surface an explicit Retry action so the **Staff Member** can recover without restarting the app.
 - **Adaptive Material 3 & glove ergonomics:** Prefer standard Material 3 navigation widgets (`NavigationDrawer`, `NavigationRail`, `NavigationBar`) so Seam 2 tests assert real widgets instead of test-only layout keys. Size shared counter-tablet controls for wet or gloved hands (`>= 56px` touch targets).
 - **Shell-level state exposure:** Expose shell-wide controllers consumed by descendant feature views (such as `StationActingScope` or WebSocket connection state) via `InheritedNotifier` scopes rather than keeping them private inside shell widget state.
+- **Async & real-time state ordering:** Arm timeout timers before dispatching the triggering send (so synchronous test fakes or immediate replies cancel the timer cleanly), and transition disconnecting or terminal UI state before awaiting teardown I/O.
 
 ## Shared Contracts (`packages/shared`)
 
