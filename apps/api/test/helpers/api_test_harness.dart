@@ -22,6 +22,7 @@ import '../../routes/api/v1/stations/pair.dart' as station_pair_route;
 import '../../routes/api/v1/stations/pin/verify.dart'
     as station_pin_verify_route;
 import '../../routes/api/v1/stations/roster.dart' as station_roster_route;
+import '../../routes/ws/v1/events.dart' as ws_events_route;
 
 /// Seam 1 canonical backend integration harness:
 /// Boots the real Dart Frog route handlers wired to real migrated PostgreSQL
@@ -50,6 +51,17 @@ class ApiTestHarness {
       );
 
   Uri uri(String path) => baseUrl.resolve(path);
+
+  Uri wsUri(
+    String path, {
+    Map<String, String>? queryParameters,
+  }) {
+    final httpUri = baseUrl.resolve(path);
+    return httpUri.replace(
+      scheme: 'ws',
+      queryParameters: queryParameters,
+    );
+  }
 
   static Future<ApiTestHarness> start({
     ApiConfig Function(ApiConfig defaultConfig)? configOverride,
@@ -144,6 +156,10 @@ class ApiTestHarness {
       path: '/api/v1/stations/roster',
       handler: station_roster_route.onRequest,
     ),
+    'ws/v1/events.dart': (
+      path: '/ws/v1/events',
+      handler: ws_events_route.onRequest,
+    ),
   };
 
   /// Relative paths (under `apps/api/routes/`) mounted by this harness.
@@ -163,9 +179,11 @@ class ApiTestHarness {
     return Cascade().add(rootHandler).handler;
   }
 
-  /// Resets mutable database rows (preserving schema migrations) and clears
-  /// objects from the MinIO test bucket between tests.
+  /// Resets mutable database rows (preserving schema migrations), closes any
+  /// open WebSocket connections, and clears objects from the MinIO test bucket
+  /// between tests.
   Future<void> resetState() async {
+    await dependencies.eventHub.closeAll();
     if (!skipDatabaseBootstrap) {
       final tableRows = await dependencies.pool.execute('''
         SELECT tablename

@@ -16,6 +16,9 @@ dependencies:
   kitchen_hero_shared: any
   meta: ^1.15.0
   postgres: ^3.5.0
+  shelf: ^1.4.2
+  shelf_web_socket: ^3.0.0
+  web_socket_channel: ^3.0.0
 
 dev_dependencies:
   test: ^1.25.0

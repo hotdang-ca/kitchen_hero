@@ -1,6 +1,20 @@
 import 'package:kitchen_hero_shared/src/contracts/auth_contracts.dart';
 import 'package:kitchen_hero_shared/src/contracts/health_contracts.dart';
+import 'package:kitchen_hero_shared/src/contracts/realtime_contracts.dart';
 import 'package:kitchen_hero_shared/src/contracts/station_contracts.dart';
+
+/// A single live bidirectional WebSocket connection carrying typed real-time
+/// messages between the Flutter client and the Kitchen Hero API.
+abstract interface class KitchenHeroRealtimeSocket {
+  /// Stream of server-to-client messages; completes when the connection closes.
+  Stream<RealtimeServerMessage> get messages;
+
+  /// Sends a client-to-server control frame (subscribe, unsubscribe, ping).
+  void send(RealtimeClientMessage message);
+
+  /// Closes the underlying WebSocket connection cleanly.
+  Future<void> close();
+}
 
 /// Shared typed client transport boundary for Kitchen Hero API and real-time
 /// operations. Implemented by the live HTTP/WebSocket transport in production
@@ -52,6 +66,12 @@ abstract interface class KitchenHeroTransport {
   Future<StationActingSession> verifyStationPin({
     required String deviceToken,
     required VerifyStationPinRequest request,
+  });
+
+  /// Opens an authenticated real-time WebSocket connection using either an
+  /// individual JWT access token or an active Station device token.
+  Future<KitchenHeroRealtimeSocket> connectRealtime({
+    required String token,
   });
 
   void dispose();

@@ -1,3 +1,4 @@
+import 'package:kitchen_hero_app/src/realtime/connection_status_indicator.dart';
 import 'package:kitchen_hero_app/src/stations/station_provisioning_view.dart';
 import 'package:kitchen_hero_shared/kitchen_hero_shared.dart';
 import 'package:material_ui/material_ui.dart';
@@ -101,6 +102,8 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
                         style: theme.textTheme.titleLarge,
                       ),
                       const SizedBox(height: 8),
+                      const ConnectionStatusIndicator(),
+                      const SizedBox(height: 10),
                       Text(
                         widget.staffMember.displayName,
                         style: theme.textTheme.titleSmall,
@@ -162,6 +165,10 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
         toolbarHeight: 68,
         title: Text('Kitchen Hero — ${activeSection.label}'),
         actions: <Widget>[
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 6),
+            child: Center(child: ConnectionStatusIndicator()),
+          ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12),
             child: Center(
@@ -240,6 +247,12 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
       appBar: AppBar(
         title: Text(activeSection.label),
         actions: <Widget>[
+          const Center(
+            child: Padding(
+              padding: EdgeInsets.only(right: 4),
+              child: ConnectionStatusIndicator(compact: true),
+            ),
+          ),
           IconButton(
             key: const Key('sign_out_button'),
             tooltip: 'Sign Out',
@@ -393,6 +406,12 @@ class _NoRolesScaffold extends StatelessWidget {
       appBar: AppBar(
         title: const Text('Kitchen Hero'),
         actions: <Widget>[
+          const Center(
+            child: Padding(
+              padding: EdgeInsets.only(right: 4),
+              child: ConnectionStatusIndicator(compact: true),
+            ),
+          ),
           IconButton(
             key: const Key('sign_out_button'),
             tooltip: 'Sign Out',

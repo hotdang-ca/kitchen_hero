@@ -1,0 +1,200 @@
+import 'package:kitchen_hero_shared/kitchen_hero_shared.dart';
+import 'package:test/test.dart';
+
+void main() {
+  group('EventTopic', () {
+    test('defines all five canonical topics with wire values and names', () {
+      expect(
+        EventTopic.values.map((topic) => topic.wireValue).toList(),
+        equals(<String>[
+          'checklists',
+          'orders',
+          'packaging',
+          'trips',
+          'alerts',
+        ]),
+      );
+
+      for (final topic in EventTopic.values) {
+        expect(EventTopic.fromWireValue(topic.wireValue), equals(topic));
+        expect(
+          EventTopic.tryFromWireValue(' ${topic.wireValue.toUpperCase()} '),
+          equals(topic),
+        );
+      }
+
+      expect(EventTopic.tryFromWireValue('unknown'), isNull);
+      expect(
+        () => EventTopic.fromWireValue('unknown'),
+        throwsA(isA<FormatException>()),
+      );
+    });
+  });
+
+  group('RealtimeEventEnvelope', () {
+    test('round-trips through JSON preserving UTC timestamp and nested payload',
+        () {
+      final localTime = DateTime.utc(2026, 12, 9, 18, 30, 15);
+      final original = RealtimeEventEnvelope(
+        id: 'evt-1234',
+        topic: EventTopic.packaging,
+        eventType: 'pack_list.updated',
+        timestampUtc: localTime,
+        payload: const <String, Object?>{
+          'orderId': 'ord-42',
+          'deltaGrams': 180,
+          'tags': <Object?>['gluten_free', 'nut_allergy'],
+          'meta': <String, Object?>{'urgent': true},
+        },
+      );
+
+      final encoded = original.toJson();
+      expect(encoded['topic'], equals('packaging'));
+      expect(encoded['timestampUtc'], equals('2026-12-09T18:30:15.000Z'));
+
+      final decoded = RealtimeEventEnvelope.fromJson(encoded);
+      expect(decoded, equals(original));
+      expect(decoded.timestampUtc.isUtc, isTrue);
+      expect(decoded.hashCode, equals(original.hashCode));
+    });
+
+    test('rejects invalid payload or unknown topic', () {
+      expect(
+        () => RealtimeEventEnvelope.fromJson(const <String, Object?>{
+          'id': 'evt-1',
+          'topic': 'invalid_topic',
+          'eventType': 'test',
+          'timestampUtc': '2026-12-09T18:30:15.000Z',
+          'payload': <String, Object?>{},
+        }),
+        throwsA(isA<FormatException>()),
+      );
+
+      expect(
+        () => RealtimeEventEnvelope.fromJson(const <String, Object?>{
+          'id': 'evt-1',
+          'topic': 'alerts',
+          'eventType': 'test',
+          'timestampUtc': '2026-12-09T18:30:15.000Z',
+          'payload': 'not-an-object',
+        }),
+        throwsA(isA<FormatException>()),
+      );
+    });
+  });
+
+  group('RealtimeClientMessage', () {
+    test('round-trips subscribe, unsubscribe, and ping messages', () {
+      const subscribe = SubscribeTopicsMessage(
+        topics: <EventTopic>[EventTopic.checklists, EventTopic.alerts],
+      );
+      expect(
+        RealtimeClientMessage.fromJson(subscribe.toJson()),
+        equals(subscribe),
+      );
+
+      const unsubscribe = UnsubscribeTopicsMessage(
+        topics: <EventTopic>[EventTopic.trips],
+      );
+      expect(
+        RealtimeClientMessage.fromJson(unsubscribe.toJson()),
+        equals(unsubscribe),
+      );
+
+      final pingWithTime = PingMessage(
+        timestampUtc: DateTime.utc(2026, 12, 9, 18, 45),
+      );
+      expect(
+        RealtimeClientMessage.fromJson(pingWithTime.toJson()),
+        equals(pingWithTime),
+      );
+
+      const pingWithoutTime = PingMessage();
+      expect(
+        RealtimeClientMessage.fromJson(pingWithoutTime.toJson()),
+        equals(pingWithoutTime),
+      );
+    });
+
+    test('rejects unknown client message type and invalid topic arrays', () {
+      expect(
+        () => RealtimeClientMessage.fromJson(const <String, Object?>{
+          'type': 'bogus',
+        }),
+        throwsA(isA<FormatException>()),
+      );
+
+      expect(
+        () => RealtimeClientMessage.fromJson(const <String, Object?>{
+          'type': RealtimeMessageTypes.subscribe,
+          'topics': 'checklists',
+        }),
+        throwsA(isA<FormatException>()),
+      );
+    });
+  });
+
+  group('RealtimeServerMessage', () {
+    test('round-trips subscribed, unsubscribed, pong, event, and error frames',
+        () {
+      const subscribed = SubscribedMessage(
+        topics: <EventTopic>[EventTopic.orders, EventTopic.packaging],
+      );
+      expect(
+        RealtimeServerMessage.fromJson(subscribed.toJson()),
+        equals(subscribed),
+      );
+
+      const unsubscribed = UnsubscribedMessage(
+        topics: <EventTopic>[EventTopic.orders],
+      );
+      expect(
+        RealtimeServerMessage.fromJson(unsubscribed.toJson()),
+        equals(unsubscribed),
+      );
+
+      final pong = PongMessage(
+        timestampUtc: DateTime.utc(2026, 12, 9, 19),
+      );
+      expect(
+        RealtimeServerMessage.fromJson(pong.toJson()),
+        equals(pong),
+      );
+
+      final eventFrame = EventServerMessage(
+        event: RealtimeEventEnvelope(
+          id: 'evt-99',
+          topic: EventTopic.alerts,
+          eventType: 'checklist.overdue',
+          timestampUtc: DateTime.utc(2026, 12, 9, 19, 1),
+          payload: const <String, Object?>{'runId': 'run-1'},
+        ),
+      );
+      expect(
+        RealtimeServerMessage.fromJson(eventFrame.toJson()),
+        equals(eventFrame),
+      );
+
+      const errorFrame = RealtimeErrorMessage(
+        error: ApiError(
+          code: ApiErrorCodes.validationError,
+          message: 'Unknown topic.',
+          details: <String, Object?>{'topic': 'bogus'},
+        ),
+      );
+      expect(
+        RealtimeServerMessage.fromJson(errorFrame.toJson()),
+        equals(errorFrame),
+      );
+    });
+
+    test('rejects unknown server message types', () {
+      expect(
+        () => RealtimeServerMessage.fromJson(const <String, Object?>{
+          'type': 'mystery',
+        }),
+        throwsA(isA<FormatException>()),
+      );
+    });
+  });
+}

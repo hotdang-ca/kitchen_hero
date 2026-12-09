@@ -1,4 +1,5 @@
 import 'package:flutter/services.dart';
+import 'package:kitchen_hero_app/src/realtime/connection_status_indicator.dart';
 import 'package:kitchen_hero_app/src/stations/station_acting_controller.dart';
 import 'package:kitchen_hero_app/src/stations/station_pin_pad.dart';
 import 'package:kitchen_hero_shared/kitchen_hero_shared.dart';
@@ -255,6 +256,10 @@ class _StationShellState extends State<StationShell> {
                   ],
                 ),
                 actions: <Widget>[
+                  const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 6),
+                    child: Center(child: ConnectionStatusIndicator()),
+                  ),
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 8),
                     child: Chip(

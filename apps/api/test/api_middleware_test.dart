@@ -5,6 +5,7 @@ import 'package:dart_frog/dart_frog.dart';
 import 'package:http/http.dart' as http;
 import 'package:kitchen_hero_api/kitchen_hero_api.dart';
 import 'package:kitchen_hero_shared/kitchen_hero_shared.dart';
+import 'package:shelf/shelf.dart' show HijackException;
 import 'package:test/test.dart';
 
 Future<http.Response> _sendThroughApiMiddleware(Handler inner) async {
@@ -90,6 +91,39 @@ void main() {
         );
         expect(envelope.error.code, ApiErrorCodes.internalError);
         expect(envelope.error.message, isNot(contains('secret detail')));
+      },
+    );
+
+    test(
+      'rethrows Shelf HijackException untouched so WebSocket upgrades succeed',
+      () async {
+        final wrapped = apiMiddleware(
+          (_) => throw const HijackException(),
+        );
+        final server = await serve(
+          (context) async {
+            await expectLater(
+              () => wrapped(context),
+              throwsA(isA<HijackException>()),
+            );
+            return Response(statusCode: HttpStatus.switchingProtocols);
+          },
+          InternetAddress.loopbackIPv4,
+          0,
+        );
+        try {
+          final response = await http.get(
+            Uri(
+              scheme: 'http',
+              host: server.address.address,
+              port: server.port,
+              path: '/ws/v1/events',
+            ),
+          );
+          expect(response.statusCode, HttpStatus.switchingProtocols);
+        } finally {
+          await server.close(force: true);
+        }
       },
     );
   });

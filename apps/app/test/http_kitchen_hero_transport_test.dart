@@ -446,5 +446,97 @@ void main() {
         ]),
       );
     });
+
+    test(
+        'connectRealtime derives ws:// URL, sends Bearer token, exchanges '
+        'typed JSON frames, and maps connection errors to ApiException',
+        () async {
+      String? seenAuthHeader;
+      String? seenPath;
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+
+      server.listen((request) async {
+        seenPath = request.uri.path;
+        seenAuthHeader = request.headers.value('authorization');
+        if (seenAuthHeader != 'Bearer valid-ws-token') {
+          request.response.statusCode = HttpStatus.unauthorized;
+          await request.response.close();
+          return;
+        }
+        final socket = await WebSocketTransformer.upgrade(request);
+        socket.listen((raw) {
+          final decoded = jsonDecode(raw as String) as Map<String, Object?>;
+          final msg = RealtimeClientMessage.fromJson(decoded);
+          switch (msg) {
+            case SubscribeTopicsMessage(:final topics):
+              socket.add(
+                jsonEncode(SubscribedMessage(topics: topics).toJson()),
+              );
+            case UnsubscribeTopicsMessage(:final topics):
+              socket.add(
+                jsonEncode(UnsubscribedMessage(topics: topics).toJson()),
+              );
+            case PingMessage():
+              socket.add(
+                jsonEncode(
+                  PongMessage(
+                    timestampUtc: DateTime.utc(2026, 12, 9, 18, 30),
+                  ).toJson(),
+                ),
+              );
+          }
+        });
+      });
+
+      final transport = HttpKitchenHeroTransport(
+        baseUrl: Uri(
+          scheme: 'http',
+          host: server.address.address,
+          port: server.port,
+        ),
+      );
+      addTearDown(transport.dispose);
+
+      // Unauthorized handshake surfaces as typed ApiException.
+      await expectLater(
+        () => transport.connectRealtime(token: 'wrong-token'),
+        throwsA(
+          isA<ApiException>()
+              .having((e) => e.error.code, 'code', ApiErrorCodes.networkError),
+        ),
+      );
+
+      // Valid handshake upgrades cleanly and exchanges typed frames.
+      final socket = await transport.connectRealtime(token: 'valid-ws-token');
+      addTearDown(socket.close);
+
+      expect(seenPath, equals(realtimeEventsPath));
+      expect(seenAuthHeader, equals('Bearer valid-ws-token'));
+
+      final received = <RealtimeServerMessage>[];
+      final sub = socket.messages.listen(received.add);
+      addTearDown(sub.cancel);
+
+      socket
+        ..send(
+          const SubscribeTopicsMessage(
+            topics: <EventTopic>[EventTopic.checklists, EventTopic.alerts],
+          ),
+        )
+        ..send(PingMessage(timestampUtc: DateTime.utc(2026, 12, 9, 18, 29)));
+
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      expect(
+        received,
+        equals(<RealtimeServerMessage>[
+          const SubscribedMessage(
+            topics: <EventTopic>[EventTopic.checklists, EventTopic.alerts],
+          ),
+          PongMessage(timestampUtc: DateTime.utc(2026, 12, 9, 18, 30)),
+        ]),
+      );
+    });
   });
 }

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kitchen_hero_app/src/app/kitchen_hero_app.dart';
 import 'package:kitchen_hero_app/src/auth/session_storage.dart';
@@ -6,6 +8,79 @@ import 'package:material_ui/material_ui.dart';
 
 export 'package:kitchen_hero_app/src/auth/session_storage.dart'
     show InMemorySessionStorage;
+
+/// In-memory [KitchenHeroRealtimeSocket] fake for Seam 2 Flutter flow tests.
+class FakeRealtimeSocket implements KitchenHeroRealtimeSocket {
+  FakeRealtimeSocket({
+    required this.token,
+    required this.onClosed,
+    this.respondToPings = true,
+  });
+
+  final String token;
+  final void Function(FakeRealtimeSocket socket) onClosed;
+  bool respondToPings;
+
+  final StreamController<RealtimeServerMessage> _controller =
+      StreamController<RealtimeServerMessage>.broadcast(sync: true);
+  final List<RealtimeClientMessage> sentMessages = <RealtimeClientMessage>[];
+  final Set<EventTopic> subscribedTopics = <EventTopic>{};
+  bool isClosed = false;
+
+  @override
+  Stream<RealtimeServerMessage> get messages => _controller.stream;
+
+  @override
+  void send(RealtimeClientMessage message) {
+    if (isClosed) {
+      throw StateError('Cannot send on closed FakeRealtimeSocket.');
+    }
+    sentMessages.add(message);
+    switch (message) {
+      case SubscribeTopicsMessage(:final topics):
+        subscribedTopics.addAll(topics);
+        _emit(SubscribedMessage(topics: topics));
+      case UnsubscribeTopicsMessage(:final topics):
+        subscribedTopics.removeAll(topics);
+        _emit(UnsubscribedMessage(topics: topics));
+      case PingMessage():
+        if (respondToPings) {
+          _emit(PongMessage(timestampUtc: DateTime.utc(2026, 12, 9, 18)));
+        }
+    }
+  }
+
+  /// Delivers a server message to the connected Flutter client.
+  void emitServerMessage(RealtimeServerMessage message) {
+    _emit(message);
+  }
+
+  /// Simulates an unexpected transient network drop from the server side.
+  void simulateDrop() {
+    if (isClosed) return;
+    isClosed = true;
+    onClosed(this);
+    if (!_controller.isClosed) {
+      unawaited(_controller.close());
+    }
+  }
+
+  @override
+  Future<void> close() async {
+    if (isClosed) return;
+    isClosed = true;
+    onClosed(this);
+    if (!_controller.isClosed) {
+      unawaited(_controller.close());
+    }
+  }
+
+  void _emit(RealtimeServerMessage message) {
+    if (!isClosed && !_controller.isClosed) {
+      _controller.add(message);
+    }
+  }
+}
 
 class _FakeStaffAccount {
   _FakeStaffAccount({
@@ -133,6 +208,14 @@ class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
   bool disposed = false;
   int logoutCount = 0;
   bool failAuthWithNetworkError = false;
+  bool failRealtimeConnect = false;
+  bool respondToRealtimePings = true;
+  int realtimeConnectCount = 0;
+  final List<FakeRealtimeSocket> _activeRealtimeSockets =
+      <FakeRealtimeSocket>[];
+
+  List<FakeRealtimeSocket> get activeRealtimeSockets =>
+      List<FakeRealtimeSocket>.unmodifiable(_activeRealtimeSockets);
 
   final Map<String, _FakeStaffAccount> _accountsById =
       <String, _FakeStaffAccount>{};
@@ -513,6 +596,23 @@ class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
     final nowUtc = DateTime.utc(2026, 12, 6, 16, 20);
     if (station.deviceToken != null) {
       station.revokedAtUtc = nowUtc;
+      final revokedToken = station.deviceToken;
+      for (final socket in List<FakeRealtimeSocket>.of(
+        _activeRealtimeSockets,
+      )) {
+        if (socket.token == revokedToken) {
+          socket
+            ..emitServerMessage(
+              const RealtimeErrorMessage(
+                error: ApiError(
+                  code: ApiErrorCodes.tokenRevoked,
+                  message: 'Station device token has been revoked.',
+                ),
+              ),
+            )
+            ..simulateDrop();
+        }
+      }
     }
     station
       ..pairingCodeNormalized = null
@@ -820,8 +920,88 @@ class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
   }
 
   @override
+  Future<KitchenHeroRealtimeSocket> connectRealtime({
+    required String token,
+  }) async {
+    realtimeConnectCount += 1;
+    if (failRealtimeConnect || failAuthWithNetworkError) {
+      throw const ApiException(
+        statusCode: 0,
+        error: ApiError(
+          code: ApiErrorCodes.networkError,
+          message: 'Unable to reach Kitchen Hero real-time hub.',
+        ),
+      );
+    }
+
+    if (token.startsWith(stationDeviceTokenPrefix)) {
+      _requireStationDeviceToken(token);
+    } else {
+      final record = _accessTokens[token];
+      if (record == null) {
+        throw const ApiException(
+          statusCode: 401,
+          error: ApiError(
+            code: ApiErrorCodes.unauthenticated,
+            message: 'Invalid access token.',
+          ),
+        );
+      }
+      if (record.expired) {
+        throw const ApiException(
+          statusCode: 401,
+          error: ApiError(
+            code: ApiErrorCodes.tokenExpired,
+            message: 'Access token has expired.',
+          ),
+        );
+      }
+      final account = _accountsById[record.staffMemberId];
+      if (account == null || !account.profile.isActive) {
+        throw const ApiException(
+          statusCode: 401,
+          error: ApiError(
+            code: ApiErrorCodes.staffDeactivated,
+            message: 'This Staff Member account has been deactivated.',
+          ),
+        );
+      }
+    }
+
+    final socket = FakeRealtimeSocket(
+      token: token,
+      onClosed: _activeRealtimeSockets.remove,
+      respondToPings: respondToRealtimePings,
+    );
+    _activeRealtimeSockets.add(socket);
+    return socket;
+  }
+
+  /// Drops all active fake WebSocket connections to simulate a transient
+  /// network outage or server restart.
+  void simulateRealtimeDisconnectAll() {
+    final sockets = List<FakeRealtimeSocket>.of(_activeRealtimeSockets);
+    for (final socket in sockets) {
+      socket.simulateDrop();
+    }
+  }
+
+  /// Broadcasts [event] to all active fake WebSocket sockets subscribed to
+  /// `event.topic`.
+  void broadcastRealtimeEvent(RealtimeEventEnvelope event) {
+    for (final socket in List<FakeRealtimeSocket>.of(_activeRealtimeSockets)) {
+      if (socket.subscribedTopics.contains(event.topic)) {
+        socket.emitServerMessage(EventServerMessage(event: event));
+      }
+    }
+  }
+
+  @override
   void dispose() {
     disposed = true;
+    for (final socket in List<FakeRealtimeSocket>.of(_activeRealtimeSockets)) {
+      unawaited(socket.close());
+    }
   }
 }
 

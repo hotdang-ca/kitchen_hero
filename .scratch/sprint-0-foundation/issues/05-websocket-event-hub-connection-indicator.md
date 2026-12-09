@@ -4,11 +4,11 @@
 
 **Blocked by:** 03 (Station Provisioning & Shared Tablet Pairing)
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] The WebSocket endpoint authenticates incoming handshakes using either a valid individual access token or an active **Station** device token, rejecting missing, expired, or revoked credentials.
-- [ ] Connected clients can subscribe and unsubscribe to named topics (`checklists`, `orders`, `packaging`, `trips`, `alerts`) and receive typed JSON event envelopes broadcast only to matching topic subscribers via an internal `EventBroadcaster` interface.
-- [ ] The WebSocket hub responds to client heartbeats and cleanly drops disconnected or revoked sessions without leaking subscriptions.
-- [ ] The Flutter WebSocket transport automatically reconnects with exponential backoff after transient disconnects and re-subscribes to active topics upon reconnect.
-- [ ] The Flutter app shell (across Web, Tablet, and Mobile, for both individual and **Station** sessions) displays a clear connection-status indicator reflecting connected, reconnecting, and disconnected states.
-- [ ] Seam 1 backend tests (real WebSocket client handshakes for individual and **Station** tokens, unauthorized rejection, topic fan-out isolation, heartbeat) and Seam 2 Flutter flow tests (connection-status indicator transitions across connect, drop, and reconnect) plus shared envelope serialization unit tests pass end-to-end.
+- [x] The WebSocket endpoint authenticates incoming handshakes using either a valid individual access token or an active **Station** device token, rejecting missing, expired, or revoked credentials.
+- [x] Connected clients can subscribe and unsubscribe to named topics (`checklists`, `orders`, `packaging`, `trips`, `alerts`) and receive typed JSON event envelopes broadcast only to matching topic subscribers via an internal `EventBroadcaster` interface.
+- [x] The WebSocket hub responds to client heartbeats and cleanly drops disconnected or revoked sessions without leaking subscriptions.
+- [x] The Flutter WebSocket transport automatically reconnects with exponential backoff after transient disconnects and re-subscribes to active topics upon reconnect.
+- [x] The Flutter app shell (across Web, Tablet, and Mobile, for both individual and **Station** sessions) displays a clear connection-status indicator reflecting connected, reconnecting, and disconnected states.
+- [x] Seam 1 backend tests (real WebSocket client handshakes for individual and **Station** tokens, unauthorized rejection, topic fan-out isolation, heartbeat) and Seam 2 Flutter flow tests (connection-status indicator transitions across connect, drop, and reconnect) plus shared envelope serialization unit tests pass end-to-end.

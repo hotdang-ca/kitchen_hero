@@ -23,6 +23,7 @@ class StationService {
     required Duration pairingCodeTtl,
     int pinMaxFailedAttempts = 5,
     Duration pinRateLimitWindow = const Duration(minutes: 5),
+    Future<void> Function(String stationId)? onStationRevoked,
     Clock? clock,
   })  : _pool = pool,
         _tokenGenerator = tokenGenerator,
@@ -31,6 +32,7 @@ class StationService {
         _pairingCodeTtl = pairingCodeTtl,
         _pinMaxFailedAttempts = pinMaxFailedAttempts,
         _pinRateLimitWindow = pinRateLimitWindow,
+        _onStationRevoked = onStationRevoked,
         _clock = clock ?? systemClock;
 
   static const String _stationSummaryColumns = '''
@@ -53,6 +55,7 @@ class StationService {
   final Duration _pairingCodeTtl;
   final int _pinMaxFailedAttempts;
   final Duration _pinRateLimitWindow;
+  final Future<void> Function(String stationId)? _onStationRevoked;
   final Clock _clock;
 
   Future<List<StationSummary>> listStations() async {
@@ -258,7 +261,12 @@ class StationService {
       throw StationException.notFound();
     }
 
-    return _mapStationSummary(rows.first, nowUtc: nowUtc);
+    final summary = _mapStationSummary(rows.first, nowUtc: nowUtc);
+    final onStationRevoked = _onStationRevoked;
+    if (onStationRevoked != null) {
+      await onStationRevoked(summary.id);
+    }
+    return summary;
   }
 
   Future<StationSummary> authenticateDeviceToken(String deviceToken) async {

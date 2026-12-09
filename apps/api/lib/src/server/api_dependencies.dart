@@ -10,6 +10,8 @@ import 'package:kitchen_hero_api/src/config/api_config.dart';
 import 'package:kitchen_hero_api/src/database/bistro_settings_store.dart';
 import 'package:kitchen_hero_api/src/database/migration_runner.dart';
 import 'package:kitchen_hero_api/src/health/health_service.dart';
+import 'package:kitchen_hero_api/src/realtime/event_broadcaster.dart';
+import 'package:kitchen_hero_api/src/realtime/websocket_event_hub.dart';
 import 'package:kitchen_hero_api/src/stations/station_service.dart';
 import 'package:kitchen_hero_api/src/storage/object_storage_client.dart';
 import 'package:postgres/postgres.dart';
@@ -29,6 +31,7 @@ class ApiDependencies {
     required this.authService,
     required this.objectStorage,
     required this.healthService,
+    required this.eventHub,
   });
 
   final ApiConfig config;
@@ -44,6 +47,9 @@ class ApiDependencies {
   final AuthService authService;
   final ObjectStorageClient objectStorage;
   final HealthService healthService;
+  final WebSocketEventHub eventHub;
+
+  EventBroadcaster get eventBroadcaster => eventHub;
 
   static Future<ApiDependencies> bootstrap(
     ApiConfig config, {
@@ -71,6 +77,10 @@ class ApiDependencies {
       clock: resolvedClock,
     );
     final tokenGenerator = OpaqueTokenGenerator();
+    final eventHub = WebSocketEventHub(
+      tokenGenerator: tokenGenerator,
+      clock: resolvedClock,
+    );
     final authBootstrapService = AuthBootstrapService(
       pool: pool,
       passwordHasher: passwordHasher,
@@ -84,6 +94,7 @@ class ApiDependencies {
       pairingCodeTtl: config.auth.stationPairingCodeTtl,
       pinMaxFailedAttempts: config.auth.stationPinMaxFailedAttempts,
       pinRateLimitWindow: config.auth.stationPinRateLimitWindow,
+      onStationRevoked: eventHub.disconnectStation,
       clock: resolvedClock,
     );
     final authService = AuthService(
@@ -130,6 +141,7 @@ class ApiDependencies {
       authService: authService,
       objectStorage: objectStorage,
       healthService: healthService,
+      eventHub: eventHub,
     );
   }
 
@@ -148,6 +160,7 @@ class ApiDependencies {
   }
 
   Future<void> dispose() async {
+    await eventHub.closeAll();
     objectStorage.close();
     await pool.close();
   }

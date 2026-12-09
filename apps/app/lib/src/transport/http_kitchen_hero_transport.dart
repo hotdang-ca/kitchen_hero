@@ -1,20 +1,32 @@
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
+import 'package:kitchen_hero_app/src/transport/websocket_connector.dart';
+import 'package:kitchen_hero_app/src/transport/websocket_realtime_socket.dart';
 import 'package:kitchen_hero_shared/kitchen_hero_shared.dart';
+import 'package:web_socket_channel/web_socket_channel.dart';
+
+typedef WebSocketChannelFactory = Future<WebSocketChannel> Function({
+  required Uri wsUri,
+  required String token,
+});
 
 class HttpKitchenHeroTransport implements KitchenHeroTransport {
   HttpKitchenHeroTransport({
     required this.baseUrl,
     http.Client? httpClient,
+    WebSocketChannelFactory? webSocketChannelFactory,
     Duration requestTimeout = const Duration(seconds: 5),
   })  : _httpClient = httpClient ?? http.Client(),
         _ownsClient = httpClient == null,
+        _webSocketChannelFactory =
+            webSocketChannelFactory ?? openAuthenticatedWebSocket,
         _requestTimeout = requestTimeout;
 
   final Uri baseUrl;
   final http.Client _httpClient;
   final bool _ownsClient;
+  final WebSocketChannelFactory _webSocketChannelFactory;
   final Duration _requestTimeout;
 
   @override
@@ -170,6 +182,33 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
       accessToken: deviceToken,
     );
     return StationActingSession.fromJson(json);
+  }
+
+  @override
+  Future<KitchenHeroRealtimeSocket> connectRealtime({
+    required String token,
+  }) async {
+    final resolvedHttpUri = baseUrl.resolve(realtimeEventsPath);
+    final wsScheme = resolvedHttpUri.scheme == 'https' ? 'wss' : 'ws';
+    final wsUri = resolvedHttpUri.replace(scheme: wsScheme);
+
+    try {
+      final channel = await _webSocketChannelFactory(
+        wsUri: wsUri,
+        token: token,
+      ).timeout(_requestTimeout);
+      return WebSocketRealtimeSocket(channel);
+    } on ApiException {
+      rethrow;
+    } on Exception catch (error) {
+      throw ApiException(
+        statusCode: 0,
+        error: ApiError(
+          code: ApiErrorCodes.networkError,
+          message: 'Unable to connect to Kitchen Hero real-time hub: $error',
+        ),
+      );
+    }
   }
 
   @override

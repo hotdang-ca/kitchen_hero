@@ -6,6 +6,7 @@ import 'package:kitchen_hero_api/src/auth/auth_exceptions.dart';
 import 'package:kitchen_hero_api/src/database/bistro_settings_store.dart';
 import 'package:kitchen_hero_api/src/stations/station_exceptions.dart';
 import 'package:kitchen_hero_shared/kitchen_hero_shared.dart';
+import 'package:shelf/shelf.dart' show HijackException;
 
 const Map<String, Object> _corsHeaders = <String, Object>{
   'access-control-allow-origin': '*',
@@ -110,6 +111,9 @@ Handler apiMiddleware(Handler handler) {
     Response response;
     try {
       response = await handler(context);
+    } on HijackException {
+      // Allow Shelf/Dart Frog WebSocket upgrades to hijack the socket cleanly.
+      rethrow;
     } on AuthException catch (error) {
       response = authErrorResponse(error);
     } on StationException catch (error) {

@@ -16,6 +16,7 @@ dependencies:
   http: ^1.2.2
   kitchen_hero_shared: any
   material_ui: ^1.1.0
+  web_socket_channel: ^3.0.0
 
 dev_dependencies:
   flutter_test:

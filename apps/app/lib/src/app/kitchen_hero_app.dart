@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:kitchen_hero_app/src/auth/auth_controller.dart';
 import 'package:kitchen_hero_app/src/auth/login_screen.dart';
 import 'package:kitchen_hero_app/src/auth/session_storage.dart';
+import 'package:kitchen_hero_app/src/realtime/realtime_connection_controller.dart';
 import 'package:kitchen_hero_app/src/shell/adaptive_shell.dart';
 import 'package:kitchen_hero_app/src/stations/station_pairing_screen.dart';
 import 'package:kitchen_hero_app/src/stations/station_shell.dart';
@@ -23,6 +26,8 @@ class KitchenHeroApp extends StatefulWidget {
 
 class _KitchenHeroAppState extends State<KitchenHeroApp> {
   late final AuthController _authController;
+  late final RealtimeConnectionController _realtimeController;
+  String? _lastRealtimeToken;
 
   @override
   void initState() {
@@ -31,53 +36,154 @@ class _KitchenHeroAppState extends State<KitchenHeroApp> {
       transport: widget.transport,
       sessionStorage: widget.sessionStorage ?? SecureSessionStorage(),
     );
+    _realtimeController = RealtimeConnectionController(
+      transport: widget.transport,
+      onTerminalAuthError: _handleRealtimeTerminalAuthError,
+    );
+    _authController.addListener(_syncRealtimeConnection);
     _authController.restoreSession();
   }
 
   @override
   void dispose() {
+    _authController.removeListener(_syncRealtimeConnection);
+    _realtimeController.dispose();
     _authController.dispose();
     super.dispose();
   }
 
+  void _syncRealtimeConnection() {
+    switch (_authController.status) {
+      case AuthStatus.authenticated:
+        final session = _authController.session;
+        if (session == null) return;
+        final token = session.accessToken;
+        if (_lastRealtimeToken == token) return;
+        _lastRealtimeToken = token;
+        unawaited(
+          _realtimeController.connect(
+            token: token,
+            topics: _topicsForStaffMember(session.staffMember),
+          ),
+        );
+      case AuthStatus.stationPaired:
+        final stationSession = _authController.stationSession;
+        if (stationSession == null) return;
+        final token = stationSession.deviceToken;
+        if (_lastRealtimeToken == token) return;
+        _lastRealtimeToken = token;
+        unawaited(
+          _realtimeController.connect(
+            token: token,
+            topics: _topicsForStation(stationSession.station),
+          ),
+        );
+      case AuthStatus.initializing:
+      case AuthStatus.unauthenticated:
+        if (_lastRealtimeToken == null &&
+            _realtimeController.status ==
+                RealtimeConnectionStatus.disconnected) {
+          return;
+        }
+        _lastRealtimeToken = null;
+        unawaited(_realtimeController.disconnect());
+    }
+  }
+
+  Future<void> _handleRealtimeTerminalAuthError(String errorCode) async {
+    _lastRealtimeToken = null;
+    if (_authController.status == AuthStatus.stationPaired) {
+      await _authController.verifyStationSession();
+      return;
+    }
+    if (_authController.status == AuthStatus.authenticated) {
+      await _authController.restoreSession();
+    }
+  }
+
+  Set<EventTopic> _topicsForStaffMember(StaffMemberProfile staffMember) {
+    final topics = <EventTopic>{EventTopic.alerts};
+    for (final section in staffMember.accessibleSections) {
+      switch (section) {
+        case OperationalSection.kitchen:
+          topics.addAll(const <EventTopic>[
+            EventTopic.checklists,
+            EventTopic.orders,
+          ]);
+        case OperationalSection.packaging:
+          topics.addAll(const <EventTopic>[
+            EventTopic.orders,
+            EventTopic.packaging,
+          ]);
+        case OperationalSection.driver:
+          topics.addAll(const <EventTopic>[
+            EventTopic.orders,
+            EventTopic.trips,
+          ]);
+        case OperationalSection.managerAdmin:
+          topics.addAll(EventTopic.values);
+      }
+    }
+    return topics;
+  }
+
+  Set<EventTopic> _topicsForStation(StationSummary station) {
+    return switch (station.defaultView) {
+      StationDefaultView.kitchen => const <EventTopic>{
+          EventTopic.checklists,
+          EventTopic.orders,
+          EventTopic.alerts,
+        },
+      StationDefaultView.packaging => const <EventTopic>{
+          EventTopic.orders,
+          EventTopic.packaging,
+          EventTopic.alerts,
+        },
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Kitchen Hero',
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF2E6F40)),
-        useMaterial3: true,
-      ),
-      home: ListenableBuilder(
-        listenable: _authController,
-        builder: (context, _) {
-          return switch (_authController.status) {
-            AuthStatus.initializing => const Scaffold(
-                body: Center(child: CircularProgressIndicator()),
-              ),
-            AuthStatus.unauthenticated => switch (_authController.entryMode) {
-                UnauthenticatedEntryMode.staffLogin => LoginScreen(
-                    transport: widget.transport,
-                    authController: _authController,
-                  ),
-                UnauthenticatedEntryMode.stationPairing => StationPairingScreen(
-                    transport: widget.transport,
-                    authController: _authController,
-                  ),
-              },
-            AuthStatus.authenticated => AdaptiveShell(
-                staffMember: _authController.staffMember!,
-                onSignOut: _authController.signOut,
-                transport: widget.transport,
-                accessToken: _authController.session!.accessToken,
-              ),
-            AuthStatus.stationPaired => StationShell(
-                stationSession: _authController.stationSession!,
-                transport: widget.transport,
-                onRefreshStatus: _authController.verifyStationSession,
-              ),
-          };
-        },
+    return RealtimeConnectionScope(
+      controller: _realtimeController,
+      child: MaterialApp(
+        title: 'Kitchen Hero',
+        theme: ThemeData(
+          colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF2E6F40)),
+          useMaterial3: true,
+        ),
+        home: ListenableBuilder(
+          listenable: _authController,
+          builder: (context, _) {
+            return switch (_authController.status) {
+              AuthStatus.initializing => const Scaffold(
+                  body: Center(child: CircularProgressIndicator()),
+                ),
+              AuthStatus.unauthenticated => switch (_authController.entryMode) {
+                  UnauthenticatedEntryMode.staffLogin => LoginScreen(
+                      transport: widget.transport,
+                      authController: _authController,
+                    ),
+                  UnauthenticatedEntryMode.stationPairing =>
+                    StationPairingScreen(
+                      transport: widget.transport,
+                      authController: _authController,
+                    ),
+                },
+              AuthStatus.authenticated => AdaptiveShell(
+                  staffMember: _authController.staffMember!,
+                  onSignOut: _authController.signOut,
+                  transport: widget.transport,
+                  accessToken: _authController.session!.accessToken,
+                ),
+              AuthStatus.stationPaired => StationShell(
+                  stationSession: _authController.stationSession!,
+                  transport: widget.transport,
+                  onRefreshStatus: _authController.verifyStationSession,
+                ),
+            };
+          },
+        ),
       ),
     );
   }
