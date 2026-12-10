@@ -5,6 +5,7 @@ import 'package:kitchen_hero_api/src/auth/auth_service.dart';
 import 'package:kitchen_hero_api/src/auth/jwt_token_service.dart';
 import 'package:kitchen_hero_api/src/auth/opaque_token_generator.dart';
 import 'package:kitchen_hero_api/src/auth/password_hasher.dart';
+import 'package:kitchen_hero_api/src/checklists/checklist_template_service.dart';
 import 'package:kitchen_hero_api/src/clock.dart';
 import 'package:kitchen_hero_api/src/config/api_config.dart';
 import 'package:kitchen_hero_api/src/database/bistro_settings_store.dart';
@@ -32,6 +33,7 @@ class ApiDependencies {
     required this.staffService,
     required this.stationService,
     required this.authService,
+    required this.checklistTemplateService,
     required this.objectStorage,
     required this.mediaService,
     required this.healthService,
@@ -50,6 +52,7 @@ class ApiDependencies {
   final StaffService staffService;
   final StationService stationService;
   final AuthService authService;
+  final ChecklistTemplateService checklistTemplateService;
   final ObjectStorageClient objectStorage;
   final MediaService mediaService;
   final HealthService healthService;
@@ -118,6 +121,10 @@ class ApiDependencies {
       stationService: stationService,
       clock: resolvedClock,
     );
+    final checklistTemplateService = ChecklistTemplateService(
+      pool: pool,
+      clock: resolvedClock,
+    );
     final objectStorage = ObjectStorageClient.fromConfig(config.objectStorage);
     final mediaService = MediaService(
       pool: pool,
@@ -159,6 +166,7 @@ class ApiDependencies {
       staffService: staffService,
       stationService: stationService,
       authService: authService,
+      checklistTemplateService: checklistTemplateService,
       objectStorage: objectStorage,
       mediaService: mediaService,
       healthService: healthService,

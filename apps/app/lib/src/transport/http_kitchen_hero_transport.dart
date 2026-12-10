@@ -409,6 +409,90 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
   }
 
   @override
+  Future<List<ChecklistTemplate>> listChecklistTemplates({
+    required String token,
+    bool includeInactive = false,
+  }) async {
+    final path = includeInactive
+        ? '$checklistTemplatesPath?includeInactive=true'
+        : checklistTemplatesPath;
+    final json = await _sendJson(
+      method: 'GET',
+      path: path,
+      accessToken: token,
+    );
+    return ChecklistTemplateListResponse.fromJson(json).templates;
+  }
+
+  @override
+  Future<ChecklistTemplate> fetchChecklistTemplate({
+    required String token,
+    required String templateId,
+  }) async {
+    final json = await _sendJson(
+      method: 'GET',
+      path: checklistTemplatePath(templateId),
+      accessToken: token,
+    );
+    return ChecklistTemplate.fromJson(json);
+  }
+
+  @override
+  Future<ChecklistTemplate> createChecklistTemplate({
+    required String accessToken,
+    required CreateChecklistTemplateRequest request,
+  }) async {
+    final json = await _sendJson(
+      method: 'POST',
+      path: checklistTemplatesPath,
+      body: request.toJson(),
+      accessToken: accessToken,
+    );
+    return ChecklistTemplate.fromJson(json);
+  }
+
+  @override
+  Future<ChecklistTemplate> updateChecklistTemplate({
+    required String accessToken,
+    required String templateId,
+    required UpdateChecklistTemplateRequest request,
+  }) async {
+    final json = await _sendJson(
+      method: 'PUT',
+      path: checklistTemplatePath(templateId),
+      body: request.toJson(),
+      accessToken: accessToken,
+    );
+    return ChecklistTemplate.fromJson(json);
+  }
+
+  @override
+  Future<ChecklistTemplate> deactivateChecklistTemplate({
+    required String accessToken,
+    required String templateId,
+  }) async {
+    final json = await _sendJson(
+      method: 'POST',
+      path: checklistTemplateDeactivatePath(templateId),
+      accessToken: accessToken,
+    );
+    return ChecklistTemplate.fromJson(json);
+  }
+
+  @override
+  Future<ChecklistTemplate> reactivateChecklistTemplate({
+    required String accessToken,
+    required String templateId,
+  }) async {
+    final json = await _sendJson(
+      method: 'POST',
+      path: checklistTemplateReactivatePath(templateId),
+      accessToken: accessToken,
+    );
+    return ChecklistTemplate.fromJson(json);
+  }
+
+  @override
   void dispose() {
     if (_ownsClient) {
       _httpClient.close();

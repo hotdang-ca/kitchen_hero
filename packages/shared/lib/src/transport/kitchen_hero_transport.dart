@@ -1,4 +1,5 @@
 import 'package:kitchen_hero_shared/src/contracts/auth_contracts.dart';
+import 'package:kitchen_hero_shared/src/contracts/checklist_template_contracts.dart';
 import 'package:kitchen_hero_shared/src/contracts/health_contracts.dart';
 import 'package:kitchen_hero_shared/src/contracts/media_contracts.dart';
 import 'package:kitchen_hero_shared/src/contracts/realtime_contracts.dart';
@@ -141,6 +142,48 @@ abstract interface class KitchenHeroTransport {
   Future<DownloadedMedia> downloadMedia({
     required String token,
     required String mediaId,
+  });
+
+  /// Lists Checklist Templates visible to the authenticated principal.
+  /// Only Admin and Manager callers receive inactive templates when
+  /// [includeInactive] is true.
+  Future<List<ChecklistTemplate>> listChecklistTemplates({
+    required String token,
+    bool includeInactive = false,
+  });
+
+  /// Fetches a single Checklist Template by ID.
+  Future<ChecklistTemplate> fetchChecklistTemplate({
+    required String token,
+    required String templateId,
+  });
+
+  /// Creates a new Checklist Template (individual Admin session required).
+  Future<ChecklistTemplate> createChecklistTemplate({
+    required String accessToken,
+    required CreateChecklistTemplateRequest request,
+  });
+
+  /// Replaces a Checklist Template definition and increments its version in
+  /// place (individual Admin session required).
+  Future<ChecklistTemplate> updateChecklistTemplate({
+    required String accessToken,
+    required String templateId,
+    required UpdateChecklistTemplateRequest request,
+  });
+
+  /// Deactivates (archives) a Checklist Template (individual Admin session
+  /// required).
+  Future<ChecklistTemplate> deactivateChecklistTemplate({
+    required String accessToken,
+    required String templateId,
+  });
+
+  /// Reactivates a previously deactivated Checklist Template (individual Admin
+  /// session required).
+  Future<ChecklistTemplate> reactivateChecklistTemplate({
+    required String accessToken,
+    required String templateId,
   });
 
   void dispose();

@@ -4,6 +4,7 @@ library;
 
 export 'src/contracts/api_error.dart';
 export 'src/contracts/auth_contracts.dart';
+export 'src/contracts/checklist_template_contracts.dart';
 export 'src/contracts/health_contracts.dart';
 export 'src/contracts/media_contracts.dart';
 export 'src/contracts/realtime_contracts.dart';

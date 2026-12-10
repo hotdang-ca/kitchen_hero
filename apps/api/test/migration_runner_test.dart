@@ -262,5 +262,212 @@ void main() {
         );
       },
     );
+
+    test(
+      'creates checklist tables, check constraints, and unique partial index '
+      'preventing duplicate scheduled runs per bistro date',
+      () async {
+        final runner = MigrationRunner(
+          migrationsDirectory: migrationsDir,
+          clock: clock.nowUtc,
+        );
+        await runner.run(pool);
+
+        final tableRows = await pool.execute('''
+          SELECT tablename
+          FROM pg_tables
+          WHERE schemaname = 'public'
+        ''');
+        final tableNames = tableRows.map((r) => r[0]! as String).toSet();
+        expect(
+          tableNames,
+          containsAll(<String>[
+            'checklist_templates',
+            'checklist_template_roles',
+            'checklist_template_items',
+            'checklist_runs',
+            'checklist_run_items',
+            'checklist_run_item_photos',
+            'checklist_item_events',
+          ]),
+        );
+
+        // Valid scheduled template succeeds with version = 1 and active true.
+        final templateRows = await pool.execute(
+          Sql.named('''
+            INSERT INTO checklist_templates (
+              title,
+              schedule_type,
+              open_time,
+              due_time
+            )
+            VALUES (@title, 'daily', @openTime, @dueTime)
+            RETURNING id, version, is_active
+          '''),
+          parameters: <String, Object?>{
+            'title': 'Opening Kitchen',
+            'openTime': TypedValue(Type.time, Time(7)),
+            'dueTime': TypedValue(Type.time, Time(9)),
+          },
+        );
+        expect(templateRows, hasLength(1));
+        final templateId = templateRows.first[0]! as String;
+        expect(templateRows.first[1], 1);
+        expect(templateRows.first[2], isTrue);
+
+        // Reversed open_time >= due_time violates schedule CHECK constraint.
+        await expectLater(
+          () => pool.execute(
+            Sql.named('''
+              INSERT INTO checklist_templates (
+                title,
+                schedule_type,
+                open_time,
+                due_time
+              )
+              VALUES ('Bad Schedule', 'daily', @openTime, @dueTime)
+            '''),
+            parameters: <String, Object?>{
+              'openTime': TypedValue(Type.time, Time(10)),
+              'dueTime': TypedValue(Type.time, Time(9)),
+            },
+          ),
+          throwsA(isA<ServerException>()),
+        );
+
+        // Checkbox item with measurement_unit violates item CHECK constraint.
+        await expectLater(
+          () => pool.execute(
+            Sql.named('''
+              INSERT INTO checklist_template_items (
+                template_id,
+                sort_order,
+                label,
+                item_type,
+                measurement_unit
+              )
+              VALUES (@templateId, 0, 'Bad Checkbox', 'checkbox', '°C')
+            '''),
+            parameters: <String, Object?>{'templateId': templateId},
+          ),
+          throwsA(isA<ServerException>()),
+        );
+
+        // Measurement item with min_value > max_value violates CHECK.
+        await expectLater(
+          () => pool.execute(
+            Sql.named('''
+              INSERT INTO checklist_template_items (
+                template_id,
+                sort_order,
+                label,
+                item_type,
+                measurement_unit,
+                min_value,
+                max_value
+              )
+              VALUES (@templateId, 0, 'Bad Range', 'measurement', '°C', 10, 4)
+            '''),
+            parameters: <String, Object?>{'templateId': templateId},
+          ),
+          throwsA(isA<ServerException>()),
+        );
+
+        // Scheduled run succeeds once per (template_id, scheduled_date).
+        final scheduledDate = DateTime.utc(2026, 12, 9);
+        final dueAt = DateTime.utc(2026, 12, 9, 15);
+        await pool.execute(
+          Sql.named('''
+            INSERT INTO checklist_runs (
+              template_id,
+              template_version,
+              title,
+              assigned_roles,
+              run_type,
+              scheduled_date,
+              due_at
+            )
+            VALUES (
+              @templateId,
+              1,
+              'Opening Kitchen',
+              @roles,
+              'scheduled',
+              @scheduledDate,
+              @dueAt
+            )
+          '''),
+          parameters: <String, Object?>{
+            'templateId': templateId,
+            'roles': TypedValue(Type.textArray, <String>['cook']),
+            'scheduledDate': TypedValue(Type.date, scheduledDate),
+            'dueAt': dueAt,
+          },
+        );
+
+        // Second scheduled run for same (template_id, scheduled_date) fails
+        // the unique partial index.
+        await expectLater(
+          () => pool.execute(
+            Sql.named('''
+              INSERT INTO checklist_runs (
+                template_id,
+                template_version,
+                title,
+                assigned_roles,
+                run_type,
+                scheduled_date,
+                due_at
+              )
+              VALUES (
+                @templateId,
+                1,
+                'Opening Kitchen',
+                @roles,
+                'scheduled',
+                @scheduledDate,
+                @dueAt
+              )
+            '''),
+            parameters: <String, Object?>{
+              'templateId': templateId,
+              'roles': TypedValue(Type.textArray, <String>['cook']),
+              'scheduledDate': TypedValue(Type.date, scheduledDate),
+              'dueAt': dueAt,
+            },
+          ),
+          throwsA(isA<UniqueViolationException>()),
+        );
+
+        // Multiple ad_hoc runs for the same template and date are allowed.
+        for (var i = 0; i < 2; i++) {
+          await pool.execute(
+            Sql.named('''
+              INSERT INTO checklist_runs (
+                template_id,
+                template_version,
+                title,
+                assigned_roles,
+                run_type,
+                scheduled_date
+              )
+              VALUES (
+                @templateId,
+                1,
+                'Opening Kitchen',
+                @roles,
+                'ad_hoc',
+                @scheduledDate
+              )
+            '''),
+            parameters: <String, Object?>{
+              'templateId': templateId,
+              'roles': TypedValue(Type.textArray, <String>['cook']),
+              'scheduledDate': TypedValue(Type.date, scheduledDate),
+            },
+          );
+        }
+      },
+    );
   });
 }
