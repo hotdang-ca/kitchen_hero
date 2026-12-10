@@ -489,6 +489,461 @@ class ChecklistRunService {
     return detail;
   }
 
+  /// Updates a single Checklist Run item using item-level last-write-wins,
+  /// evaluates measurement bounds, appends an immutable row to
+  /// `checklist_item_events`, auto-transitions run completion/reopening
+  /// (rejecting prior-day completed runs with `checklist_run_locked`), and
+  /// broadcasts `checklist.item_updated` (plus `alert.measurement_out_of_range`
+  /// on `alerts` when out of range).
+  Future<ChecklistRunDetail> updateRunItem({
+    required ActingStaffAttribution attribution,
+    required String runId,
+    required String itemId,
+    required UpdateChecklistRunItemRequest request,
+  }) async {
+    final normalizedRunId = _requireRunUuid(runId);
+    final normalizedItemId = _requireItemUuid(itemId);
+    final nowUtc = _clock().toUtc();
+
+    final result = await _pool.runTx((session) async {
+      final runRows = await session.execute(
+        Sql.named('''
+          SELECT
+            r.id,
+            r.title,
+            r.assigned_roles,
+            r.status,
+            r.due_at,
+            r.completed_at,
+            TO_CHAR(r.scheduled_date, 'YYYY-MM-DD') AS scheduled_date_str,
+            TO_CHAR(
+              (@nowUtc::TIMESTAMPTZ AT TIME ZONE bs.bistro_timezone)::DATE,
+              'YYYY-MM-DD'
+            ) AS today_date_str
+          FROM checklist_runs r
+          CROSS JOIN bistro_settings bs
+          WHERE r.id = @runId
+            AND bs.id = 1
+          FOR UPDATE OF r
+        '''),
+        parameters: <String, Object?>{
+          'runId': TypedValue(Type.uuid, normalizedRunId),
+          'nowUtc': nowUtc,
+        },
+      );
+
+      if (runRows.isEmpty) {
+        throw ChecklistException.notFound('Checklist Run not found.');
+      }
+
+      final runRow = runRows.first;
+      final runTitle = runRow[1]! as String;
+      final rawAssignedRoles = runRow[2]! as List<Object?>;
+      final assignedRoles = rawAssignedRoles
+          .map((raw) => StaffRole.tryFromWireValue(raw! as String))
+          .whereType<StaffRole>()
+          .toList(growable: false);
+      final currentStatus =
+          ChecklistRunStatus.fromWireValue(runRow[3]! as String);
+      final dueAtUtc = (runRow[4] as DateTime?)?.toUtc();
+      final currentCompletedAtUtc = (runRow[5] as DateTime?)?.toUtc();
+      final scheduledDateStr = runRow[6]! as String;
+      final todayDateStr = runRow[7]! as String;
+
+      final actingStaff = attribution.actingStaffMember;
+      final isPrivileged = actingStaff.hasAnyRole(
+        const <StaffRole>[StaffRole.admin, StaffRole.manager],
+      );
+      if (!isPrivileged && !actingStaff.hasAnyRole(assignedRoles)) {
+        throw ChecklistException.forbidden(
+          'Your assigned Roles do not permit updating items on this Checklist '
+          'Run.',
+        );
+      }
+
+      if (currentStatus.isCompleted &&
+          scheduledDateStr.compareTo(todayDateStr) < 0) {
+        throw ChecklistException.runLocked();
+      }
+
+      final itemRows = await session.execute(
+        Sql.named('''
+          SELECT
+            ri.id,
+            ri.label,
+            ri.item_type,
+            ri.measurement_unit,
+            ri.min_value,
+            ri.max_value,
+            ri.state,
+            ri.measurement_value
+          FROM checklist_run_items ri
+          WHERE ri.id = @itemId
+            AND ri.run_id = @runId
+          FOR UPDATE
+        '''),
+        parameters: <String, Object?>{
+          'itemId': TypedValue(Type.uuid, normalizedItemId),
+          'runId': TypedValue(Type.uuid, normalizedRunId),
+        },
+      );
+
+      if (itemRows.isEmpty) {
+        throw ChecklistException.notFound('Checklist Run item not found.');
+      }
+
+      final itemRow = itemRows.first;
+      final itemLabel = itemRow[1]! as String;
+      final itemType = ChecklistItemType.fromWireValue(itemRow[2]! as String);
+      final measurementUnit = itemRow[3] as String?;
+      final minValue = (itemRow[4] as num?)?.toDouble();
+      final maxValue = (itemRow[5] as num?)?.toDouble();
+      final previousState =
+          ChecklistRunItemState.fromWireValue(itemRow[6]! as String);
+      final previousMeasurementValue = (itemRow[7] as num?)?.toDouble();
+
+      final validationError = validateChecklistRunItemUpdate(
+        itemType: itemType,
+        request: request,
+      );
+      if (validationError != null) {
+        throw ChecklistException.validation(validationError);
+      }
+
+      final trimmedNote = request.note?.trim();
+      final normalizedNote =
+          (trimmedNote == null || trimmedNote.isEmpty) ? null : trimmedNote;
+      final trimmedReason = request.reason?.trim();
+      final normalizedReason = (trimmedReason == null || trimmedReason.isEmpty)
+          ? null
+          : trimmedReason;
+      final naReason = request.state == ChecklistRunItemState.notApplicable
+          ? normalizedReason
+          : null;
+      final newMeasurementValue =
+          request.state == ChecklistRunItemState.measured
+              ? request.measurementValue
+              : null;
+      final isOutOfRange = newMeasurementValue != null &&
+          isChecklistMeasurementOutOfRange(
+            value: newMeasurementValue,
+            minValue: minValue,
+            maxValue: maxValue,
+          );
+
+      await session.execute(
+        Sql.named('''
+          UPDATE checklist_run_items
+          SET state = @state,
+              measurement_value = @measurementValue,
+              is_out_of_range = @isOutOfRange,
+              note = @note,
+              na_reason = @naReason,
+              updated_by_staff_member_id = @staffMemberId,
+              updated_at_station_id = @stationId,
+              updated_at = @nowUtc
+          WHERE id = @itemId
+            AND run_id = @runId
+        '''),
+        parameters: <String, Object?>{
+          'state': request.state.wireValue,
+          'measurementValue': TypedValue(Type.double, newMeasurementValue),
+          'isOutOfRange': isOutOfRange,
+          'note': TypedValue(Type.text, normalizedNote),
+          'naReason': TypedValue(Type.text, naReason),
+          'staffMemberId':
+              TypedValue(Type.uuid, attribution.actingStaffMemberId),
+          'stationId': TypedValue(Type.uuid, attribution.stationId),
+          'nowUtc': nowUtc,
+          'itemId': TypedValue(Type.uuid, normalizedItemId),
+          'runId': TypedValue(Type.uuid, normalizedRunId),
+        },
+      );
+
+      await session.execute(
+        Sql.named('''
+          INSERT INTO checklist_item_events (
+            run_id,
+            run_item_id,
+            event_type,
+            previous_state,
+            new_state,
+            previous_measurement_value,
+            new_measurement_value,
+            reason,
+            note,
+            staff_member_id,
+            station_id,
+            occurred_at
+          )
+          VALUES (
+            @runId,
+            @runItemId,
+            'state_changed',
+            @previousState,
+            @newState,
+            @previousMeasurementValue,
+            @newMeasurementValue,
+            @reason,
+            @note,
+            @staffMemberId,
+            @stationId,
+            @occurredAt
+          )
+        '''),
+        parameters: <String, Object?>{
+          'runId': TypedValue(Type.uuid, normalizedRunId),
+          'runItemId': TypedValue(Type.uuid, normalizedItemId),
+          'previousState': previousState.wireValue,
+          'newState': request.state.wireValue,
+          'previousMeasurementValue':
+              TypedValue(Type.double, previousMeasurementValue),
+          'newMeasurementValue': TypedValue(Type.double, newMeasurementValue),
+          'reason': TypedValue(Type.text, normalizedReason),
+          'note': TypedValue(Type.text, normalizedNote),
+          'staffMemberId':
+              TypedValue(Type.uuid, attribution.actingStaffMemberId),
+          'stationId': TypedValue(Type.uuid, attribution.stationId),
+          'occurredAt': nowUtc,
+        },
+      );
+
+      final countRows = await session.execute(
+        Sql.named('''
+          SELECT
+            COUNT(*)::INT AS total_count,
+            COUNT(*) FILTER (WHERE state <> 'pending')::INT AS resolved_total,
+            COUNT(*) FILTER (WHERE is_required)::INT AS required_count,
+            COUNT(*) FILTER (WHERE is_required AND state <> 'pending')::INT
+              AS resolved_required
+          FROM checklist_run_items
+          WHERE run_id = @runId
+        '''),
+        parameters: <String, Object?>{
+          'runId': TypedValue(Type.uuid, normalizedRunId),
+        },
+      );
+
+      final counts = countRows.first;
+      final totalCount = counts[0]! as int;
+      final resolvedTotal = counts[1]! as int;
+      final requiredCount = counts[2]! as int;
+      final resolvedRequired = counts[3]! as int;
+
+      final allRequiredResolved = requiredCount > 0
+          ? resolvedRequired == requiredCount
+          : (totalCount > 0 && resolvedTotal == totalCount);
+      final isPastDue = dueAtUtc != null && !nowUtc.isBefore(dueAtUtc);
+
+      final ChecklistRunStatus nextStatus;
+      final DateTime? nextCompletedAtUtc;
+      if (allRequiredResolved) {
+        if (currentStatus.isCompleted) {
+          nextStatus = currentStatus;
+          nextCompletedAtUtc = currentCompletedAtUtc ?? nowUtc;
+        } else {
+          final isLate =
+              currentStatus == ChecklistRunStatus.overdue || isPastDue;
+          nextStatus = isLate
+              ? ChecklistRunStatus.completedLate
+              : ChecklistRunStatus.completed;
+          nextCompletedAtUtc = nowUtc;
+        }
+      } else {
+        nextCompletedAtUtc = null;
+        if (currentStatus.isCompleted) {
+          nextStatus =
+              isPastDue ? ChecklistRunStatus.overdue : ChecklistRunStatus.open;
+        } else {
+          nextStatus =
+              (currentStatus == ChecklistRunStatus.overdue || isPastDue)
+                  ? ChecklistRunStatus.overdue
+                  : ChecklistRunStatus.open;
+        }
+      }
+
+      await session.execute(
+        Sql.named('''
+          UPDATE checklist_runs
+          SET status = @status,
+              completed_at = @completedAt,
+              updated_at = @nowUtc
+          WHERE id = @runId
+        '''),
+        parameters: <String, Object?>{
+          'status': nextStatus.wireValue,
+          'completedAt': TypedValue(Type.timestampTz, nextCompletedAtUtc),
+          'nowUtc': nowUtc,
+          'runId': TypedValue(Type.uuid, normalizedRunId),
+        },
+      );
+
+      final detail = (await _loadRunDetailById(session, normalizedRunId))!;
+      return (
+        detail: detail,
+        runTitle: runTitle,
+        itemLabel: itemLabel,
+        measurementUnit: measurementUnit,
+        minValue: minValue,
+        maxValue: maxValue,
+        previousState: previousState,
+        newMeasurementValue: newMeasurementValue,
+        isOutOfRange: isOutOfRange,
+      );
+    });
+
+    _eventBroadcaster.publish(
+      topic: EventTopic.checklists,
+      eventType: RealtimeEventTypes.checklistItemUpdated,
+      timestampUtc: nowUtc,
+      payload: <String, Object?>{
+        'runId': result.detail.run.id,
+        'itemId': normalizedItemId,
+        'runTitle': result.runTitle,
+        'runStatus': result.detail.run.status.wireValue,
+        'resolvedRequiredItemsCount':
+            result.detail.run.resolvedRequiredItemsCount,
+        'requiredItemsCount': result.detail.run.requiredItemsCount,
+        'outOfRangeItemsCount': result.detail.run.outOfRangeItemsCount,
+        'previousState': result.previousState.wireValue,
+        'newState': request.state.wireValue,
+        if (result.newMeasurementValue != null)
+          'measurementValue': result.newMeasurementValue,
+        'isOutOfRange': result.isOutOfRange,
+        'staffMemberId': attribution.actingStaffMemberId,
+        'staffMemberName': attribution.actingStaffMember.displayName,
+        if (attribution.stationId != null) 'stationId': attribution.stationId,
+        'occurredAtUtc': nowUtc.toIso8601String(),
+      },
+    );
+
+    if (result.isOutOfRange) {
+      _eventBroadcaster.publish(
+        topic: EventTopic.alerts,
+        eventType: RealtimeEventTypes.alertMeasurementOutOfRange,
+        timestampUtc: nowUtc,
+        payload: <String, Object?>{
+          'runId': result.detail.run.id,
+          'runTitle': result.runTitle,
+          'itemId': normalizedItemId,
+          'itemLabel': result.itemLabel,
+          'measurementValue': result.newMeasurementValue,
+          if (result.measurementUnit != null)
+            'measurementUnit': result.measurementUnit,
+          if (result.minValue != null) 'minValue': result.minValue,
+          if (result.maxValue != null) 'maxValue': result.maxValue,
+          'staffMemberId': attribution.actingStaffMemberId,
+          'staffMemberName': attribution.actingStaffMember.displayName,
+          if (attribution.stationId != null) 'stationId': attribution.stationId,
+          'occurredAtUtc': nowUtc.toIso8601String(),
+        },
+      );
+    }
+
+    return result.detail;
+  }
+
+  /// Returns the chronological append-only Item Audit Log for [runId]
+  /// (optionally filtered to a single [itemId]), enforcing Role/Station read
+  /// authorization.
+  Future<ChecklistItemEventListResponse> listRunEvents({
+    required RequestPrincipal principal,
+    required String runId,
+    String? itemId,
+  }) async {
+    final normalizedRunId = _requireRunUuid(runId);
+    final trimmedItemId = itemId?.trim();
+    final String? normalizedItemId;
+    if (trimmedItemId != null && trimmedItemId.isNotEmpty) {
+      normalizedItemId = _requireItemUuid(trimmedItemId);
+    } else {
+      normalizedItemId = null;
+    }
+
+    return _pool.run((session) async {
+      final summaries =
+          await _loadRunSummariesByIds(session, <String>[normalizedRunId]);
+      if (summaries.isEmpty) {
+        throw ChecklistException.notFound('Checklist Run not found.');
+      }
+      if (!_canReadRun(principal, summaries.first)) {
+        throw ChecklistException.forbidden(
+          'You do not have permission to access this Checklist Run.',
+        );
+      }
+
+      final rows = await session.execute(
+        Sql.named('''
+          SELECT
+            e.id,
+            e.run_id,
+            e.run_item_id,
+            ri.label AS item_label,
+            e.event_type,
+            e.previous_state,
+            e.new_state,
+            e.previous_measurement_value,
+            e.new_measurement_value,
+            ri.measurement_unit,
+            e.media_object_id,
+            e.reason,
+            e.note,
+            e.staff_member_id,
+            st.display_name AS staff_member_name,
+            e.station_id,
+            s.name AS station_name,
+            e.occurred_at
+          FROM checklist_item_events e
+          INNER JOIN checklist_run_items ri ON ri.id = e.run_item_id
+          INNER JOIN staff_members st ON st.id = e.staff_member_id
+          LEFT JOIN stations s ON s.id = e.station_id
+          WHERE e.run_id = @runId
+            AND (@itemId::UUID IS NULL OR e.run_item_id = @itemId)
+          ORDER BY e.occurred_at ASC, e.id ASC
+        '''),
+        parameters: <String, Object?>{
+          'runId': TypedValue(Type.uuid, normalizedRunId),
+          'itemId': TypedValue(Type.uuid, normalizedItemId),
+        },
+      );
+
+      final events = rows
+          .map(
+            (row) => ChecklistItemEvent(
+              id: row[0]! as String,
+              runId: row[1]! as String,
+              runItemId: row[2]! as String,
+              itemLabel: row[3]! as String,
+              eventType:
+                  ChecklistItemEventType.fromWireValue(row[4]! as String),
+              previousState: row[5] == null
+                  ? null
+                  : ChecklistRunItemState.fromWireValue(row[5]! as String),
+              newState: row[6] == null
+                  ? null
+                  : ChecklistRunItemState.fromWireValue(row[6]! as String),
+              previousMeasurementValue: (row[7] as num?)?.toDouble(),
+              newMeasurementValue: (row[8] as num?)?.toDouble(),
+              measurementUnit: row[9] as String?,
+              mediaObjectId: row[10] as String?,
+              reason: row[11] as String?,
+              note: row[12] as String?,
+              staffMemberId: row[13]! as String,
+              staffMemberName: row[14]! as String,
+              stationId: row[15] as String?,
+              stationName: row[16] as String?,
+              occurredAtUtc: (row[17]! as DateTime).toUtc(),
+            ),
+          )
+          .toList(growable: false);
+
+      return ChecklistItemEventListResponse(
+        runId: normalizedRunId,
+        events: events,
+      );
+    });
+  }
+
   Future<List<ChecklistRunSummary>> _generateDueScheduledRuns(
     DateTime nowUtc,
   ) async {
@@ -909,9 +1364,11 @@ class ChecklistRunService {
           ri.updated_by_staff_member_id,
           st.display_name AS updated_by_staff_name,
           ri.updated_at_station_id,
+          s.name AS updated_at_station_name,
           ri.updated_at
         FROM checklist_run_items ri
         LEFT JOIN staff_members st ON st.id = ri.updated_by_staff_member_id
+        LEFT JOIN stations s ON s.id = ri.updated_at_station_id
         WHERE ri.run_id = @runId
         ORDER BY ri.sort_order ASC
       '''),
@@ -944,7 +1401,8 @@ class ChecklistRunService {
             updatedByStaffMemberId: row[16] as String?,
             updatedByStaffMemberName: row[17] as String?,
             updatedAtStationId: row[18] as String?,
-            updatedAtUtc: (row[19] as DateTime?)?.toUtc(),
+            updatedAtStationName: row[19] as String?,
+            updatedAtUtc: (row[20] as DateTime?)?.toUtc(),
           ),
         )
         .toList(growable: false);
@@ -1009,6 +1467,14 @@ class ChecklistRunService {
     final trimmed = runId.trim();
     if (!_uuidPattern.hasMatch(trimmed)) {
       throw ChecklistException.notFound('Checklist Run not found.');
+    }
+    return trimmed;
+  }
+
+  String _requireItemUuid(String itemId) {
+    final trimmed = itemId.trim();
+    if (!_uuidPattern.hasMatch(trimmed)) {
+      throw ChecklistException.notFound('Checklist Run item not found.');
     }
     return trimmed;
   }

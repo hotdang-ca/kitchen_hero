@@ -210,5 +210,24 @@ abstract interface class KitchenHeroTransport {
     String? actingStaffToken,
   });
 
+  /// Updates a single Checklist Run item's state, measurement reading, reason,
+  /// or note. Paired Station callers must pass [actingStaffToken]
+  /// (`X-Acting-Staff-Token`).
+  Future<ChecklistRunDetail> updateChecklistRunItem({
+    required String token,
+    required String runId,
+    required String itemId,
+    required UpdateChecklistRunItemRequest request,
+    String? actingStaffToken,
+  });
+
+  /// Fetches the chronological append-only Item Audit Log for [runId],
+  /// optionally filtered to a single [itemId].
+  Future<List<ChecklistItemEvent>> fetchChecklistRunEvents({
+    required String token,
+    required String runId,
+    String? itemId,
+  });
+
   void dispose();
 }

@@ -1227,5 +1227,144 @@ void main() {
         ]),
       );
     });
+
+    test(
+        'updateChecklistRunItem sends PATCH with X-Acting-Staff-Token and '
+        'fetchChecklistRunEvents sends GET with optional itemId filter',
+        () async {
+      final seenRequests = <String>[];
+      final now = DateTime.utc(2026, 7, 6, 14, 15);
+      final updatedSummary = ChecklistRunSummary(
+        id: 'run-1',
+        templateId: 'tpl-1',
+        templateVersion: 1,
+        title: 'Opening Kitchen',
+        assignedRoles: const <StaffRole>[StaffRole.cook],
+        runType: ChecklistRunType.scheduled,
+        scheduledDate: '2026-07-06',
+        status: ChecklistRunStatus.completed,
+        openedAtUtc: DateTime.utc(2026, 7, 6, 13),
+        completedAtUtc: now,
+        totalItemsCount: 1,
+        requiredItemsCount: 1,
+        resolvedRequiredItemsCount: 1,
+        createdAtUtc: DateTime.utc(2026, 7, 6, 13),
+        updatedAtUtc: now,
+      );
+      final updatedItem = ChecklistRunItem(
+        id: 'item-1',
+        runId: 'run-1',
+        sortOrder: 0,
+        label: 'Walk-in cooler temp',
+        itemType: ChecklistItemType.measurement,
+        measurementUnit: '°C',
+        minValue: 0,
+        maxValue: 4,
+        photoRequirement: ChecklistPhotoRequirement.none,
+        isRequired: true,
+        state: ChecklistRunItemState.measured,
+        measurementValue: 9,
+        isOutOfRange: true,
+        note: 'Door seal loose',
+        updatedByStaffMemberId: 'staff-1',
+        updatedByStaffMemberName: 'Sam Cook',
+        updatedAtStationId: 'station-1',
+        updatedAtStationName: 'Main Kitchen',
+        updatedAtUtc: now,
+      );
+      final updatedDetail = ChecklistRunDetail(
+        run: updatedSummary,
+        items: <ChecklistRunItem>[updatedItem],
+      );
+      final auditEvent = ChecklistItemEvent(
+        id: 'evt-1',
+        runId: 'run-1',
+        runItemId: 'item-1',
+        itemLabel: 'Walk-in cooler temp',
+        eventType: ChecklistItemEventType.stateChanged,
+        previousState: ChecklistRunItemState.pending,
+        newState: ChecklistRunItemState.measured,
+        newMeasurementValue: 9,
+        measurementUnit: '°C',
+        note: 'Door seal loose',
+        staffMemberId: 'staff-1',
+        staffMemberName: 'Sam Cook',
+        stationId: 'station-1',
+        stationName: 'Main Kitchen',
+        occurredAtUtc: now,
+      );
+
+      final client = MockClient((request) async {
+        final querySuffix = request.url.hasQuery ? '?${request.url.query}' : '';
+        seenRequests.add('${request.method} ${request.url.path}$querySuffix');
+        if (request.method == 'PATCH' &&
+            request.url.path == checklistRunItemPath('run-1', 'item-1')) {
+          expect(request.headers['authorization'], 'Bearer khs_device-1');
+          expect(request.headers[actingStaffTokenHeader], 'acting-jwt-1');
+          final body = jsonDecode(request.body) as Map<String, Object?>;
+          expect(body['state'], 'measured');
+          expect(body['measurementValue'], 9.0);
+          expect(body['note'], 'Door seal loose');
+          return http.Response(
+            jsonEncode(updatedDetail.toJson()),
+            HttpStatus.ok,
+          );
+        }
+        if (request.method == 'GET' &&
+            request.url.path == checklistRunEventsPath('run-1')) {
+          expect(request.headers['authorization'], 'Bearer manager-token');
+          return http.Response(
+            jsonEncode(
+              ChecklistItemEventListResponse(
+                runId: 'run-1',
+                events: <ChecklistItemEvent>[auditEvent],
+              ).toJson(),
+            ),
+            HttpStatus.ok,
+          );
+        }
+        return http.Response('not found', HttpStatus.notFound);
+      });
+
+      final transport = HttpKitchenHeroTransport(
+        baseUrl: Uri.parse('http://localhost:8080'),
+        httpClient: client,
+      );
+
+      final result = await transport.updateChecklistRunItem(
+        token: 'khs_device-1',
+        actingStaffToken: 'acting-jwt-1',
+        runId: 'run-1',
+        itemId: 'item-1',
+        request: const UpdateChecklistRunItemRequest(
+          state: ChecklistRunItemState.measured,
+          measurementValue: 9,
+          note: 'Door seal loose',
+        ),
+      );
+      expect(result, equals(updatedDetail));
+
+      final allEvents = await transport.fetchChecklistRunEvents(
+        token: 'manager-token',
+        runId: 'run-1',
+      );
+      expect(allEvents, equals(<ChecklistItemEvent>[auditEvent]));
+
+      final filteredEvents = await transport.fetchChecklistRunEvents(
+        token: 'manager-token',
+        runId: 'run-1',
+        itemId: 'item-1',
+      );
+      expect(filteredEvents, equals(<ChecklistItemEvent>[auditEvent]));
+
+      expect(
+        seenRequests,
+        equals(<String>[
+          'PATCH /api/v1/checklists/runs/run-1/items/item-1',
+          'GET /api/v1/checklists/runs/run-1/events',
+          'GET /api/v1/checklists/runs/run-1/events?itemId=item-1',
+        ]),
+      );
+    });
   });
 }

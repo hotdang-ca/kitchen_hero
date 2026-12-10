@@ -1,16 +1,18 @@
 import 'dart:async';
 
+import 'package:kitchen_hero_app/src/checklists/checklist_run_detail_view.dart';
 import 'package:kitchen_hero_app/src/realtime/realtime_connection_controller.dart';
 import 'package:kitchen_hero_shared/kitchen_hero_shared.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Live **Checklists** board shared across `Manager/Admin` (with bistro date
-/// browsing), `Kitchen`, and `Packaging` operational views.
+/// browsing), `Kitchen`, `Packaging`, and paired `Station` views.
 ///
 /// Displays live status chips (`Open`, `Overdue`, `Completed`,
 /// `Completed Late`), required-item progress (`resolvedRequired / required`),
-/// due times, ad-hoc run creation, snapshotted item inspection, and automatic
-/// live refresh on incoming `checklists` WebSocket events.
+/// due times, out-of-range indicators, ad-hoc run creation, inline interactive
+/// [ChecklistRunDetailView] execution, and automatic live refresh on incoming
+/// `checklists` WebSocket events.
 class ChecklistsBoardView extends StatefulWidget {
   const ChecklistsBoardView({
     required this.transport,
@@ -19,7 +21,10 @@ class ChecklistsBoardView extends StatefulWidget {
     this.actingStaffToken,
     this.allowDateNavigation = false,
     this.sectionFilterRole,
+    this.readOnly = false,
+    this.onInteractionBlocked,
     this.onRunSelected,
+    this.itemAttachmentBuilder,
     super.key,
   });
 
@@ -29,7 +34,10 @@ class ChecklistsBoardView extends StatefulWidget {
   final String headerTitle;
   final bool allowDateNavigation;
   final StaffRole? sectionFilterRole;
+  final bool readOnly;
+  final VoidCallback? onInteractionBlocked;
   final void Function(ChecklistRunSummary run)? onRunSelected;
+  final ChecklistRunItemAttachmentBuilder? itemAttachmentBuilder;
 
   @override
   State<ChecklistsBoardView> createState() => _ChecklistsBoardViewState();
@@ -40,6 +48,7 @@ class _ChecklistsBoardViewState extends State<ChecklistsBoardView> {
   String? _selectedDate;
   String? _todayDate;
   String? _bistroTimezone;
+  String? _activeRunId;
   bool _loading = true;
   String? _errorMessage;
 
@@ -82,6 +91,7 @@ class _ChecklistsBoardViewState extends State<ChecklistsBoardView> {
           !widget.allowDateNavigation) {
         _selectedDate = null;
       }
+      _activeRunId = null;
       unawaited(_loadRuns(showSpinner: true));
     }
   }
@@ -172,6 +182,10 @@ class _ChecklistsBoardViewState extends State<ChecklistsBoardView> {
   }
 
   Future<void> _openStartAdHocDialog() async {
+    if (widget.readOnly) {
+      widget.onInteractionBlocked?.call();
+      return;
+    }
     final started = await showDialog<ChecklistRunDetail>(
       context: context,
       builder: (dialogContext) => _StartAdHocRunDialog(
@@ -186,28 +200,45 @@ class _ChecklistsBoardViewState extends State<ChecklistsBoardView> {
     }
   }
 
-  Future<void> _openRunDetail(ChecklistRunSummary run) async {
+  void _openRunDetail(ChecklistRunSummary run) {
     final onRunSelected = widget.onRunSelected;
     if (onRunSelected != null) {
       onRunSelected(run);
       return;
     }
 
-    await showDialog<void>(
-      context: context,
-      builder: (dialogContext) => _ChecklistRunPreviewDialog(
-        transport: widget.transport,
-        authToken: widget.authToken,
-        runId: run.id,
-        isPriorDay: _isPriorDay,
-      ),
-    );
+    setState(() {
+      _activeRunId = run.id;
+    });
+  }
+
+  void _closeRunDetail() {
+    setState(() {
+      _activeRunId = null;
+    });
+    unawaited(_loadRuns(showSpinner: false));
   }
 
   @override
   Widget build(BuildContext context) {
+    final activeRunId = _activeRunId;
+    if (activeRunId != null) {
+      return ChecklistRunDetailView(
+        transport: widget.transport,
+        authToken: widget.authToken,
+        actingStaffToken: widget.actingStaffToken,
+        runId: activeRunId,
+        isPriorDay: _isPriorDay,
+        readOnly: widget.readOnly,
+        onClose: _closeRunDetail,
+        onInteractionBlocked: widget.onInteractionBlocked,
+        itemAttachmentBuilder: widget.itemAttachmentBuilder,
+      );
+    }
+
     final theme = Theme.of(context);
-    final canStartAdHoc = !_isPriorDay;
+    final canStartAdHoc = !_isPriorDay &&
+        (!widget.readOnly || widget.onInteractionBlocked != null);
 
     return Align(
       alignment: Alignment.topCenter,
@@ -488,7 +519,7 @@ class _ChecklistRunCard extends StatelessWidget {
                     spacing: 8,
                     runSpacing: 6,
                     children: <Widget>[
-                      _RunStatusChip(
+                      ChecklistRunStatusChip(
                         key: Key('checklist_run_status_${run.id}'),
                         status: run.status,
                       ),
@@ -496,6 +527,20 @@ class _ChecklistRunCard extends StatelessWidget {
                         label: Text(run.runType.displayName),
                         visualDensity: VisualDensity.compact,
                       ),
+                      if (run.outOfRangeItemsCount > 0)
+                        Chip(
+                          key: Key('checklist_run_out_of_range_${run.id}'),
+                          backgroundColor: theme.colorScheme.errorContainer,
+                          side: BorderSide.none,
+                          visualDensity: VisualDensity.compact,
+                          label: Text(
+                            '${run.outOfRangeItemsCount} out of range',
+                            style: TextStyle(
+                              color: theme.colorScheme.onErrorContainer,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
                     ],
                   ),
                 ],
@@ -562,48 +607,6 @@ class _ChecklistRunCard extends StatelessWidget {
             ],
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _RunStatusChip extends StatelessWidget {
-  const _RunStatusChip({
-    required this.status,
-    super.key,
-  });
-
-  final ChecklistRunStatus status;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final (Color bg, Color fg) = switch (status) {
-      ChecklistRunStatus.open => (
-          scheme.primaryContainer,
-          scheme.onPrimaryContainer,
-        ),
-      ChecklistRunStatus.overdue => (
-          scheme.errorContainer,
-          scheme.onErrorContainer,
-        ),
-      ChecklistRunStatus.completed => (
-          scheme.tertiaryContainer,
-          scheme.onTertiaryContainer,
-        ),
-      ChecklistRunStatus.completedLate => (
-          scheme.secondaryContainer,
-          scheme.onSecondaryContainer,
-        ),
-    };
-
-    return Chip(
-      backgroundColor: bg,
-      side: BorderSide.none,
-      visualDensity: VisualDensity.compact,
-      label: Text(
-        status.displayName,
-        style: TextStyle(color: fg, fontWeight: FontWeight.w600),
       ),
     );
   }
@@ -816,156 +819,6 @@ class _StartAdHocRunDialogState extends State<_StartAdHocRunDialog> {
       ],
     );
   }
-}
-
-class _ChecklistRunPreviewDialog extends StatefulWidget {
-  const _ChecklistRunPreviewDialog({
-    required this.transport,
-    required this.authToken,
-    required this.runId,
-    required this.isPriorDay,
-  });
-
-  final KitchenHeroTransport transport;
-  final String authToken;
-  final String runId;
-  final bool isPriorDay;
-
-  @override
-  State<_ChecklistRunPreviewDialog> createState() =>
-      _ChecklistRunPreviewDialogState();
-}
-
-class _ChecklistRunPreviewDialogState
-    extends State<_ChecklistRunPreviewDialog> {
-  ChecklistRunDetail? _detail;
-  String? _errorMessage;
-  bool _loading = true;
-
-  @override
-  void initState() {
-    super.initState();
-    unawaited(_loadDetail());
-  }
-
-  Future<void> _loadDetail() async {
-    try {
-      final detail = await widget.transport.fetchChecklistRun(
-        token: widget.authToken,
-        runId: widget.runId,
-      );
-      if (!mounted) return;
-      setState(() {
-        _detail = detail;
-        _loading = false;
-      });
-    } on ApiException catch (error) {
-      if (!mounted) return;
-      setState(() {
-        _errorMessage = error.error.message;
-        _loading = false;
-      });
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final detail = _detail;
-    return AlertDialog(
-      title: Text(detail?.run.title ?? 'Checklist Run'),
-      content: SizedBox(
-        width: 520,
-        child: _loading
-            ? const Padding(
-                padding: EdgeInsets.symmetric(vertical: 24),
-                child: Center(child: CircularProgressIndicator()),
-              )
-            : _errorMessage != null
-                ? Text(
-                    _errorMessage!,
-                    style: TextStyle(color: theme.colorScheme.error),
-                  )
-                : SingleChildScrollView(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 6,
-                          children: <Widget>[
-                            _RunStatusChip(status: detail!.run.status),
-                            Chip(
-                              label: Text('v${detail.run.templateVersion}'),
-                              visualDensity: VisualDensity.compact,
-                            ),
-                            Chip(
-                              label: Text(detail.run.runType.displayName),
-                              visualDensity: VisualDensity.compact,
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        ...detail.items.map(
-                          (item) => ListTile(
-                            contentPadding: EdgeInsets.zero,
-                            leading: Icon(
-                              item.state.isResolved
-                                  ? Icons.check_circle
-                                  : Icons.radio_button_unchecked,
-                            ),
-                            title: Text(item.label),
-                            subtitle: Text(_describeItem(item)),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-      ),
-      actions: <Widget>[
-        FilledButton(
-          key: const Key('close_run_detail_button'),
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Close'),
-        ),
-      ],
-    );
-  }
-
-  String _describeItem(ChecklistRunItem item) {
-    final parts = <String>[
-      item.state.displayName,
-      if (!item.isRequired) 'Optional',
-      if (item.itemType == ChecklistItemType.measurement)
-        _formatMeasurementBounds(item),
-      if (item.photoRequirement != ChecklistPhotoRequirement.none)
-        'Photo: ${item.photoRequirement.displayName}',
-    ];
-    return parts.join(' • ');
-  }
-
-  String _formatMeasurementBounds(ChecklistRunItem item) {
-    final unit = item.measurementUnit ?? '';
-    final min = item.minValue;
-    final max = item.maxValue;
-    if (min != null && max != null) {
-      return '${_fmtNum(min)}–${_fmtNum(max)} $unit'.trim();
-    }
-    if (min != null) {
-      return '≥ ${_fmtNum(min)} $unit'.trim();
-    }
-    if (max != null) {
-      return '≤ ${_fmtNum(max)} $unit'.trim();
-    }
-    return unit.isEmpty ? 'Measurement' : 'Unit: $unit';
-  }
-}
-
-String _fmtNum(double value) {
-  return value == value.truncateToDouble()
-      ? value.toInt().toString()
-      : value.toString();
 }
 
 String _formatUtcClock(DateTime utc) {

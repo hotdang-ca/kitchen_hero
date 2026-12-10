@@ -9,6 +9,14 @@ const String checklistRunsPath = '/api/v1/checklists/runs';
 String checklistRunPath(String runId) =>
     '$checklistRunsPath/${Uri.encodeComponent(runId)}';
 
+/// REST path for updating a single Checklist Run item.
+String checklistRunItemPath(String runId, String itemId) =>
+    '${checklistRunPath(runId)}/items/${Uri.encodeComponent(itemId)}';
+
+/// REST path for fetching the append-only Item Audit Log for a Checklist Run.
+String checklistRunEventsPath(String runId) =>
+    '${checklistRunPath(runId)}/events';
+
 final RegExp _checklistDatePattern = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$');
 
 /// Returns true iff [raw] is a valid calendar date formatted as `YYYY-MM-DD`.
@@ -137,6 +145,93 @@ enum ChecklistRunItemState {
     }
     return parsed;
   }
+}
+
+/// Kind of immutable audit entry stored in `checklist_item_events`.
+enum ChecklistItemEventType {
+  stateChanged(wireValue: 'state_changed', displayName: 'State Changed'),
+  photoAdded(wireValue: 'photo_added', displayName: 'Photo Added'),
+  photoRemoved(wireValue: 'photo_removed', displayName: 'Photo Removed');
+
+  const ChecklistItemEventType({
+    required this.wireValue,
+    required this.displayName,
+  });
+
+  final String wireValue;
+  final String displayName;
+
+  static ChecklistItemEventType? tryFromWireValue(String value) {
+    final normalized = value.trim().toLowerCase();
+    for (final type in ChecklistItemEventType.values) {
+      if (type.wireValue == normalized) {
+        return type;
+      }
+    }
+    return null;
+  }
+
+  static ChecklistItemEventType fromWireValue(String value) {
+    final parsed = tryFromWireValue(value);
+    if (parsed == null) {
+      throw FormatException(
+        'Unknown ChecklistItemEventType wire value: $value',
+      );
+    }
+    return parsed;
+  }
+}
+
+/// Evaluates whether a numeric measurement reading [value] falls outside the
+/// optional inclusive `[minValue, maxValue]` bounds (supporting one- and
+/// two-sided bounds).
+bool isChecklistMeasurementOutOfRange({
+  required double value,
+  double? minValue,
+  double? maxValue,
+}) {
+  if (minValue != null && value < minValue) return true;
+  if (maxValue != null && value > maxValue) return true;
+  return false;
+}
+
+/// Validates an item update payload against the item's snapshotted [itemType].
+/// Returns a human-readable validation message or `null` when valid.
+String? validateChecklistRunItemUpdate({
+  required ChecklistItemType itemType,
+  required UpdateChecklistRunItemRequest request,
+}) {
+  switch (request.state) {
+    case ChecklistRunItemState.pending:
+      if (request.measurementValue != null) {
+        return 'Pending items cannot include a measurement value.';
+      }
+    case ChecklistRunItemState.checked:
+      if (itemType != ChecklistItemType.checkbox) {
+        return 'Only checkbox items can be marked checked.';
+      }
+      if (request.measurementValue != null) {
+        return 'Checkbox items cannot include a measurement value.';
+      }
+    case ChecklistRunItemState.measured:
+      if (itemType != ChecklistItemType.measurement) {
+        return 'Only measurement items can be marked measured.';
+      }
+      final reading = request.measurementValue;
+      if (reading == null || !reading.isFinite) {
+        return 'Measurement items require a finite numeric measurementValue '
+            'when marked measured.';
+      }
+    case ChecklistRunItemState.notApplicable:
+      if (request.measurementValue != null) {
+        return 'Not-applicable items cannot include a measurement value.';
+      }
+      final reason = request.reason?.trim() ?? '';
+      if (reason.isEmpty) {
+        return 'A non-empty reason is required when marking an item N/A.';
+      }
+  }
+  return null;
 }
 
 /// Summary representation of a Checklist Run displayed on live Checklists
@@ -340,6 +435,7 @@ class ChecklistRunItem {
     this.updatedByStaffMemberId,
     this.updatedByStaffMemberName,
     this.updatedAtStationId,
+    this.updatedAtStationName,
     this.updatedAtUtc,
   });
 
@@ -366,6 +462,7 @@ class ChecklistRunItem {
       updatedByStaffMemberId: json['updatedByStaffMemberId'] as String?,
       updatedByStaffMemberName: json['updatedByStaffMemberName'] as String?,
       updatedAtStationId: json['updatedAtStationId'] as String?,
+      updatedAtStationName: json['updatedAtStationName'] as String?,
       updatedAtUtc: json['updatedAtUtc'] == null
           ? null
           : DateTime.parse(json['updatedAtUtc']! as String).toUtc(),
@@ -391,6 +488,7 @@ class ChecklistRunItem {
   final String? updatedByStaffMemberId;
   final String? updatedByStaffMemberName;
   final String? updatedAtStationId;
+  final String? updatedAtStationName;
   final DateTime? updatedAtUtc;
 
   Map<String, Object?> toJson() {
@@ -416,6 +514,8 @@ class ChecklistRunItem {
       if (updatedByStaffMemberName != null)
         'updatedByStaffMemberName': updatedByStaffMemberName,
       if (updatedAtStationId != null) 'updatedAtStationId': updatedAtStationId,
+      if (updatedAtStationName != null)
+        'updatedAtStationName': updatedAtStationName,
       if (updatedAtUtc != null)
         'updatedAtUtc': updatedAtUtc!.toUtc().toIso8601String(),
     };
@@ -444,6 +544,7 @@ class ChecklistRunItem {
         other.updatedByStaffMemberId == updatedByStaffMemberId &&
         other.updatedByStaffMemberName == updatedByStaffMemberName &&
         other.updatedAtStationId == updatedAtStationId &&
+        other.updatedAtStationName == updatedAtStationName &&
         other.updatedAtUtc?.toUtc() == updatedAtUtc?.toUtc();
   }
 
@@ -468,6 +569,7 @@ class ChecklistRunItem {
         updatedByStaffMemberId,
         updatedByStaffMemberName,
         updatedAtStationId,
+        updatedAtStationName,
         updatedAtUtc?.toUtc(),
       ]);
 }
@@ -616,6 +718,245 @@ class StartAdHocChecklistRunRequest {
 
   @override
   int get hashCode => Object.hash(templateId, dueAtUtc?.toUtc());
+}
+
+/// Request payload for `PATCH /api/v1/checklists/runs/:runId/items/:itemId`.
+@immutable
+class UpdateChecklistRunItemRequest {
+  const UpdateChecklistRunItemRequest({
+    required this.state,
+    this.measurementValue,
+    this.reason,
+    this.note,
+  });
+
+  factory UpdateChecklistRunItemRequest.fromJson(Map<String, Object?> json) {
+    return UpdateChecklistRunItemRequest(
+      state: ChecklistRunItemState.fromWireValue(json['state']! as String),
+      measurementValue: (json['measurementValue'] as num?)?.toDouble(),
+      reason: json['reason'] as String?,
+      note: json['note'] as String?,
+    );
+  }
+
+  final ChecklistRunItemState state;
+  final double? measurementValue;
+  final String? reason;
+  final String? note;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'state': state.wireValue,
+      if (measurementValue != null) 'measurementValue': measurementValue,
+      if (reason != null) 'reason': reason,
+      if (note != null) 'note': note,
+    };
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is UpdateChecklistRunItemRequest &&
+        other.state == state &&
+        other.measurementValue == measurementValue &&
+        other.reason == reason &&
+        other.note == note;
+  }
+
+  @override
+  int get hashCode => Object.hash(state, measurementValue, reason, note);
+}
+
+/// Immutable append-only audit trail entry recorded for every Checklist Run
+/// item mutation (`state_changed`, `photo_added`, `photo_removed`).
+@immutable
+class ChecklistItemEvent {
+  const ChecklistItemEvent({
+    required this.id,
+    required this.runId,
+    required this.runItemId,
+    required this.itemLabel,
+    required this.eventType,
+    required this.staffMemberId,
+    required this.staffMemberName,
+    required this.occurredAtUtc,
+    this.previousState,
+    this.newState,
+    this.previousMeasurementValue,
+    this.newMeasurementValue,
+    this.measurementUnit,
+    this.mediaObjectId,
+    this.reason,
+    this.note,
+    this.stationId,
+    this.stationName,
+  });
+
+  factory ChecklistItemEvent.fromJson(Map<String, Object?> json) {
+    return ChecklistItemEvent(
+      id: json['id']! as String,
+      runId: json['runId']! as String,
+      runItemId: json['runItemId']! as String,
+      itemLabel: json['itemLabel']! as String,
+      eventType: ChecklistItemEventType.fromWireValue(
+        json['eventType']! as String,
+      ),
+      previousState: json['previousState'] == null
+          ? null
+          : ChecklistRunItemState.fromWireValue(
+              json['previousState']! as String,
+            ),
+      newState: json['newState'] == null
+          ? null
+          : ChecklistRunItemState.fromWireValue(json['newState']! as String),
+      previousMeasurementValue:
+          (json['previousMeasurementValue'] as num?)?.toDouble(),
+      newMeasurementValue: (json['newMeasurementValue'] as num?)?.toDouble(),
+      measurementUnit: json['measurementUnit'] as String?,
+      mediaObjectId: json['mediaObjectId'] as String?,
+      reason: json['reason'] as String?,
+      note: json['note'] as String?,
+      staffMemberId: json['staffMemberId']! as String,
+      staffMemberName: json['staffMemberName']! as String,
+      stationId: json['stationId'] as String?,
+      stationName: json['stationName'] as String?,
+      occurredAtUtc: DateTime.parse(json['occurredAtUtc']! as String).toUtc(),
+    );
+  }
+
+  final String id;
+  final String runId;
+  final String runItemId;
+  final String itemLabel;
+  final ChecklistItemEventType eventType;
+  final ChecklistRunItemState? previousState;
+  final ChecklistRunItemState? newState;
+  final double? previousMeasurementValue;
+  final double? newMeasurementValue;
+  final String? measurementUnit;
+  final String? mediaObjectId;
+  final String? reason;
+  final String? note;
+  final String staffMemberId;
+  final String staffMemberName;
+  final String? stationId;
+  final String? stationName;
+  final DateTime occurredAtUtc;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'id': id,
+      'runId': runId,
+      'runItemId': runItemId,
+      'itemLabel': itemLabel,
+      'eventType': eventType.wireValue,
+      if (previousState != null) 'previousState': previousState!.wireValue,
+      if (newState != null) 'newState': newState!.wireValue,
+      if (previousMeasurementValue != null)
+        'previousMeasurementValue': previousMeasurementValue,
+      if (newMeasurementValue != null)
+        'newMeasurementValue': newMeasurementValue,
+      if (measurementUnit != null) 'measurementUnit': measurementUnit,
+      if (mediaObjectId != null) 'mediaObjectId': mediaObjectId,
+      if (reason != null) 'reason': reason,
+      if (note != null) 'note': note,
+      'staffMemberId': staffMemberId,
+      'staffMemberName': staffMemberName,
+      if (stationId != null) 'stationId': stationId,
+      if (stationName != null) 'stationName': stationName,
+      'occurredAtUtc': occurredAtUtc.toUtc().toIso8601String(),
+    };
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is ChecklistItemEvent &&
+        other.id == id &&
+        other.runId == runId &&
+        other.runItemId == runItemId &&
+        other.itemLabel == itemLabel &&
+        other.eventType == eventType &&
+        other.previousState == previousState &&
+        other.newState == newState &&
+        other.previousMeasurementValue == previousMeasurementValue &&
+        other.newMeasurementValue == newMeasurementValue &&
+        other.measurementUnit == measurementUnit &&
+        other.mediaObjectId == mediaObjectId &&
+        other.reason == reason &&
+        other.note == note &&
+        other.staffMemberId == staffMemberId &&
+        other.staffMemberName == staffMemberName &&
+        other.stationId == stationId &&
+        other.stationName == stationName &&
+        other.occurredAtUtc.toUtc() == occurredAtUtc.toUtc();
+  }
+
+  @override
+  int get hashCode => Object.hashAll(<Object?>[
+        id,
+        runId,
+        runItemId,
+        itemLabel,
+        eventType,
+        previousState,
+        newState,
+        previousMeasurementValue,
+        newMeasurementValue,
+        measurementUnit,
+        mediaObjectId,
+        reason,
+        note,
+        staffMemberId,
+        staffMemberName,
+        stationId,
+        stationName,
+        occurredAtUtc.toUtc(),
+      ]);
+}
+
+/// Collection response for `GET /api/v1/checklists/runs/:runId/events`.
+@immutable
+class ChecklistItemEventListResponse {
+  const ChecklistItemEventListResponse({
+    required this.runId,
+    required this.events,
+  });
+
+  factory ChecklistItemEventListResponse.fromJson(Map<String, Object?> json) {
+    final rawEvents = json['events']! as List<Object?>;
+    return ChecklistItemEventListResponse(
+      runId: json['runId']! as String,
+      events: rawEvents
+          .map(
+            (item) => ChecklistItemEvent.fromJson(
+              Map<String, Object?>.from(item! as Map<Object?, Object?>),
+            ),
+          )
+          .toList(growable: false),
+    );
+  }
+
+  final String runId;
+  final List<ChecklistItemEvent> events;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'runId': runId,
+      'events': events.map((event) => event.toJson()).toList(growable: false),
+    };
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is ChecklistItemEventListResponse &&
+        other.runId == runId &&
+        _listEquals(other.events, events);
+  }
+
+  @override
+  int get hashCode => Object.hash(runId, Object.hashAll(events));
 }
 
 bool _listEquals<T>(List<T> a, List<T> b) {

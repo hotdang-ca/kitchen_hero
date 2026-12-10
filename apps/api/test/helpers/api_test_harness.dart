@@ -28,8 +28,12 @@ import '../../routes/api/v1/auth/login.dart' as auth_login_route;
 import '../../routes/api/v1/auth/logout.dart' as auth_logout_route;
 import '../../routes/api/v1/auth/me.dart' as auth_me_route;
 import '../../routes/api/v1/auth/refresh.dart' as auth_refresh_route;
+import '../../routes/api/v1/checklists/runs/[id]/events.dart'
+    as checklist_run_events_route;
 import '../../routes/api/v1/checklists/runs/[id]/index.dart'
     as checklist_run_by_id_route;
+import '../../routes/api/v1/checklists/runs/[id]/items/[item_id]/index.dart'
+    as checklist_run_item_by_id_route;
 import '../../routes/api/v1/checklists/runs/index.dart' as checklist_runs_route;
 import '../../routes/api/v1/checklists/templates/[id]/deactivate.dart'
     as checklist_template_deactivate_route;
@@ -194,6 +198,14 @@ class ApiTestHarness {
     'api/v1/checklists/runs/[id]/index.dart': (
       path: '/api/v1/checklists/runs/<id>',
       handler: checklist_run_by_id_route.onRequest,
+    ),
+    'api/v1/checklists/runs/[id]/events.dart': (
+      path: '/api/v1/checklists/runs/<id>/events',
+      handler: checklist_run_events_route.onRequest,
+    ),
+    'api/v1/checklists/runs/[id]/items/[item_id]/index.dart': (
+      path: '/api/v1/checklists/runs/<id>/items/<item_id>',
+      handler: checklist_run_item_by_id_route.onRequest,
     ),
     'api/v1/checklists/templates/index.dart': (
       path: '/api/v1/checklists/templates',

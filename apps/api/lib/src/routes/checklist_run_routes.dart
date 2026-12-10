@@ -108,3 +108,104 @@ StartAdHocChecklistRunRequest _parseStartAdHocRunPayload(
     dueAtUtc: dueAtUtc,
   );
 }
+
+Future<Response> handleChecklistRunItemById(
+  RequestContext context,
+  String runId,
+  String itemId,
+) async {
+  final rejected = rejectUnlessMethod(context, HttpMethod.patch);
+  if (rejected != null) return rejected;
+
+  return withActingStaff(
+    context,
+    (authenticatedContext, attribution) async {
+      final body = await readJsonObjectBody(authenticatedContext);
+      if (body.error != null) return body.error!;
+
+      final request = _parseUpdateRunItemPayload(body.json!);
+      final dependencies = authenticatedContext.read<ApiDependencies>();
+      final detail = await dependencies.checklistRunService.updateRunItem(
+        attribution: attribution,
+        runId: runId,
+        itemId: itemId,
+        request: request,
+      );
+      return Response.json(body: detail.toJson());
+    },
+  );
+}
+
+Future<Response> handleChecklistRunEvents(
+  RequestContext context,
+  String runId,
+) async {
+  final rejected = rejectUnlessMethod(context, HttpMethod.get);
+  if (rejected != null) return rejected;
+
+  return withAuthenticatedPrincipal(
+    context,
+    (authenticatedContext, principal) async {
+      final itemIdParam =
+          authenticatedContext.request.uri.queryParameters['itemId'];
+      final dependencies = authenticatedContext.read<ApiDependencies>();
+      final response = await dependencies.checklistRunService.listRunEvents(
+        principal: principal,
+        runId: runId,
+        itemId: itemIdParam,
+      );
+      return Response.json(body: response.toJson());
+    },
+  );
+}
+
+UpdateChecklistRunItemRequest _parseUpdateRunItemPayload(
+  Map<String, Object?> json,
+) {
+  final rawState = json['state'];
+  if (rawState is! String || rawState.trim().isEmpty) {
+    throw ChecklistException.validation(
+      'Field "state" must be one of pending, checked, measured, or '
+      'not_applicable.',
+    );
+  }
+  final parsedState = ChecklistRunItemState.tryFromWireValue(rawState);
+  if (parsedState == null) {
+    throw ChecklistException.validation(
+      'Field "state" must be one of pending, checked, measured, or '
+      'not_applicable.',
+    );
+  }
+
+  final rawMeasurement = json['measurementValue'];
+  double? measurementValue;
+  if (rawMeasurement != null) {
+    if (rawMeasurement is! num || !rawMeasurement.isFinite) {
+      throw ChecklistException.validation(
+        'Field "measurementValue" must be a finite number or null.',
+      );
+    }
+    measurementValue = rawMeasurement.toDouble();
+  }
+
+  final rawReason = json['reason'];
+  if (rawReason != null && rawReason is! String) {
+    throw ChecklistException.validation(
+      'Field "reason" must be a string or null.',
+    );
+  }
+
+  final rawNote = json['note'];
+  if (rawNote != null && rawNote is! String) {
+    throw ChecklistException.validation(
+      'Field "note" must be a string or null.',
+    );
+  }
+
+  return UpdateChecklistRunItemRequest(
+    state: parsedState,
+    measurementValue: measurementValue,
+    reason: rawReason as String?,
+    note: rawNote as String?,
+  );
+}

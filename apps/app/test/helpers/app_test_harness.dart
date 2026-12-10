@@ -276,6 +276,8 @@ class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
       <String, ChecklistTemplate>{};
   final Map<String, ChecklistRunDetail> _runsById =
       <String, ChecklistRunDetail>{};
+  final Map<String, List<ChecklistItemEvent>> _runEventsByRunId =
+      <String, List<ChecklistItemEvent>>{};
   String fakeTodayBistroDate = '2026-07-06';
   String fakeBistroTimezone = 'America/Winnipeg';
   DateTime fakeNowUtc = DateTime.utc(2026, 7, 6, 14);
@@ -2527,6 +2529,347 @@ class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
       run: summary,
     );
     return detail;
+  }
+
+  @override
+  Future<ChecklistRunDetail> updateChecklistRunItem({
+    required String token,
+    required String runId,
+    required String itemId,
+    required UpdateChecklistRunItemRequest request,
+    String? actingStaffToken,
+  }) async {
+    late final StaffMemberProfile actingStaff;
+    String? stationId;
+    String? stationName;
+
+    if (token.startsWith(stationDeviceTokenPrefix)) {
+      final station = _requireStationDeviceToken(token);
+      final trimmedActing = actingStaffToken?.trim();
+      if (trimmedActing == null || trimmedActing.isEmpty) {
+        throw const ApiException(
+          statusCode: 403,
+          error: ApiError(
+            code: ApiErrorCodes.actingStaffRequired,
+            message: 'An acting Staff Member PIN verification is required.',
+          ),
+        );
+      }
+      final actingRecord = _actingTokens[trimmedActing];
+      if (actingRecord == null) {
+        throw const ApiException(
+          statusCode: 401,
+          error: ApiError(
+            code: ApiErrorCodes.unauthenticated,
+            message: 'Invalid acting Staff Member token.',
+          ),
+        );
+      }
+      if (actingRecord.stationId != station.id) {
+        throw const ApiException(
+          statusCode: 403,
+          error: ApiError(
+            code: ApiErrorCodes.actingStaffStationMismatch,
+            message: 'Acting Staff Member token does not match this Station.',
+          ),
+        );
+      }
+      final account = _accountsById[actingRecord.staffMemberId];
+      if (account == null || !account.profile.isActive) {
+        throw const ApiException(
+          statusCode: 401,
+          error: ApiError(
+            code: ApiErrorCodes.staffDeactivated,
+            message: 'This Staff Member account has been deactivated.',
+          ),
+        );
+      }
+      actingStaff = account.profile;
+      stationId = station.id;
+      stationName = station.name;
+    } else {
+      final identity = await fetchCurrentIdentity(accessToken: token);
+      actingStaff = identity.staffMember;
+    }
+
+    final existing = _runsById[runId];
+    if (existing == null) {
+      throw const ApiException(
+        statusCode: 404,
+        error: ApiError(
+          code: ApiErrorCodes.notFound,
+          message: 'Checklist Run not found.',
+        ),
+      );
+    }
+
+    final isPrivileged = actingStaff.hasAnyRole(
+      const <StaffRole>[StaffRole.admin, StaffRole.manager],
+    );
+    if (!isPrivileged && !actingStaff.hasAnyRole(existing.run.assignedRoles)) {
+      throw const ApiException(
+        statusCode: 403,
+        error: ApiError(
+          code: ApiErrorCodes.forbidden,
+          message: 'Your assigned Roles do not permit updating items on this '
+              'Checklist Run.',
+        ),
+      );
+    }
+
+    if (existing.run.status.isCompleted &&
+        existing.run.scheduledDate.compareTo(fakeTodayBistroDate) < 0) {
+      throw const ApiException(
+        statusCode: 409,
+        error: ApiError(
+          code: ApiErrorCodes.checklistRunLocked,
+          message:
+              'Completed Checklist Runs from prior business days are locked '
+              'read-only.',
+        ),
+      );
+    }
+
+    final itemIndex = existing.items.indexWhere((i) => i.id == itemId);
+    if (itemIndex == -1) {
+      throw const ApiException(
+        statusCode: 404,
+        error: ApiError(
+          code: ApiErrorCodes.notFound,
+          message: 'Checklist Run item not found.',
+        ),
+      );
+    }
+
+    final currentItem = existing.items[itemIndex];
+    final validationError = validateChecklistRunItemUpdate(
+      itemType: currentItem.itemType,
+      request: request,
+    );
+    if (validationError != null) {
+      throw ApiException(
+        statusCode: 400,
+        error: ApiError(
+          code: ApiErrorCodes.validationError,
+          message: validationError,
+        ),
+      );
+    }
+
+    final nowUtc = fakeNowUtc.add(Duration(seconds: ++_eventSequence));
+    final trimmedNote = request.note?.trim();
+    final normalizedNote =
+        (trimmedNote == null || trimmedNote.isEmpty) ? null : trimmedNote;
+    final trimmedReason = request.reason?.trim();
+    final normalizedReason =
+        (trimmedReason == null || trimmedReason.isEmpty) ? null : trimmedReason;
+    final naReason = request.state == ChecklistRunItemState.notApplicable
+        ? normalizedReason
+        : null;
+    final newMeasurementValue = request.state == ChecklistRunItemState.measured
+        ? request.measurementValue
+        : null;
+    final isOutOfRange = newMeasurementValue != null &&
+        isChecklistMeasurementOutOfRange(
+          value: newMeasurementValue,
+          minValue: currentItem.minValue,
+          maxValue: currentItem.maxValue,
+        );
+
+    final updatedItem = ChecklistRunItem(
+      id: currentItem.id,
+      runId: currentItem.runId,
+      templateItemId: currentItem.templateItemId,
+      sortOrder: currentItem.sortOrder,
+      label: currentItem.label,
+      itemType: currentItem.itemType,
+      measurementUnit: currentItem.measurementUnit,
+      minValue: currentItem.minValue,
+      maxValue: currentItem.maxValue,
+      photoRequirement: currentItem.photoRequirement,
+      isRequired: currentItem.isRequired,
+      state: request.state,
+      measurementValue: newMeasurementValue,
+      isOutOfRange: isOutOfRange,
+      note: normalizedNote,
+      naReason: naReason,
+      updatedByStaffMemberId: actingStaff.id,
+      updatedByStaffMemberName: actingStaff.displayName,
+      updatedAtStationId: stationId,
+      updatedAtStationName: stationName,
+      updatedAtUtc: nowUtc,
+    );
+
+    final updatedItems = List<ChecklistRunItem>.of(existing.items);
+    updatedItems[itemIndex] = updatedItem;
+
+    final totalCount = updatedItems.length;
+    final resolvedTotal = updatedItems.where((i) => i.state.isResolved).length;
+    final requiredCount = updatedItems.where((i) => i.isRequired).length;
+    final resolvedRequired =
+        updatedItems.where((i) => i.isRequired && i.state.isResolved).length;
+    final outOfRangeCount = updatedItems.where((i) => i.isOutOfRange).length;
+
+    final allRequiredResolved = requiredCount > 0
+        ? resolvedRequired == requiredCount
+        : (totalCount > 0 && resolvedTotal == totalCount);
+    final dueAt = existing.run.dueAtUtc;
+    final isPastDue = dueAt != null && !nowUtc.isBefore(dueAt);
+
+    final ChecklistRunStatus nextStatus;
+    final DateTime? nextCompletedAt;
+    if (allRequiredResolved) {
+      if (existing.run.status.isCompleted) {
+        nextStatus = existing.run.status;
+        nextCompletedAt = existing.run.completedAtUtc ?? nowUtc;
+      } else {
+        final isLate =
+            existing.run.status == ChecklistRunStatus.overdue || isPastDue;
+        nextStatus = isLate
+            ? ChecklistRunStatus.completedLate
+            : ChecklistRunStatus.completed;
+        nextCompletedAt = nowUtc;
+      }
+    } else {
+      nextCompletedAt = null;
+      if (existing.run.status.isCompleted) {
+        nextStatus =
+            isPastDue ? ChecklistRunStatus.overdue : ChecklistRunStatus.open;
+      } else {
+        nextStatus =
+            (existing.run.status == ChecklistRunStatus.overdue || isPastDue)
+                ? ChecklistRunStatus.overdue
+                : ChecklistRunStatus.open;
+      }
+    }
+
+    final updatedSummary = ChecklistRunSummary(
+      id: existing.run.id,
+      templateId: existing.run.templateId,
+      templateVersion: existing.run.templateVersion,
+      title: existing.run.title,
+      description: existing.run.description,
+      defaultStationId: existing.run.defaultStationId,
+      defaultStationName: existing.run.defaultStationName,
+      assignedRoles: existing.run.assignedRoles,
+      runType: existing.run.runType,
+      scheduledDate: existing.run.scheduledDate,
+      status: nextStatus,
+      openedAtUtc: existing.run.openedAtUtc,
+      dueAtUtc: existing.run.dueAtUtc,
+      completedAtUtc: nextCompletedAt,
+      startedByStaffMemberId: existing.run.startedByStaffMemberId,
+      startedByStaffMemberName: existing.run.startedByStaffMemberName,
+      startedAtStationId: existing.run.startedAtStationId,
+      totalItemsCount: totalCount,
+      requiredItemsCount: requiredCount,
+      resolvedRequiredItemsCount: resolvedRequired,
+      outOfRangeItemsCount: outOfRangeCount,
+      createdAtUtc: existing.run.createdAtUtc,
+      updatedAtUtc: nowUtc,
+    );
+
+    final updatedDetail = ChecklistRunDetail(
+      run: updatedSummary,
+      items: List<ChecklistRunItem>.unmodifiable(updatedItems),
+    );
+    _runsById[runId] = updatedDetail;
+
+    final auditEvent = ChecklistItemEvent(
+      id: 'item-evt-${++_eventSequence}',
+      runId: runId,
+      runItemId: itemId,
+      itemLabel: currentItem.label,
+      eventType: ChecklistItemEventType.stateChanged,
+      previousState: currentItem.state,
+      newState: request.state,
+      previousMeasurementValue: currentItem.measurementValue,
+      newMeasurementValue: newMeasurementValue,
+      measurementUnit: currentItem.measurementUnit,
+      reason: normalizedReason,
+      note: normalizedNote,
+      staffMemberId: actingStaff.id,
+      staffMemberName: actingStaff.displayName,
+      stationId: stationId,
+      stationName: stationName,
+      occurredAtUtc: nowUtc,
+    );
+    _runEventsByRunId
+        .putIfAbsent(runId, () => <ChecklistItemEvent>[])
+        .add(auditEvent);
+
+    broadcastRealtimeEvent(
+      RealtimeEventEnvelope(
+        id: 'ws-evt-${++_eventSequence}',
+        topic: EventTopic.checklists,
+        eventType: RealtimeEventTypes.checklistItemUpdated,
+        timestampUtc: nowUtc,
+        payload: <String, Object?>{
+          'runId': runId,
+          'itemId': itemId,
+          'runTitle': updatedSummary.title,
+          'runStatus': updatedSummary.status.wireValue,
+          'resolvedRequiredItemsCount':
+              updatedSummary.resolvedRequiredItemsCount,
+          'requiredItemsCount': updatedSummary.requiredItemsCount,
+          'outOfRangeItemsCount': updatedSummary.outOfRangeItemsCount,
+          'previousState': currentItem.state.wireValue,
+          'newState': request.state.wireValue,
+          if (newMeasurementValue != null)
+            'measurementValue': newMeasurementValue,
+          'isOutOfRange': isOutOfRange,
+          'staffMemberId': actingStaff.id,
+          'staffMemberName': actingStaff.displayName,
+          if (stationId != null) 'stationId': stationId,
+          'occurredAtUtc': nowUtc.toIso8601String(),
+        },
+      ),
+    );
+
+    if (isOutOfRange) {
+      broadcastRealtimeEvent(
+        RealtimeEventEnvelope(
+          id: 'ws-evt-${++_eventSequence}',
+          topic: EventTopic.alerts,
+          eventType: RealtimeEventTypes.alertMeasurementOutOfRange,
+          timestampUtc: nowUtc,
+          payload: <String, Object?>{
+            'runId': runId,
+            'runTitle': updatedSummary.title,
+            'itemId': itemId,
+            'itemLabel': currentItem.label,
+            'measurementValue': newMeasurementValue,
+            if (currentItem.measurementUnit != null)
+              'measurementUnit': currentItem.measurementUnit,
+            if (currentItem.minValue != null) 'minValue': currentItem.minValue,
+            if (currentItem.maxValue != null) 'maxValue': currentItem.maxValue,
+            'staffMemberId': actingStaff.id,
+            'staffMemberName': actingStaff.displayName,
+            if (stationId != null) 'stationId': stationId,
+            'occurredAtUtc': nowUtc.toIso8601String(),
+          },
+        ),
+      );
+    }
+
+    return updatedDetail;
+  }
+
+  @override
+  Future<List<ChecklistItemEvent>> fetchChecklistRunEvents({
+    required String token,
+    required String runId,
+    String? itemId,
+  }) async {
+    await fetchChecklistRun(token: token, runId: runId);
+    final events = _runEventsByRunId[runId] ?? const <ChecklistItemEvent>[];
+    final trimmedItemId = itemId?.trim();
+    if (trimmedItemId == null || trimmedItemId.isEmpty) {
+      return List<ChecklistItemEvent>.unmodifiable(events);
+    }
+    return List<ChecklistItemEvent>.unmodifiable(
+      events.where((e) => e.runItemId == trimmedItemId),
+    );
   }
 
   Future<void> _requireAnyAuthenticatedToken(String token) async {
