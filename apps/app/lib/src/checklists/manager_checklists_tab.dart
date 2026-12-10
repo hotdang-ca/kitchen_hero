@@ -1,10 +1,12 @@
+import 'package:kitchen_hero_app/src/checklists/checklists_board_view.dart';
 import 'package:kitchen_hero_shared/kitchen_hero_shared.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Isolated **Checklists** tab inside the `Manager/Admin` workspace.
 ///
-/// Downstream checklist-run features replace this widget in place without
-/// touching the enclosing workspace shell.
+/// Renders the live bistro-wide **Checklists** board with date browsing
+/// defaulting to Today, status chips, progress indicators, ad-hoc run creation,
+/// and live `checklists` WebSocket synchronization.
 class ManagerChecklistsTab extends StatelessWidget {
   const ManagerChecklistsTab({
     required this.transport,
@@ -19,37 +21,12 @@ class ManagerChecklistsTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Align(
-      alignment: Alignment.topCenter,
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 840),
-          child: Card(
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: <Widget>[
-                  Text(
-                    'Checklist Runs',
-                    style: theme.textTheme.titleLarge,
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'Live scheduled and ad-hoc Checklist Runs across the '
-                    'bistro, date browsing, and item audit logs will appear '
-                    'here.',
-                    style: theme.textTheme.bodyMedium,
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
+    return ChecklistsBoardView(
+      key: const ValueKey<String>('manager_checklists_board'),
+      transport: transport,
+      authToken: accessToken,
+      headerTitle: 'Checklist Runs',
+      allowDateNavigation: true,
     );
   }
 }

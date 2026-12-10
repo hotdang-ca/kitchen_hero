@@ -1100,5 +1100,132 @@ void main() {
         ]),
       );
     });
+
+    test(
+        'checklist run methods call /api/v1/checklists/runs endpoints with '
+        'optional date query and optional X-Acting-Staff-Token header',
+        () async {
+      final seenRequests = <String>[];
+      final now = DateTime.utc(2026, 7, 6, 14);
+      final summary = ChecklistRunSummary(
+        id: 'run-1',
+        templateId: 'tpl-1',
+        templateVersion: 1,
+        title: 'Sanitation Sweep',
+        assignedRoles: const <StaffRole>[StaffRole.cook],
+        runType: ChecklistRunType.adHoc,
+        scheduledDate: '2026-07-06',
+        status: ChecklistRunStatus.open,
+        openedAtUtc: now,
+        dueAtUtc: now.add(const Duration(minutes: 30)),
+        startedByStaffMemberId: 'staff-cook-1',
+        startedByStaffMemberName: 'Sam Cook',
+        startedAtStationId: 'station-1',
+        totalItemsCount: 1,
+        requiredItemsCount: 1,
+        resolvedRequiredItemsCount: 0,
+        createdAtUtc: now,
+        updatedAtUtc: now,
+      );
+      const item = ChecklistRunItem(
+        id: 'run-item-1',
+        runId: 'run-1',
+        templateItemId: 'tpl-item-1',
+        sortOrder: 0,
+        label: 'Wipe cutting boards',
+        itemType: ChecklistItemType.checkbox,
+        photoRequirement: ChecklistPhotoRequirement.none,
+        isRequired: true,
+        state: ChecklistRunItemState.pending,
+        isOutOfRange: false,
+      );
+      final detail = ChecklistRunDetail(
+        run: summary,
+        items: const <ChecklistRunItem>[item],
+      );
+      final listResponse = ChecklistRunListResponse(
+        date: '2026-07-05',
+        todayDate: '2026-07-06',
+        bistroTimezone: 'America/Winnipeg',
+        runs: <ChecklistRunSummary>[summary],
+      );
+
+      final client = MockClient((request) async {
+        final querySuffix = request.url.hasQuery ? '?${request.url.query}' : '';
+        seenRequests.add('${request.method} ${request.url.path}$querySuffix');
+        if (request.method == 'GET' && request.url.path == checklistRunsPath) {
+          expect(request.headers['authorization'], 'Bearer manager-token');
+          return http.Response(
+            jsonEncode(listResponse.toJson()),
+            HttpStatus.ok,
+          );
+        }
+        if (request.method == 'GET' &&
+            request.url.path == checklistRunPath('run-1')) {
+          expect(request.headers['authorization'], 'Bearer khs_device-1');
+          return http.Response(
+            jsonEncode(detail.toJson()),
+            HttpStatus.ok,
+          );
+        }
+        if (request.method == 'POST' && request.url.path == checklistRunsPath) {
+          expect(request.headers['authorization'], 'Bearer khs_device-1');
+          expect(
+            request.headers[actingStaffTokenHeader],
+            'acting-jwt-1',
+          );
+          final body = jsonDecode(request.body) as Map<String, Object?>;
+          expect(body['templateId'], 'tpl-1');
+          expect(body['dueAtUtc'], '2026-07-06T14:30:00.000Z');
+          return http.Response(
+            jsonEncode(detail.toJson()),
+            HttpStatus.created,
+          );
+        }
+        return http.Response('not found', HttpStatus.notFound);
+      });
+
+      final transport = HttpKitchenHeroTransport(
+        baseUrl: Uri.parse('http://localhost:8080'),
+        httpClient: client,
+      );
+
+      final listedToday = await transport.listChecklistRuns(
+        token: 'manager-token',
+      );
+      expect(listedToday, equals(listResponse));
+
+      final listedPrior = await transport.listChecklistRuns(
+        token: 'manager-token',
+        date: '2026-07-05',
+      );
+      expect(listedPrior.date, equals('2026-07-05'));
+
+      final fetched = await transport.fetchChecklistRun(
+        token: 'khs_device-1',
+        runId: 'run-1',
+      );
+      expect(fetched, equals(detail));
+
+      final started = await transport.startAdHocChecklistRun(
+        token: 'khs_device-1',
+        actingStaffToken: 'acting-jwt-1',
+        request: StartAdHocChecklistRunRequest(
+          templateId: 'tpl-1',
+          dueAtUtc: now.add(const Duration(minutes: 30)),
+        ),
+      );
+      expect(started, equals(detail));
+
+      expect(
+        seenRequests,
+        equals(<String>[
+          'GET /api/v1/checklists/runs',
+          'GET /api/v1/checklists/runs?date=2026-07-05',
+          'GET /api/v1/checklists/runs/run-1',
+          'POST /api/v1/checklists/runs',
+        ]),
+      );
+    });
   });
 }

@@ -493,6 +493,52 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
   }
 
   @override
+  Future<ChecklistRunListResponse> listChecklistRuns({
+    required String token,
+    String? date,
+  }) async {
+    final trimmedDate = date?.trim();
+    final path = (trimmedDate != null && trimmedDate.isNotEmpty)
+        ? '$checklistRunsPath?date=${Uri.encodeQueryComponent(trimmedDate)}'
+        : checklistRunsPath;
+    final json = await _sendJson(
+      method: 'GET',
+      path: path,
+      accessToken: token,
+    );
+    return ChecklistRunListResponse.fromJson(json);
+  }
+
+  @override
+  Future<ChecklistRunDetail> fetchChecklistRun({
+    required String token,
+    required String runId,
+  }) async {
+    final json = await _sendJson(
+      method: 'GET',
+      path: checklistRunPath(runId),
+      accessToken: token,
+    );
+    return ChecklistRunDetail.fromJson(json);
+  }
+
+  @override
+  Future<ChecklistRunDetail> startAdHocChecklistRun({
+    required String token,
+    required StartAdHocChecklistRunRequest request,
+    String? actingStaffToken,
+  }) async {
+    final json = await _sendJson(
+      method: 'POST',
+      path: checklistRunsPath,
+      body: request.toJson(),
+      accessToken: token,
+      actingStaffToken: actingStaffToken,
+    );
+    return ChecklistRunDetail.fromJson(json);
+  }
+
+  @override
   void dispose() {
     if (_ownsClient) {
       _httpClient.close();
@@ -504,12 +550,14 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
     required String path,
     Map<String, Object?>? body,
     String? accessToken,
+    String? actingStaffToken,
   }) async {
     final response = await _execute(
       method: method,
       path: path,
       body: body,
       accessToken: accessToken,
+      actingStaffToken: actingStaffToken,
     );
     return _decodeJsonMapResponse(response);
   }
@@ -536,12 +584,14 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
     required String path,
     Map<String, Object?>? body,
     String? accessToken,
+    String? actingStaffToken,
   }) async {
     final response = await _execute(
       method: method,
       path: path,
       body: body,
       accessToken: accessToken,
+      actingStaffToken: actingStaffToken,
     );
     if (response.statusCode >= 200 && response.statusCode < 300) {
       return;
@@ -557,10 +607,14 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
     required String path,
     Map<String, Object?>? body,
     String? accessToken,
+    String? actingStaffToken,
   }) {
+    final trimmedActing = actingStaffToken?.trim();
     final headers = <String, String>{
       if (body != null) 'content-type': 'application/json',
       if (accessToken != null) 'authorization': 'Bearer $accessToken',
+      if (trimmedActing != null && trimmedActing.isNotEmpty)
+        actingStaffTokenHeader: trimmedActing,
     };
     return _executeRaw(
       method: method,

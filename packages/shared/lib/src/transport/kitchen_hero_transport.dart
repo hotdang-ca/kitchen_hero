@@ -1,4 +1,5 @@
 import 'package:kitchen_hero_shared/src/contracts/auth_contracts.dart';
+import 'package:kitchen_hero_shared/src/contracts/checklist_run_contracts.dart';
 import 'package:kitchen_hero_shared/src/contracts/checklist_template_contracts.dart';
 import 'package:kitchen_hero_shared/src/contracts/health_contracts.dart';
 import 'package:kitchen_hero_shared/src/contracts/media_contracts.dart';
@@ -184,6 +185,29 @@ abstract interface class KitchenHeroTransport {
   Future<ChecklistTemplate> reactivateChecklistTemplate({
     required String accessToken,
     required String templateId,
+  });
+
+  /// Lists Checklist Runs visible to the authenticated principal for [date]
+  /// (defaults to Today in the bistro's local timezone when omitted).
+  Future<ChecklistRunListResponse> listChecklistRuns({
+    required String token,
+    String? date,
+  });
+
+  /// Fetches full detail including snapshotted items for a single Checklist
+  /// Run.
+  Future<ChecklistRunDetail> fetchChecklistRun({
+    required String token,
+    required String runId,
+  });
+
+  /// Starts an ad-hoc Checklist Run from an active Checklist Template.
+  /// Paired Station callers must pass [actingStaffToken]
+  /// (`X-Acting-Staff-Token`).
+  Future<ChecklistRunDetail> startAdHocChecklistRun({
+    required String token,
+    required StartAdHocChecklistRunRequest request,
+    String? actingStaffToken,
   });
 
   void dispose();

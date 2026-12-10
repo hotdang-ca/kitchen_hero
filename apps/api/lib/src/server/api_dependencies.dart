@@ -5,6 +5,8 @@ import 'package:kitchen_hero_api/src/auth/auth_service.dart';
 import 'package:kitchen_hero_api/src/auth/jwt_token_service.dart';
 import 'package:kitchen_hero_api/src/auth/opaque_token_generator.dart';
 import 'package:kitchen_hero_api/src/auth/password_hasher.dart';
+import 'package:kitchen_hero_api/src/checklists/checklist_run_scheduler.dart';
+import 'package:kitchen_hero_api/src/checklists/checklist_run_service.dart';
 import 'package:kitchen_hero_api/src/checklists/checklist_template_service.dart';
 import 'package:kitchen_hero_api/src/clock.dart';
 import 'package:kitchen_hero_api/src/config/api_config.dart';
@@ -34,6 +36,8 @@ class ApiDependencies {
     required this.stationService,
     required this.authService,
     required this.checklistTemplateService,
+    required this.checklistRunService,
+    required this.checklistRunScheduler,
     required this.objectStorage,
     required this.mediaService,
     required this.healthService,
@@ -53,6 +57,8 @@ class ApiDependencies {
   final StationService stationService;
   final AuthService authService;
   final ChecklistTemplateService checklistTemplateService;
+  final ChecklistRunService checklistRunService;
+  final ChecklistRunScheduler checklistRunScheduler;
   final ObjectStorageClient objectStorage;
   final MediaService mediaService;
   final HealthService healthService;
@@ -65,6 +71,8 @@ class ApiDependencies {
     Clock? clock,
     Directory? migrationsDirectory,
     bool skipDatabaseBootstrap = false,
+    bool startBackgroundScheduler = false,
+    Duration schedulerInterval = const Duration(seconds: 60),
   }) async {
     final resolvedClock = clock ?? systemClock;
     final pool = createPostgresPool(config.postgres);
@@ -121,8 +129,19 @@ class ApiDependencies {
       stationService: stationService,
       clock: resolvedClock,
     );
+    final checklistRunService = ChecklistRunService(
+      pool: pool,
+      eventBroadcaster: eventHub,
+      clock: resolvedClock,
+    );
+    final checklistRunScheduler = ChecklistRunScheduler(
+      runService: checklistRunService,
+      interval: schedulerInterval,
+    );
     final checklistTemplateService = ChecklistTemplateService(
       pool: pool,
+      onTemplateActivated:
+          checklistRunService.generateScheduledRunForTemplateIfEligible,
       clock: resolvedClock,
     );
     final objectStorage = ObjectStorageClient.fromConfig(config.objectStorage);
@@ -153,6 +172,10 @@ class ApiDependencies {
       );
     }
 
+    if (startBackgroundScheduler && !skipDatabaseBootstrap) {
+      checklistRunScheduler.start();
+    }
+
     return ApiDependencies._(
       config: config,
       clock: resolvedClock,
@@ -167,6 +190,8 @@ class ApiDependencies {
       stationService: stationService,
       authService: authService,
       checklistTemplateService: checklistTemplateService,
+      checklistRunService: checklistRunService,
+      checklistRunScheduler: checklistRunScheduler,
       objectStorage: objectStorage,
       mediaService: mediaService,
       healthService: healthService,
@@ -189,6 +214,7 @@ class ApiDependencies {
   }
 
   Future<void> dispose() async {
+    await checklistRunScheduler.stop();
     await eventHub.closeAll();
     objectStorage.close();
     await pool.close();
