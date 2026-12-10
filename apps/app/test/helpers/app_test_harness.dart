@@ -87,13 +87,33 @@ class FakeRealtimeSocket implements KitchenHeroRealtimeSocket {
 class _FakeStaffAccount {
   _FakeStaffAccount({
     required this.profile,
+    required this.createdAtUtc,
+    required this.updatedAtUtc,
     this.password,
     this.pin,
   });
 
   StaffMemberProfile profile;
-  final String? password;
-  final String? pin;
+  String? password;
+  String? pin;
+  final DateTime createdAtUtc;
+  DateTime updatedAtUtc;
+
+  StaffMemberSummary toSummary() {
+    return StaffMemberSummary(
+      id: profile.id,
+      displayName: profile.displayName,
+      email: profile.email,
+      roles: StaffRole.values
+          .where(profile.roles.contains)
+          .toList(growable: false),
+      isActive: profile.isActive,
+      hasPassword: password != null && password!.isNotEmpty,
+      hasPin: pin != null && pin!.isNotEmpty,
+      createdAtUtc: createdAtUtc,
+      updatedAtUtc: updatedAtUtc,
+    );
+  }
 }
 
 class _FakeRefreshTokenRecord {
@@ -155,9 +175,9 @@ class _FakeStationRecord {
   });
 
   final String id;
-  final String name;
-  final StationDefaultView defaultView;
-  final int idleTimeoutSeconds;
+  String name;
+  StationDefaultView defaultView;
+  int idleTimeoutSeconds;
   final DateTime createdAtUtc;
   DateTime updatedAtUtc;
   String? pairingCodeNormalized;
@@ -253,6 +273,7 @@ class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
       <String, _FakeActingTokenRecord>{};
   final Map<String, _FakeMediaRecord> _mediaById = <String, _FakeMediaRecord>{};
   int _tokenSequence = 0;
+  int _staffSequence = 0;
   int _stationSequence = 0;
   int _mediaSequence = 0;
   int pinMaxFailedAttempts = 5;
@@ -266,14 +287,17 @@ class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
     String? password,
     String? pin,
   }) {
+    final nowUtc = DateTime.utc(2026, 12, 6, 15, ++_staffSequence);
     _accountsById[profile.id] = _FakeStaffAccount(
       profile: profile,
       password: password,
       pin: pin,
+      createdAtUtc: nowUtc,
+      updatedAtUtc: nowUtc,
     );
   }
 
-  void deactivateStaffMember(String staffMemberId) {
+  void markStaffMemberDeactivated(String staffMemberId) {
     final account = _accountsById[staffMemberId];
     if (account == null) return;
     account.profile = StaffMemberProfile(
@@ -525,6 +549,462 @@ class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
   }
 
   @override
+  Future<List<StaffMemberSummary>> listStaffMembers({
+    required String accessToken,
+  }) async {
+    _requireIndividualRoleAccessToken(
+      accessToken,
+      const <StaffRole>{StaffRole.admin, StaffRole.manager},
+    );
+    final list = _accountsById.values
+        .map((account) => account.toSummary())
+        .toList()
+      ..sort((a, b) {
+        if (a.isActive != b.isActive) return a.isActive ? -1 : 1;
+        final nameCmp =
+            a.displayName.toLowerCase().compareTo(b.displayName.toLowerCase());
+        return nameCmp != 0 ? nameCmp : a.id.compareTo(b.id);
+      });
+    return list;
+  }
+
+  @override
+  Future<StaffMemberSummary> createStaffMember({
+    required String accessToken,
+    required CreateStaffMemberRequest request,
+  }) async {
+    _requireAdminAccessToken(accessToken);
+    final displayName = request.displayName.trim();
+    if (displayName.isEmpty) {
+      throw const ApiException(
+        statusCode: 400,
+        error: ApiError(
+          code: ApiErrorCodes.validationError,
+          message: 'Display name is required.',
+        ),
+      );
+    }
+    final canonicalRoles = StaffRole.values
+        .where(request.roles.toSet().contains)
+        .toList(growable: false);
+    if (canonicalRoles.isEmpty) {
+      throw const ApiException(
+        statusCode: 400,
+        error: ApiError(
+          code: ApiErrorCodes.validationError,
+          message: 'At least one Role is required.',
+        ),
+      );
+    }
+    final normalizedEmail = request.email?.trim().toLowerCase();
+    final email = (normalizedEmail == null || normalizedEmail.isEmpty)
+        ? null
+        : normalizedEmail;
+    if (email != null && !isValidStaffEmail(email)) {
+      throw const ApiException(
+        statusCode: 400,
+        error: ApiError(
+          code: ApiErrorCodes.validationError,
+          message: 'Email address is not valid.',
+        ),
+      );
+    }
+    final password = (request.password == null || request.password!.isEmpty)
+        ? null
+        : request.password;
+    if (password != null && password.length < minStaffPasswordLength) {
+      throw const ApiException(
+        statusCode: 400,
+        error: ApiError(
+          code: ApiErrorCodes.validationError,
+          message:
+              'Password must be at least $minStaffPasswordLength characters.',
+        ),
+      );
+    }
+    final pin = (request.pin == null || request.pin!.trim().isEmpty)
+        ? null
+        : request.pin!.trim();
+    if (pin != null && !isValidStaffPin(pin)) {
+      throw const ApiException(
+        statusCode: 400,
+        error: ApiError(
+          code: ApiErrorCodes.validationError,
+          message: 'PIN must be exactly 4 digits.',
+        ),
+      );
+    }
+    if (rolesRequireEmailPassword(canonicalRoles)) {
+      if (email == null || password == null) {
+        throw const ApiException(
+          statusCode: 400,
+          error: ApiError(
+            code: ApiErrorCodes.validationError,
+            message: 'Admin, Manager, and Driver Staff Members require both an '
+                'email address and a password.',
+          ),
+        );
+      }
+    } else if (pin == null && (email == null || password == null)) {
+      throw const ApiException(
+        statusCode: 400,
+        error: ApiError(
+          code: ApiErrorCodes.validationError,
+          message: 'Cook and Packager Staff Members require either a 4-digit '
+              'PIN or an email and password.',
+        ),
+      );
+    }
+    if (email != null) {
+      for (final existing in _accountsById.values) {
+        if (existing.profile.email?.toLowerCase() == email) {
+          throw const ApiException(
+            statusCode: 409,
+            error: ApiError(
+              code: ApiErrorCodes.emailAlreadyInUse,
+              message: 'A Staff Member with this email address already exists.',
+            ),
+          );
+        }
+      }
+    }
+
+    final id = 'staff-${++_staffSequence}';
+    final nowUtc = DateTime.utc(2026, 12, 9, 14, _staffSequence);
+    final account = _FakeStaffAccount(
+      profile: StaffMemberProfile(
+        id: id,
+        displayName: displayName,
+        email: email,
+        roles: canonicalRoles,
+        isActive: true,
+      ),
+      password: password,
+      pin: pin,
+      createdAtUtc: nowUtc,
+      updatedAtUtc: nowUtc,
+    );
+    _accountsById[id] = account;
+    return account.toSummary();
+  }
+
+  @override
+  Future<StaffMemberSummary> updateStaffMember({
+    required String accessToken,
+    required String staffMemberId,
+    required UpdateStaffMemberRequest request,
+  }) async {
+    _requireAdminAccessToken(accessToken);
+    final account = _accountsById[staffMemberId];
+    if (account == null) {
+      throw const ApiException(
+        statusCode: 404,
+        error: ApiError(
+          code: ApiErrorCodes.notFound,
+          message: 'Staff Member not found.',
+        ),
+      );
+    }
+    final displayName = request.displayName.trim();
+    if (displayName.isEmpty) {
+      throw const ApiException(
+        statusCode: 400,
+        error: ApiError(
+          code: ApiErrorCodes.validationError,
+          message: 'Display name is required.',
+        ),
+      );
+    }
+    final canonicalRoles = StaffRole.values
+        .where(request.roles.toSet().contains)
+        .toList(growable: false);
+    if (canonicalRoles.isEmpty) {
+      throw const ApiException(
+        statusCode: 400,
+        error: ApiError(
+          code: ApiErrorCodes.validationError,
+          message: 'At least one Role is required.',
+        ),
+      );
+    }
+    final normalizedEmail = request.email?.trim().toLowerCase();
+    final email = (normalizedEmail == null || normalizedEmail.isEmpty)
+        ? null
+        : normalizedEmail;
+    if (email != null && !isValidStaffEmail(email)) {
+      throw const ApiException(
+        statusCode: 400,
+        error: ApiError(
+          code: ApiErrorCodes.validationError,
+          message: 'Email address is not valid.',
+        ),
+      );
+    }
+    if (rolesRequireEmailPassword(canonicalRoles)) {
+      if (email == null) {
+        throw const ApiException(
+          statusCode: 400,
+          error: ApiError(
+            code: ApiErrorCodes.validationError,
+            message: 'Admin, Manager, and Driver Staff Members require an '
+                'email address.',
+          ),
+        );
+      }
+      if (account.password == null || account.password!.isEmpty) {
+        throw const ApiException(
+          statusCode: 400,
+          error: ApiError(
+            code: ApiErrorCodes.validationError,
+            message: 'Set a password for this Staff Member before assigning '
+                'Admin, Manager, or Driver Roles.',
+          ),
+        );
+      }
+    }
+    if (email != null) {
+      for (final existing in _accountsById.values) {
+        if (existing.profile.id != staffMemberId &&
+            existing.profile.email?.toLowerCase() == email) {
+          throw const ApiException(
+            statusCode: 409,
+            error: ApiError(
+              code: ApiErrorCodes.emailAlreadyInUse,
+              message: 'A Staff Member with this email address already exists.',
+            ),
+          );
+        }
+      }
+    }
+    final removingAdminFromActive = account.profile.isActive &&
+        account.profile.hasRole(StaffRole.admin) &&
+        !canonicalRoles.contains(StaffRole.admin);
+    if (removingAdminFromActive && _countActiveAdmins() <= 1) {
+      throw const ApiException(
+        statusCode: 409,
+        error: ApiError(
+          code: ApiErrorCodes.lastAdminRequired,
+          message: 'At least one active Admin Staff Member is required.',
+        ),
+      );
+    }
+
+    final oldRoles = account.profile.roles.toSet();
+    final newRoles = canonicalRoles.toSet();
+    final rolesChanged =
+        oldRoles.length != newRoles.length || !oldRoles.containsAll(newRoles);
+
+    account
+      ..profile = StaffMemberProfile(
+        id: account.profile.id,
+        displayName: displayName,
+        email: email,
+        roles: canonicalRoles,
+        isActive: account.profile.isActive,
+      )
+      ..updatedAtUtc = DateTime.utc(2026, 12, 9, 15, ++_tokenSequence);
+
+    if (rolesChanged) {
+      _revokeStaffSessions(
+        staffMemberId,
+        code: ApiErrorCodes.tokenRevoked,
+        reason: 'Staff Member Roles were updated.',
+      );
+    }
+
+    return account.toSummary();
+  }
+
+  @override
+  Future<StaffMemberSummary> resetStaffPin({
+    required String accessToken,
+    required String staffMemberId,
+    required ResetStaffPinRequest request,
+  }) async {
+    _requireAdminAccessToken(accessToken);
+    final account = _accountsById[staffMemberId];
+    if (account == null) {
+      throw const ApiException(
+        statusCode: 404,
+        error: ApiError(
+          code: ApiErrorCodes.notFound,
+          message: 'Staff Member not found.',
+        ),
+      );
+    }
+    final pin = request.pin.trim();
+    if (!isValidStaffPin(pin)) {
+      throw const ApiException(
+        statusCode: 400,
+        error: ApiError(
+          code: ApiErrorCodes.validationError,
+          message: 'PIN must be exactly 4 digits.',
+        ),
+      );
+    }
+    account
+      ..pin = pin
+      ..updatedAtUtc = DateTime.utc(2026, 12, 9, 15, ++_tokenSequence);
+    return account.toSummary();
+  }
+
+  @override
+  Future<StaffMemberSummary> resetStaffPassword({
+    required String accessToken,
+    required String staffMemberId,
+    required ResetStaffPasswordRequest request,
+  }) async {
+    _requireAdminAccessToken(accessToken);
+    final account = _accountsById[staffMemberId];
+    if (account == null) {
+      throw const ApiException(
+        statusCode: 404,
+        error: ApiError(
+          code: ApiErrorCodes.notFound,
+          message: 'Staff Member not found.',
+        ),
+      );
+    }
+    if (request.password.length < minStaffPasswordLength) {
+      throw const ApiException(
+        statusCode: 400,
+        error: ApiError(
+          code: ApiErrorCodes.validationError,
+          message:
+              'Password must be at least $minStaffPasswordLength characters.',
+        ),
+      );
+    }
+    account
+      ..password = request.password
+      ..updatedAtUtc = DateTime.utc(2026, 12, 9, 15, ++_tokenSequence);
+    _revokeStaffSessions(
+      staffMemberId,
+      code: ApiErrorCodes.tokenRevoked,
+      reason: 'Staff Member password was reset.',
+    );
+    return account.toSummary();
+  }
+
+  @override
+  Future<StaffMemberSummary> deactivateStaffMember({
+    required String accessToken,
+    required String staffMemberId,
+  }) async {
+    final actingAdmin = _requireAdminAccessToken(accessToken);
+    if (actingAdmin.profile.id == staffMemberId) {
+      throw const ApiException(
+        statusCode: 409,
+        error: ApiError(
+          code: ApiErrorCodes.cannotDeactivateSelf,
+          message: 'You cannot deactivate your own Staff Member account.',
+        ),
+      );
+    }
+    final account = _accountsById[staffMemberId];
+    if (account == null) {
+      throw const ApiException(
+        statusCode: 404,
+        error: ApiError(
+          code: ApiErrorCodes.notFound,
+          message: 'Staff Member not found.',
+        ),
+      );
+    }
+    if (account.profile.isActive &&
+        account.profile.hasRole(StaffRole.admin) &&
+        _countActiveAdmins() <= 1) {
+      throw const ApiException(
+        statusCode: 409,
+        error: ApiError(
+          code: ApiErrorCodes.lastAdminRequired,
+          message: 'At least one active Admin Staff Member is required.',
+        ),
+      );
+    }
+    account
+      ..profile = StaffMemberProfile(
+        id: account.profile.id,
+        displayName: account.profile.displayName,
+        email: account.profile.email,
+        roles: account.profile.roles,
+        isActive: false,
+      )
+      ..updatedAtUtc = DateTime.utc(2026, 12, 9, 15, ++_tokenSequence);
+    _revokeStaffSessions(
+      staffMemberId,
+      code: ApiErrorCodes.staffDeactivated,
+      reason: 'This Staff Member account has been deactivated.',
+    );
+    return account.toSummary();
+  }
+
+  @override
+  Future<StaffMemberSummary> reactivateStaffMember({
+    required String accessToken,
+    required String staffMemberId,
+  }) async {
+    _requireAdminAccessToken(accessToken);
+    final account = _accountsById[staffMemberId];
+    if (account == null) {
+      throw const ApiException(
+        statusCode: 404,
+        error: ApiError(
+          code: ApiErrorCodes.notFound,
+          message: 'Staff Member not found.',
+        ),
+      );
+    }
+    account
+      ..profile = StaffMemberProfile(
+        id: account.profile.id,
+        displayName: account.profile.displayName,
+        email: account.profile.email,
+        roles: account.profile.roles,
+        isActive: true,
+      )
+      ..updatedAtUtc = DateTime.utc(2026, 12, 9, 15, ++_tokenSequence);
+    return account.toSummary();
+  }
+
+  int _countActiveAdmins() {
+    return _accountsById.values
+        .where(
+          (account) =>
+              account.profile.isActive &&
+              account.profile.hasRole(StaffRole.admin),
+        )
+        .length;
+  }
+
+  void _revokeStaffSessions(
+    String staffMemberId, {
+    required String code,
+    required String reason,
+  }) {
+    for (final token in _refreshTokens.values) {
+      if (token.staffMemberId == staffMemberId) {
+        token.revoked = true;
+      }
+    }
+    final staffAccessTokens = _accessTokens.values
+        .where((record) => record.staffMemberId == staffMemberId)
+        .map((record) => record.token)
+        .toSet();
+    for (final socket in List<FakeRealtimeSocket>.of(_activeRealtimeSockets)) {
+      if (staffAccessTokens.contains(socket.token)) {
+        socket
+          ..emitServerMessage(
+            RealtimeErrorMessage(
+              error: ApiError(code: code, message: reason),
+            ),
+          )
+          ..simulateDrop();
+      }
+    }
+  }
+
+  @override
   Future<List<StationSummary>> listStations({
     required String accessToken,
   }) async {
@@ -577,6 +1057,52 @@ class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
     );
     _stationsById[id] = record;
     return record.toSummary();
+  }
+
+  @override
+  Future<StationSummary> updateStation({
+    required String accessToken,
+    required String stationId,
+    required UpdateStationRequest request,
+  }) async {
+    _requireAdminAccessToken(accessToken);
+    final station = _stationsById[stationId];
+    if (station == null) {
+      throw const ApiException(
+        statusCode: 404,
+        error: ApiError(
+          code: ApiErrorCodes.notFound,
+          message: 'Station not found.',
+        ),
+      );
+    }
+    final trimmedName = request.name.trim();
+    if (trimmedName.isEmpty) {
+      throw const ApiException(
+        statusCode: 400,
+        error: ApiError(
+          code: ApiErrorCodes.validationError,
+          message: 'Station name is required.',
+        ),
+      );
+    }
+    if (request.idleTimeoutSeconds < minStationIdleTimeoutSeconds ||
+        request.idleTimeoutSeconds > maxStationIdleTimeoutSeconds) {
+      throw const ApiException(
+        statusCode: 400,
+        error: ApiError(
+          code: ApiErrorCodes.validationError,
+          message: 'Idle timeout must be between $minStationIdleTimeoutSeconds '
+              'and $maxStationIdleTimeoutSeconds seconds.',
+        ),
+      );
+    }
+    station
+      ..name = trimmedName
+      ..defaultView = request.defaultView
+      ..idleTimeoutSeconds = request.idleTimeoutSeconds
+      ..updatedAtUtc = DateTime.utc(2026, 12, 9, 16, ++_tokenSequence);
+    return station.toSummary();
   }
 
   @override
@@ -882,14 +1408,14 @@ class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
     );
   }
 
-  void _requireAdminAccessToken(String accessToken) {
-    _requireIndividualRoleAccessToken(
+  _FakeStaffAccount _requireAdminAccessToken(String accessToken) {
+    return _requireIndividualRoleAccessToken(
       accessToken,
       const <StaffRole>{StaffRole.admin},
     );
   }
 
-  void _requireIndividualRoleAccessToken(
+  _FakeStaffAccount _requireIndividualRoleAccessToken(
     String accessToken,
     Set<StaffRole> allowedRoles,
   ) {
@@ -941,6 +1467,7 @@ class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
         ),
       );
     }
+    return account;
   }
 
   AuthSession _issueSession(

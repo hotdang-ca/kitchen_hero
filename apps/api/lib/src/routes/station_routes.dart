@@ -84,6 +84,61 @@ Future<Response> _handleCreateStation(RequestContext context) async {
   );
 }
 
+Future<Response> handleAdminStationById(
+  RequestContext context,
+  String stationId,
+) async {
+  final rejected = rejectUnlessMethod(context, HttpMethod.patch);
+  if (rejected != null) return rejected;
+
+  return withIndividualRole(
+    context,
+    const <StaffRole>{StaffRole.admin},
+    (authenticatedContext, _) async {
+      final body = await readJsonObjectBody(authenticatedContext);
+      if (body.error != null) return body.error!;
+
+      final rawName = body.json!['name'];
+      final rawDefaultView = body.json!['defaultView'];
+      final rawIdleTimeout = body.json!['idleTimeoutSeconds'];
+      if (rawName is! String || rawDefaultView is! String) {
+        return apiErrorResponse(
+          statusCode: HttpStatus.badRequest,
+          code: ApiErrorCodes.validationError,
+          message: 'Fields "name" and "defaultView" must be strings.',
+        );
+      }
+      if (rawIdleTimeout is! int) {
+        return apiErrorResponse(
+          statusCode: HttpStatus.badRequest,
+          code: ApiErrorCodes.validationError,
+          message: 'Field "idleTimeoutSeconds" must be an integer.',
+        );
+      }
+
+      final parsedView = StationDefaultView.tryFromWireValue(rawDefaultView);
+      if (parsedView == null) {
+        return apiErrorResponse(
+          statusCode: HttpStatus.badRequest,
+          code: ApiErrorCodes.validationError,
+          message: 'Field "defaultView" must be "kitchen" or "packaging".',
+        );
+      }
+
+      final dependencies = authenticatedContext.read<ApiDependencies>();
+      final updated = await dependencies.stationService.updateStation(
+        stationId,
+        UpdateStationRequest(
+          name: rawName,
+          defaultView: parsedView,
+          idleTimeoutSeconds: rawIdleTimeout,
+        ),
+      );
+      return Response.json(body: updated.toJson());
+    },
+  );
+}
+
 Future<Response> handleGenerateStationPairingCode(
   RequestContext context,
   String stationId,

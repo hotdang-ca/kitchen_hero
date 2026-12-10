@@ -240,7 +240,7 @@ void main() {
           );
           expect(find.text('Driver Workspace'), findsOneWidget);
 
-          transport.deactivateStaffMember(_driverStaff.id);
+          transport.markStaffMemberDeactivated(_driverStaff.id);
           await harness.pumpApp(tester, viewportSize: const Size(390, 844));
           await tester.pumpAndSettle();
 
