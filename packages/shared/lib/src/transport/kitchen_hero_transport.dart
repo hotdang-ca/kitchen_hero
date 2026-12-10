@@ -2,6 +2,7 @@ import 'package:kitchen_hero_shared/src/contracts/auth_contracts.dart';
 import 'package:kitchen_hero_shared/src/contracts/health_contracts.dart';
 import 'package:kitchen_hero_shared/src/contracts/media_contracts.dart';
 import 'package:kitchen_hero_shared/src/contracts/realtime_contracts.dart';
+import 'package:kitchen_hero_shared/src/contracts/staff_contracts.dart';
 import 'package:kitchen_hero_shared/src/contracts/station_contracts.dart';
 
 /// A single live bidirectional WebSocket connection carrying typed real-time
@@ -35,6 +36,43 @@ abstract interface class KitchenHeroTransport {
     required String accessToken,
   });
 
+  Future<List<StaffMemberSummary>> listStaffMembers({
+    required String accessToken,
+  });
+
+  Future<StaffMemberSummary> createStaffMember({
+    required String accessToken,
+    required CreateStaffMemberRequest request,
+  });
+
+  Future<StaffMemberSummary> updateStaffMember({
+    required String accessToken,
+    required String staffMemberId,
+    required UpdateStaffMemberRequest request,
+  });
+
+  Future<StaffMemberSummary> resetStaffPin({
+    required String accessToken,
+    required String staffMemberId,
+    required ResetStaffPinRequest request,
+  });
+
+  Future<StaffMemberSummary> resetStaffPassword({
+    required String accessToken,
+    required String staffMemberId,
+    required ResetStaffPasswordRequest request,
+  });
+
+  Future<StaffMemberSummary> deactivateStaffMember({
+    required String accessToken,
+    required String staffMemberId,
+  });
+
+  Future<StaffMemberSummary> reactivateStaffMember({
+    required String accessToken,
+    required String staffMemberId,
+  });
+
   Future<List<StationSummary>> listStations({
     required String accessToken,
   });
@@ -42,6 +80,12 @@ abstract interface class KitchenHeroTransport {
   Future<StationSummary> createStation({
     required String accessToken,
     required CreateStationRequest request,
+  });
+
+  Future<StationSummary> updateStation({
+    required String accessToken,
+    required String stationId,
+    required UpdateStationRequest request,
   });
 
   Future<StationPairingCode> generateStationPairingCode({

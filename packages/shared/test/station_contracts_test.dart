@@ -67,6 +67,15 @@ void main() {
       expect(fromMinimalJson.defaultView, StationDefaultView.packaging);
     });
 
+    test('UpdateStationRequest round-trips JSON cleanly', () {
+      const request = UpdateStationRequest(
+        name: 'Line 2 Kitchen',
+        defaultView: StationDefaultView.packaging,
+        idleTimeoutSeconds: 120,
+      );
+      expect(UpdateStationRequest.fromJson(request.toJson()), equals(request));
+    });
+
     test(
         'StationSummary, StationListResponse, StationPairingCode, and '
         'StationSession round-trip JSON', () {

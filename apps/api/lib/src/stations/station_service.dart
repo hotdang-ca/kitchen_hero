@@ -115,6 +115,52 @@ class StationService {
     return _mapStationSummary(rows.first, nowUtc: nowUtc);
   }
 
+  /// Updates an existing Station's display name, default view, and idle
+  /// auto-clear timeout while preserving its pairing/revocation state.
+  Future<StationSummary> updateStation(
+    String stationId,
+    UpdateStationRequest request,
+  ) async {
+    final normalizedId = _requireStationUuid(stationId);
+    final trimmedName = request.name.trim();
+    if (trimmedName.isEmpty) {
+      throw StationException.validation('Station name is required.');
+    }
+    if (request.idleTimeoutSeconds < minStationIdleTimeoutSeconds ||
+        request.idleTimeoutSeconds > maxStationIdleTimeoutSeconds) {
+      throw StationException.validation(
+        'Idle timeout must be between $minStationIdleTimeoutSeconds and '
+        '$maxStationIdleTimeoutSeconds seconds.',
+      );
+    }
+
+    final nowUtc = _clock().toUtc();
+    final rows = await _pool.execute(
+      Sql.named('''
+        UPDATE stations
+        SET name = @name,
+            default_view = @defaultView,
+            idle_timeout_seconds = @idleTimeoutSeconds,
+            updated_at = @updatedAt
+        WHERE id = @id
+        RETURNING $_stationSummaryColumns
+      '''),
+      parameters: <String, Object?>{
+        'name': trimmedName,
+        'defaultView': request.defaultView.wireValue,
+        'idleTimeoutSeconds': request.idleTimeoutSeconds,
+        'updatedAt': nowUtc,
+        'id': normalizedId,
+      },
+    );
+
+    if (rows.isEmpty) {
+      throw StationException.notFound();
+    }
+
+    return _mapStationSummary(rows.first, nowUtc: nowUtc);
+  }
+
   Future<StationPairingCode> generatePairingCode(String stationId) async {
     final normalizedId = _requireStationUuid(stationId);
 
