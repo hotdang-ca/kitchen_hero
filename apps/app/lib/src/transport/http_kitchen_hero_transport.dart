@@ -539,6 +539,43 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
   }
 
   @override
+  Future<ChecklistRunDetail> updateChecklistRunItem({
+    required String token,
+    required String runId,
+    required String itemId,
+    required UpdateChecklistRunItemRequest request,
+    String? actingStaffToken,
+  }) async {
+    final json = await _sendJson(
+      method: 'PATCH',
+      path: checklistRunItemPath(runId, itemId),
+      body: request.toJson(),
+      accessToken: token,
+      actingStaffToken: actingStaffToken,
+    );
+    return ChecklistRunDetail.fromJson(json);
+  }
+
+  @override
+  Future<List<ChecklistItemEvent>> fetchChecklistRunEvents({
+    required String token,
+    required String runId,
+    String? itemId,
+  }) async {
+    final trimmedItemId = itemId?.trim();
+    final basePath = checklistRunEventsPath(runId);
+    final path = (trimmedItemId != null && trimmedItemId.isNotEmpty)
+        ? '$basePath?itemId=${Uri.encodeQueryComponent(trimmedItemId)}'
+        : basePath;
+    final json = await _sendJson(
+      method: 'GET',
+      path: path,
+      accessToken: token,
+    );
+    return ChecklistItemEventListResponse.fromJson(json).events;
+  }
+
+  @override
   void dispose() {
     if (_ownsClient) {
       _httpClient.close();

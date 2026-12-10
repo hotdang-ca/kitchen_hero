@@ -13,6 +13,18 @@ void main() {
         checklistRunPath('run/special'),
         equals('/api/v1/checklists/runs/run%2Fspecial'),
       );
+      expect(
+        checklistRunItemPath('run-123', 'item-456'),
+        equals('/api/v1/checklists/runs/run-123/items/item-456'),
+      );
+      expect(
+        checklistRunItemPath('run/1', 'item/2'),
+        equals('/api/v1/checklists/runs/run%2F1/items/item%2F2'),
+      );
+      expect(
+        checklistRunEventsPath('run-123'),
+        equals('/api/v1/checklists/runs/run-123/events'),
+      );
     });
 
     test('ChecklistRunType parses canonical wire values', () {
@@ -209,6 +221,248 @@ void main() {
           StartAdHocChecklistRunRequest.fromJson(withDue.toJson());
       expect(roundTrip, equals(withDue));
       expect(roundTrip.hashCode, equals(withDue.hashCode));
+    });
+
+    test('ChecklistItemEventType parses canonical wire values', () {
+      expect(
+        ChecklistItemEventType.fromWireValue('state_changed'),
+        ChecklistItemEventType.stateChanged,
+      );
+      expect(
+        ChecklistItemEventType.fromWireValue('PHOTO_ADDED'),
+        ChecklistItemEventType.photoAdded,
+      );
+      expect(
+        ChecklistItemEventType.fromWireValue('photo_removed'),
+        ChecklistItemEventType.photoRemoved,
+      );
+      expect(ChecklistItemEventType.tryFromWireValue('unknown'), isNull);
+      expect(
+        () => ChecklistItemEventType.fromWireValue('deleted'),
+        throwsFormatException,
+      );
+    });
+
+    test(
+        'isChecklistMeasurementOutOfRange evaluates one- and two-sided '
+        'closed bounds', () {
+      // Two-sided [0, 4]
+      expect(
+        isChecklistMeasurementOutOfRange(value: 0, minValue: 0, maxValue: 4),
+        isFalse,
+      );
+      expect(
+        isChecklistMeasurementOutOfRange(value: 4, minValue: 0, maxValue: 4),
+        isFalse,
+      );
+      expect(
+        isChecklistMeasurementOutOfRange(value: -0.1, minValue: 0, maxValue: 4),
+        isTrue,
+      );
+      expect(
+        isChecklistMeasurementOutOfRange(value: 9, minValue: 0, maxValue: 4),
+        isTrue,
+      );
+
+      // One-sided min (>= 60)
+      expect(
+        isChecklistMeasurementOutOfRange(value: 60, minValue: 60),
+        isFalse,
+      );
+      expect(
+        isChecklistMeasurementOutOfRange(value: 59.9, minValue: 60),
+        isTrue,
+      );
+
+      // One-sided max (<= 4)
+      expect(
+        isChecklistMeasurementOutOfRange(value: 4, maxValue: 4),
+        isFalse,
+      );
+      expect(
+        isChecklistMeasurementOutOfRange(value: 4.1, maxValue: 4),
+        isTrue,
+      );
+
+      // Unbounded
+      expect(isChecklistMeasurementOutOfRange(value: 999), isFalse);
+    });
+
+    test(
+        'validateChecklistRunItemUpdate enforces checkbox vs measurement '
+        'states and required N/A reason', () {
+      // Valid checkbox transitions
+      expect(
+        validateChecklistRunItemUpdate(
+          itemType: ChecklistItemType.checkbox,
+          request: const UpdateChecklistRunItemRequest(
+            state: ChecklistRunItemState.checked,
+            note: 'Sanitized well',
+          ),
+        ),
+        isNull,
+      );
+      expect(
+        validateChecklistRunItemUpdate(
+          itemType: ChecklistItemType.checkbox,
+          request: const UpdateChecklistRunItemRequest(
+            state: ChecklistRunItemState.pending,
+          ),
+        ),
+        isNull,
+      );
+      expect(
+        validateChecklistRunItemUpdate(
+          itemType: ChecklistItemType.checkbox,
+          request: const UpdateChecklistRunItemRequest(
+            state: ChecklistRunItemState.notApplicable,
+            reason: 'Equipment under maintenance',
+          ),
+        ),
+        isNull,
+      );
+
+      // Invalid checkbox transitions
+      expect(
+        validateChecklistRunItemUpdate(
+          itemType: ChecklistItemType.checkbox,
+          request: const UpdateChecklistRunItemRequest(
+            state: ChecklistRunItemState.measured,
+            measurementValue: 3.5,
+          ),
+        ),
+        isNotNull,
+      );
+      expect(
+        validateChecklistRunItemUpdate(
+          itemType: ChecklistItemType.checkbox,
+          request: const UpdateChecklistRunItemRequest(
+            state: ChecklistRunItemState.checked,
+            measurementValue: 1,
+          ),
+        ),
+        isNotNull,
+      );
+      expect(
+        validateChecklistRunItemUpdate(
+          itemType: ChecklistItemType.checkbox,
+          request: const UpdateChecklistRunItemRequest(
+            state: ChecklistRunItemState.notApplicable,
+            reason: '   ',
+          ),
+        ),
+        isNotNull,
+      );
+
+      // Valid measurement transitions
+      expect(
+        validateChecklistRunItemUpdate(
+          itemType: ChecklistItemType.measurement,
+          request: const UpdateChecklistRunItemRequest(
+            state: ChecklistRunItemState.measured,
+            measurementValue: 3.2,
+            note: 'Door closed tightly',
+          ),
+        ),
+        isNull,
+      );
+      expect(
+        validateChecklistRunItemUpdate(
+          itemType: ChecklistItemType.measurement,
+          request: const UpdateChecklistRunItemRequest(
+            state: ChecklistRunItemState.pending,
+            reason: 'Retaking reading',
+          ),
+        ),
+        isNull,
+      );
+
+      // Invalid measurement transitions
+      expect(
+        validateChecklistRunItemUpdate(
+          itemType: ChecklistItemType.measurement,
+          request: const UpdateChecklistRunItemRequest(
+            state: ChecklistRunItemState.checked,
+          ),
+        ),
+        isNotNull,
+      );
+      expect(
+        validateChecklistRunItemUpdate(
+          itemType: ChecklistItemType.measurement,
+          request: const UpdateChecklistRunItemRequest(
+            state: ChecklistRunItemState.measured,
+          ),
+        ),
+        isNotNull,
+      );
+      expect(
+        validateChecklistRunItemUpdate(
+          itemType: ChecklistItemType.measurement,
+          request: const UpdateChecklistRunItemRequest(
+            state: ChecklistRunItemState.measured,
+            measurementValue: double.nan,
+          ),
+        ),
+        isNotNull,
+      );
+      expect(
+        validateChecklistRunItemUpdate(
+          itemType: ChecklistItemType.measurement,
+          request: const UpdateChecklistRunItemRequest(
+            state: ChecklistRunItemState.pending,
+            measurementValue: 2,
+          ),
+        ),
+        isNotNull,
+      );
+    });
+
+    test(
+        'UpdateChecklistRunItemRequest, ChecklistItemEvent, and '
+        'ChecklistItemEventListResponse round-trip JSON in UTC', () {
+      const updateRequest = UpdateChecklistRunItemRequest(
+        state: ChecklistRunItemState.measured,
+        measurementValue: 9.5,
+        note: 'Cooler door seal loose',
+      );
+      final updateRoundTrip = UpdateChecklistRunItemRequest.fromJson(
+        updateRequest.toJson(),
+      );
+      expect(updateRoundTrip, equals(updateRequest));
+      expect(updateRoundTrip.hashCode, equals(updateRequest.hashCode));
+
+      final event = ChecklistItemEvent(
+        id: 'evt-1',
+        runId: 'run-1',
+        runItemId: 'item-2',
+        itemLabel: 'Walk-in cooler temp',
+        eventType: ChecklistItemEventType.stateChanged,
+        previousState: ChecklistRunItemState.pending,
+        newState: ChecklistRunItemState.measured,
+        newMeasurementValue: 9.5,
+        measurementUnit: '°C',
+        note: 'Cooler door seal loose',
+        staffMemberId: 'staff-1',
+        staffMemberName: 'Sam Cook',
+        stationId: 'station-1',
+        stationName: 'Main Kitchen',
+        occurredAtUtc: DateTime(2026, 12, 9, 14, 15),
+      );
+      final eventJson = event.toJson();
+      expect((eventJson['occurredAtUtc']! as String).endsWith('Z'), isTrue);
+      final eventRoundTrip = ChecklistItemEvent.fromJson(eventJson);
+      expect(eventRoundTrip, equals(event));
+      expect(eventRoundTrip.hashCode, equals(event.hashCode));
+
+      final listResp = ChecklistItemEventListResponse(
+        runId: 'run-1',
+        events: <ChecklistItemEvent>[event],
+      );
+      final listRoundTrip =
+          ChecklistItemEventListResponse.fromJson(listResp.toJson());
+      expect(listRoundTrip, equals(listResp));
+      expect(listRoundTrip.hashCode, equals(listResp.hashCode));
     });
   });
 }

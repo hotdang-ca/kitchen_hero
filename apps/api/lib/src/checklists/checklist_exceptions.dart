@@ -65,6 +65,18 @@ class ChecklistException implements ApiHttpException {
     );
   }
 
+  factory ChecklistException.runLocked([
+    String message =
+        'Completed Checklist Runs from prior business days are locked '
+            'read-only.',
+  ]) {
+    return ChecklistException(
+      statusCode: HttpStatus.conflict,
+      code: ApiErrorCodes.checklistRunLocked,
+      message: message,
+    );
+  }
+
   @override
   final int statusCode;
   @override
