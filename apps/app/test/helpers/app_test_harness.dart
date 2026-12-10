@@ -274,12 +274,20 @@ class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
   final Map<String, _FakeMediaRecord> _mediaById = <String, _FakeMediaRecord>{};
   final Map<String, ChecklistTemplate> _templatesById =
       <String, ChecklistTemplate>{};
+  final Map<String, ChecklistRunDetail> _runsById =
+      <String, ChecklistRunDetail>{};
+  String fakeTodayBistroDate = '2026-07-06';
+  String fakeBistroTimezone = 'America/Winnipeg';
+  DateTime fakeNowUtc = DateTime.utc(2026, 7, 6, 14);
   int _tokenSequence = 0;
   int _staffSequence = 0;
   int _stationSequence = 0;
   int _mediaSequence = 0;
   int _templateSequence = 0;
   int _templateItemSequence = 0;
+  int _runSequence = 0;
+  int _runItemSequence = 0;
+  int _eventSequence = 0;
   int pinMaxFailedAttempts = 5;
   int maxMediaUploadBytes = defaultMediaMaxBytes;
 
@@ -2067,6 +2075,458 @@ class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
       createdAtUtc: createdAtUtc,
       updatedAtUtc: updatedAtUtc,
     );
+  }
+
+  /// Seeds a Checklist Run directly into the in-memory fake (e.g. scheduled
+  /// runs or historical prior-day runs) and optionally broadcasts a real-time
+  /// `checklist.run_created` event to connected `checklists` subscribers.
+  ChecklistRunDetail seedChecklistRun({
+    required ChecklistTemplate template,
+    ChecklistRunType runType = ChecklistRunType.scheduled,
+    String? scheduledDate,
+    ChecklistRunStatus status = ChecklistRunStatus.open,
+    DateTime? dueAtUtc,
+    DateTime? completedAtUtc,
+    int resolvedRequiredItemsCount = 0,
+    bool broadcast = false,
+  }) {
+    final runId = 'run-${++_runSequence}';
+    final date = scheduledDate ?? fakeTodayBistroDate;
+    final openedAt = fakeNowUtc;
+    var resolvedSoFar = 0;
+    final items = <ChecklistRunItem>[
+      for (final tplItem in template.items)
+        () {
+          final shouldResolve =
+              tplItem.isRequired && resolvedSoFar < resolvedRequiredItemsCount;
+          if (shouldResolve) {
+            resolvedSoFar += 1;
+          }
+          final state = shouldResolve
+              ? (tplItem.itemType == ChecklistItemType.measurement
+                  ? ChecklistRunItemState.measured
+                  : ChecklistRunItemState.checked)
+              : ChecklistRunItemState.pending;
+          return ChecklistRunItem(
+            id: 'run-item-${++_runItemSequence}',
+            runId: runId,
+            templateItemId: tplItem.id,
+            sortOrder: tplItem.sortOrder,
+            label: tplItem.label,
+            itemType: tplItem.itemType,
+            measurementUnit: tplItem.measurementUnit,
+            minValue: tplItem.minValue,
+            maxValue: tplItem.maxValue,
+            photoRequirement: tplItem.photoRequirement,
+            isRequired: tplItem.isRequired,
+            state: state,
+            measurementValue:
+                state == ChecklistRunItemState.measured ? 2.0 : null,
+            isOutOfRange: false,
+          );
+        }(),
+    ];
+
+    final requiredCount = items.where((i) => i.isRequired).length;
+    final resolvedRequiredCount =
+        items.where((i) => i.isRequired && i.state.isResolved).length;
+
+    final summary = ChecklistRunSummary(
+      id: runId,
+      templateId: template.id,
+      templateVersion: template.version,
+      title: template.title,
+      description: template.description,
+      defaultStationId: template.defaultStationId,
+      defaultStationName: template.defaultStationName,
+      assignedRoles: template.assignedRoles,
+      runType: runType,
+      scheduledDate: date,
+      status: status,
+      openedAtUtc: openedAt,
+      dueAtUtc: dueAtUtc,
+      completedAtUtc: completedAtUtc ??
+          (status.isCompleted
+              ? openedAt.add(const Duration(minutes: 15))
+              : null),
+      totalItemsCount: items.length,
+      requiredItemsCount: requiredCount,
+      resolvedRequiredItemsCount: resolvedRequiredCount,
+      createdAtUtc: openedAt,
+      updatedAtUtc: openedAt,
+    );
+    final detail = ChecklistRunDetail(run: summary, items: items);
+    _runsById[runId] = detail;
+
+    if (broadcast) {
+      broadcastChecklistEvent(
+        eventType: RealtimeEventTypes.checklistRunCreated,
+        run: summary,
+      );
+    }
+    return detail;
+  }
+
+  /// Transitions an existing seeded Checklist Run to `overdue` and broadcasts
+  /// `checklist.run_overdue` to connected `checklists` WebSocket subscribers.
+  ChecklistRunDetail markChecklistRunOverdue(
+    String runId, {
+    bool broadcast = true,
+  }) {
+    final existing = _runsById[runId]!;
+    final updatedSummary = ChecklistRunSummary(
+      id: existing.run.id,
+      templateId: existing.run.templateId,
+      templateVersion: existing.run.templateVersion,
+      title: existing.run.title,
+      description: existing.run.description,
+      defaultStationId: existing.run.defaultStationId,
+      defaultStationName: existing.run.defaultStationName,
+      assignedRoles: existing.run.assignedRoles,
+      runType: existing.run.runType,
+      scheduledDate: existing.run.scheduledDate,
+      status: ChecklistRunStatus.overdue,
+      openedAtUtc: existing.run.openedAtUtc,
+      dueAtUtc: existing.run.dueAtUtc,
+      startedByStaffMemberId: existing.run.startedByStaffMemberId,
+      startedByStaffMemberName: existing.run.startedByStaffMemberName,
+      startedAtStationId: existing.run.startedAtStationId,
+      totalItemsCount: existing.run.totalItemsCount,
+      requiredItemsCount: existing.run.requiredItemsCount,
+      resolvedRequiredItemsCount: existing.run.resolvedRequiredItemsCount,
+      outOfRangeItemsCount: existing.run.outOfRangeItemsCount,
+      createdAtUtc: existing.run.createdAtUtc,
+      updatedAtUtc: fakeNowUtc,
+    );
+    final updated = ChecklistRunDetail(
+      run: updatedSummary,
+      items: existing.items,
+    );
+    _runsById[runId] = updated;
+    if (broadcast) {
+      broadcastChecklistEvent(
+        eventType: RealtimeEventTypes.checklistRunOverdue,
+        run: updatedSummary,
+      );
+    }
+    return updated;
+  }
+
+  /// Broadcasts a typed `checklists` topic event to all connected sockets
+  /// subscribed to [EventTopic.checklists].
+  void broadcastChecklistEvent({
+    required String eventType,
+    required ChecklistRunSummary run,
+  }) {
+    final envelope = RealtimeEventEnvelope(
+      id: 'evt-${++_eventSequence}',
+      topic: EventTopic.checklists,
+      eventType: eventType,
+      timestampUtc: fakeNowUtc,
+      payload: <String, Object?>{
+        'runId': run.id,
+        'templateId': run.templateId,
+        'title': run.title,
+        'runType': run.runType.wireValue,
+        'scheduledDate': run.scheduledDate,
+        'status': run.status.wireValue,
+        'assignedRoles':
+            run.assignedRoles.map((r) => r.wireValue).toList(growable: false),
+        if (run.defaultStationId != null)
+          'defaultStationId': run.defaultStationId,
+        if (run.dueAtUtc != null)
+          'dueAtUtc': run.dueAtUtc!.toUtc().toIso8601String(),
+      },
+    );
+    for (final socket in List<FakeRealtimeSocket>.of(_activeRealtimeSockets)) {
+      if (socket.subscribedTopics.contains(EventTopic.checklists)) {
+        socket.emitServerMessage(EventServerMessage(event: envelope));
+      }
+    }
+  }
+
+  @override
+  Future<ChecklistRunListResponse> listChecklistRuns({
+    required String token,
+    String? date,
+  }) async {
+    final trimmedDate = date?.trim();
+    if (trimmedDate != null &&
+        trimmedDate.isNotEmpty &&
+        !isValidChecklistDate(trimmedDate)) {
+      throw const ApiException(
+        statusCode: 400,
+        error: ApiError(
+          code: ApiErrorCodes.validationError,
+          message: 'Query parameter "date" must be a valid calendar date in '
+              'YYYY-MM-DD format.',
+        ),
+      );
+    }
+
+    final targetDate = (trimmedDate == null || trimmedDate.isEmpty)
+        ? fakeTodayBistroDate
+        : trimmedDate;
+
+    final List<ChecklistRunSummary> visible;
+    if (token.startsWith(stationDeviceTokenPrefix)) {
+      final station = _requireStationDeviceToken(token);
+      final viewRole = station.defaultView == StationDefaultView.kitchen
+          ? StaffRole.cook
+          : StaffRole.packager;
+      visible = _runsById.values
+          .map((d) => d.run)
+          .where(
+            (r) =>
+                r.scheduledDate == targetDate &&
+                (r.defaultStationId == station.id ||
+                    r.assignedRoles.contains(viewRole)),
+          )
+          .toList();
+    } else {
+      final identity = await fetchCurrentIdentity(accessToken: token);
+      final staff = identity.staffMember;
+      final isPrivileged = staff.hasAnyRole(
+        const <StaffRole>[StaffRole.admin, StaffRole.manager],
+      );
+      visible = _runsById.values
+          .map((d) => d.run)
+          .where(
+            (r) =>
+                r.scheduledDate == targetDate &&
+                (isPrivileged || staff.hasAnyRole(r.assignedRoles)),
+          )
+          .toList();
+    }
+
+    int statusOrder(ChecklistRunStatus status) {
+      return switch (status) {
+        ChecklistRunStatus.overdue => 0,
+        ChecklistRunStatus.open => 1,
+        ChecklistRunStatus.completed => 2,
+        ChecklistRunStatus.completedLate => 3,
+      };
+    }
+
+    visible.sort((a, b) {
+      final sCmp = statusOrder(a.status).compareTo(statusOrder(b.status));
+      if (sCmp != 0) return sCmp;
+      if (a.dueAtUtc != null && b.dueAtUtc != null) {
+        final dCmp = a.dueAtUtc!.compareTo(b.dueAtUtc!);
+        if (dCmp != 0) return dCmp;
+      } else if (a.dueAtUtc != null) {
+        return -1;
+      } else if (b.dueAtUtc != null) {
+        return 1;
+      }
+      final oCmp = a.openedAtUtc.compareTo(b.openedAtUtc);
+      if (oCmp != 0) return oCmp;
+      return a.title.toLowerCase().compareTo(b.title.toLowerCase());
+    });
+
+    return ChecklistRunListResponse(
+      date: targetDate,
+      todayDate: fakeTodayBistroDate,
+      bistroTimezone: fakeBistroTimezone,
+      runs: List<ChecklistRunSummary>.unmodifiable(visible),
+    );
+  }
+
+  @override
+  Future<ChecklistRunDetail> fetchChecklistRun({
+    required String token,
+    required String runId,
+  }) async {
+    final detail = _runsById[runId];
+    if (detail == null) {
+      throw const ApiException(
+        statusCode: 404,
+        error: ApiError(
+          code: ApiErrorCodes.notFound,
+          message: 'Checklist Run not found.',
+        ),
+      );
+    }
+
+    if (token.startsWith(stationDeviceTokenPrefix)) {
+      final station = _requireStationDeviceToken(token);
+      final viewRole = station.defaultView == StationDefaultView.kitchen
+          ? StaffRole.cook
+          : StaffRole.packager;
+      final allowed = detail.run.defaultStationId == station.id ||
+          detail.run.assignedRoles.contains(viewRole);
+      if (!allowed) {
+        throw const ApiException(
+          statusCode: 403,
+          error: ApiError(
+            code: ApiErrorCodes.forbidden,
+            message: 'You do not have permission to access this Checklist Run.',
+          ),
+        );
+      }
+      return detail;
+    }
+
+    final identity = await fetchCurrentIdentity(accessToken: token);
+    final staff = identity.staffMember;
+    final isPrivileged = staff.hasAnyRole(
+      const <StaffRole>[StaffRole.admin, StaffRole.manager],
+    );
+    if (!isPrivileged && !staff.hasAnyRole(detail.run.assignedRoles)) {
+      throw const ApiException(
+        statusCode: 403,
+        error: ApiError(
+          code: ApiErrorCodes.forbidden,
+          message: 'You do not have permission to access this Checklist Run.',
+        ),
+      );
+    }
+    return detail;
+  }
+
+  @override
+  Future<ChecklistRunDetail> startAdHocChecklistRun({
+    required String token,
+    required StartAdHocChecklistRunRequest request,
+    String? actingStaffToken,
+  }) async {
+    late final StaffMemberProfile actingStaff;
+    String? stationId;
+
+    if (token.startsWith(stationDeviceTokenPrefix)) {
+      final station = _requireStationDeviceToken(token);
+      final trimmedActing = actingStaffToken?.trim();
+      if (trimmedActing == null || trimmedActing.isEmpty) {
+        throw const ApiException(
+          statusCode: 403,
+          error: ApiError(
+            code: ApiErrorCodes.actingStaffRequired,
+            message: 'An acting Staff Member PIN verification is required.',
+          ),
+        );
+      }
+      final actingRecord = _actingTokens[trimmedActing];
+      if (actingRecord == null) {
+        throw const ApiException(
+          statusCode: 401,
+          error: ApiError(
+            code: ApiErrorCodes.unauthenticated,
+            message: 'Invalid acting Staff Member token.',
+          ),
+        );
+      }
+      if (actingRecord.stationId != station.id) {
+        throw const ApiException(
+          statusCode: 403,
+          error: ApiError(
+            code: ApiErrorCodes.actingStaffStationMismatch,
+            message: 'Acting Staff Member token does not match this Station.',
+          ),
+        );
+      }
+      final account = _accountsById[actingRecord.staffMemberId];
+      if (account == null || !account.profile.isActive) {
+        throw const ApiException(
+          statusCode: 401,
+          error: ApiError(
+            code: ApiErrorCodes.staffDeactivated,
+            message: 'This Staff Member account has been deactivated.',
+          ),
+        );
+      }
+      actingStaff = account.profile;
+      stationId = station.id;
+    } else {
+      final identity = await fetchCurrentIdentity(accessToken: token);
+      actingStaff = identity.staffMember;
+    }
+
+    final template = _templatesById[request.templateId];
+    if (template == null) {
+      throw const ApiException(
+        statusCode: 404,
+        error: ApiError(
+          code: ApiErrorCodes.notFound,
+          message: 'Checklist Template not found.',
+        ),
+      );
+    }
+
+    final isPrivileged = actingStaff.hasAnyRole(
+      const <StaffRole>[StaffRole.admin, StaffRole.manager],
+    );
+    if (!isPrivileged && !actingStaff.hasAnyRole(template.assignedRoles)) {
+      throw const ApiException(
+        statusCode: 403,
+        error: ApiError(
+          code: ApiErrorCodes.forbidden,
+          message:
+              'Your assigned Roles do not permit starting a Checklist Run from '
+              'this Checklist Template.',
+        ),
+      );
+    }
+    if (!template.isActive) {
+      throw const ApiException(
+        statusCode: 409,
+        error: ApiError(
+          code: ApiErrorCodes.templateInactive,
+          message: 'Cannot start a Checklist Run from an inactive Checklist '
+              'Template.',
+        ),
+      );
+    }
+
+    final runId = 'run-${++_runSequence}';
+    final items = template.items
+        .map(
+          (tplItem) => ChecklistRunItem(
+            id: 'run-item-${++_runItemSequence}',
+            runId: runId,
+            templateItemId: tplItem.id,
+            sortOrder: tplItem.sortOrder,
+            label: tplItem.label,
+            itemType: tplItem.itemType,
+            measurementUnit: tplItem.measurementUnit,
+            minValue: tplItem.minValue,
+            maxValue: tplItem.maxValue,
+            photoRequirement: tplItem.photoRequirement,
+            isRequired: tplItem.isRequired,
+            state: ChecklistRunItemState.pending,
+            isOutOfRange: false,
+          ),
+        )
+        .toList(growable: false);
+    final summary = ChecklistRunSummary(
+      id: runId,
+      templateId: template.id,
+      templateVersion: template.version,
+      title: template.title,
+      description: template.description,
+      defaultStationId: template.defaultStationId,
+      defaultStationName: template.defaultStationName,
+      assignedRoles: template.assignedRoles,
+      runType: ChecklistRunType.adHoc,
+      scheduledDate: fakeTodayBistroDate,
+      status: ChecklistRunStatus.open,
+      openedAtUtc: fakeNowUtc,
+      dueAtUtc: request.dueAtUtc?.toUtc(),
+      startedByStaffMemberId: actingStaff.id,
+      startedByStaffMemberName: actingStaff.displayName,
+      startedAtStationId: stationId,
+      totalItemsCount: items.length,
+      requiredItemsCount: items.where((i) => i.isRequired).length,
+      resolvedRequiredItemsCount: 0,
+      createdAtUtc: fakeNowUtc,
+      updatedAtUtc: fakeNowUtc,
+    );
+    final detail = ChecklistRunDetail(run: summary, items: items);
+    _runsById[runId] = detail;
+    broadcastChecklistEvent(
+      eventType: RealtimeEventTypes.checklistRunCreated,
+      run: summary,
+    );
+    return detail;
   }
 
   Future<void> _requireAnyAuthenticatedToken(String token) async {

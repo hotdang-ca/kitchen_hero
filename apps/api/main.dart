@@ -7,7 +7,10 @@ late ApiDependencies _dependencies;
 
 Future<void> init(InternetAddress ip, int port) async {
   final config = ApiConfig.fromEnvironment(Platform.environment);
-  _dependencies = await ApiDependencies.bootstrap(config);
+  _dependencies = await ApiDependencies.bootstrap(
+    config,
+    startBackgroundScheduler: true,
+  );
   stdout.writeln(
     'Kitchen Hero API initialized for "${config.bistroName}" '
     '(${config.bistroTimezone})',

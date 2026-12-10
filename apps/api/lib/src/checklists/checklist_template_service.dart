@@ -15,11 +15,14 @@ final RegExp _uuidPattern = RegExp(
 class ChecklistTemplateService {
   ChecklistTemplateService({
     required Pool<void> pool,
+    Future<void> Function(String templateId)? onTemplateActivated,
     Clock? clock,
   })  : _pool = pool,
+        _onTemplateActivated = onTemplateActivated,
         _clock = clock ?? systemClock;
 
   final Pool<void> _pool;
+  final Future<void> Function(String templateId)? _onTemplateActivated;
   final Clock _clock;
 
   /// Lists Checklist Templates visible to [principal]:
@@ -163,7 +166,7 @@ class ChecklistTemplateService {
 
     final nowUtc = _clock().toUtc();
 
-    return _pool.runTx((session) async {
+    final created = await _pool.runTx((session) async {
       if (normalized.defaultStationId != null) {
         await _ensureStationExists(session, normalized.defaultStationId!);
       }
@@ -224,6 +227,14 @@ class ChecklistTemplateService {
       final loaded = await _loadTemplatesByIds(session, <String>[templateId]);
       return loaded.first;
     });
+
+    final onTemplateActivated = _onTemplateActivated;
+    if (onTemplateActivated != null &&
+        created.scheduleType.requiresTimeWindow) {
+      await onTemplateActivated(created.id);
+    }
+
+    return created;
   }
 
   /// Replaces a Checklist Template's definition transactionally and increments
@@ -324,12 +335,20 @@ class ChecklistTemplateService {
   Future<ChecklistTemplate> reactivateTemplate({
     required String actorStaffMemberId,
     required String templateId,
-  }) {
-    return _setActiveState(
+  }) async {
+    final reactivated = await _setActiveState(
       actorStaffMemberId: actorStaffMemberId,
       templateId: templateId,
       isActive: true,
     );
+
+    final onTemplateActivated = _onTemplateActivated;
+    if (onTemplateActivated != null &&
+        reactivated.scheduleType.requiresTimeWindow) {
+      await onTemplateActivated(reactivated.id);
+    }
+
+    return reactivated;
   }
 
   Future<ChecklistTemplate> _setActiveState({

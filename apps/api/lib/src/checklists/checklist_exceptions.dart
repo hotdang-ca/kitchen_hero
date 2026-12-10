@@ -54,6 +54,17 @@ class ChecklistException implements ApiHttpException {
     );
   }
 
+  factory ChecklistException.templateInactive([
+    String message =
+        'Cannot start a Checklist Run from an inactive Checklist Template.',
+  ]) {
+    return ChecklistException(
+      statusCode: HttpStatus.conflict,
+      code: ApiErrorCodes.templateInactive,
+      message: message,
+    );
+  }
+
   @override
   final int statusCode;
   @override
