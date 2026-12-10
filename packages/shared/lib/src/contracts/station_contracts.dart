@@ -298,6 +298,49 @@ class CreateStationRequest {
 }
 
 @immutable
+class UpdateStationRequest {
+  const UpdateStationRequest({
+    required this.name,
+    required this.defaultView,
+    required this.idleTimeoutSeconds,
+  });
+
+  factory UpdateStationRequest.fromJson(Map<String, Object?> json) {
+    return UpdateStationRequest(
+      name: json['name']! as String,
+      defaultView: StationDefaultView.fromWireValue(
+        json['defaultView']! as String,
+      ),
+      idleTimeoutSeconds: json['idleTimeoutSeconds']! as int,
+    );
+  }
+
+  final String name;
+  final StationDefaultView defaultView;
+  final int idleTimeoutSeconds;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'name': name,
+      'defaultView': defaultView.wireValue,
+      'idleTimeoutSeconds': idleTimeoutSeconds,
+    };
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is UpdateStationRequest &&
+        other.name == name &&
+        other.defaultView == defaultView &&
+        other.idleTimeoutSeconds == idleTimeoutSeconds;
+  }
+
+  @override
+  int get hashCode => Object.hash(name, defaultView, idleTimeoutSeconds);
+}
+
+@immutable
 class StationPairingCode {
   const StationPairingCode({
     required this.stationId,

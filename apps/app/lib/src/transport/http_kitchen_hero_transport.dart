@@ -86,6 +86,108 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
   }
 
   @override
+  Future<List<StaffMemberSummary>> listStaffMembers({
+    required String accessToken,
+  }) async {
+    final json = await _sendJson(
+      method: 'GET',
+      path: '/api/v1/admin/staff',
+      accessToken: accessToken,
+    );
+    return StaffMemberListResponse.fromJson(json).staffMembers;
+  }
+
+  @override
+  Future<StaffMemberSummary> createStaffMember({
+    required String accessToken,
+    required CreateStaffMemberRequest request,
+  }) async {
+    final json = await _sendJson(
+      method: 'POST',
+      path: '/api/v1/admin/staff',
+      body: request.toJson(),
+      accessToken: accessToken,
+    );
+    return StaffMemberSummary.fromJson(json);
+  }
+
+  @override
+  Future<StaffMemberSummary> updateStaffMember({
+    required String accessToken,
+    required String staffMemberId,
+    required UpdateStaffMemberRequest request,
+  }) async {
+    final encodedId = Uri.encodeComponent(staffMemberId);
+    final json = await _sendJson(
+      method: 'PATCH',
+      path: '/api/v1/admin/staff/$encodedId',
+      body: request.toJson(),
+      accessToken: accessToken,
+    );
+    return StaffMemberSummary.fromJson(json);
+  }
+
+  @override
+  Future<StaffMemberSummary> resetStaffPin({
+    required String accessToken,
+    required String staffMemberId,
+    required ResetStaffPinRequest request,
+  }) async {
+    final encodedId = Uri.encodeComponent(staffMemberId);
+    final json = await _sendJson(
+      method: 'POST',
+      path: '/api/v1/admin/staff/$encodedId/reset_pin',
+      body: request.toJson(),
+      accessToken: accessToken,
+    );
+    return StaffMemberSummary.fromJson(json);
+  }
+
+  @override
+  Future<StaffMemberSummary> resetStaffPassword({
+    required String accessToken,
+    required String staffMemberId,
+    required ResetStaffPasswordRequest request,
+  }) async {
+    final encodedId = Uri.encodeComponent(staffMemberId);
+    final json = await _sendJson(
+      method: 'POST',
+      path: '/api/v1/admin/staff/$encodedId/reset_password',
+      body: request.toJson(),
+      accessToken: accessToken,
+    );
+    return StaffMemberSummary.fromJson(json);
+  }
+
+  @override
+  Future<StaffMemberSummary> deactivateStaffMember({
+    required String accessToken,
+    required String staffMemberId,
+  }) async {
+    final encodedId = Uri.encodeComponent(staffMemberId);
+    final json = await _sendJson(
+      method: 'POST',
+      path: '/api/v1/admin/staff/$encodedId/deactivate',
+      accessToken: accessToken,
+    );
+    return StaffMemberSummary.fromJson(json);
+  }
+
+  @override
+  Future<StaffMemberSummary> reactivateStaffMember({
+    required String accessToken,
+    required String staffMemberId,
+  }) async {
+    final encodedId = Uri.encodeComponent(staffMemberId);
+    final json = await _sendJson(
+      method: 'POST',
+      path: '/api/v1/admin/staff/$encodedId/reactivate',
+      accessToken: accessToken,
+    );
+    return StaffMemberSummary.fromJson(json);
+  }
+
+  @override
   Future<List<StationSummary>> listStations({
     required String accessToken,
   }) async {
@@ -105,6 +207,22 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
     final json = await _sendJson(
       method: 'POST',
       path: '/api/v1/admin/stations',
+      body: request.toJson(),
+      accessToken: accessToken,
+    );
+    return StationSummary.fromJson(json);
+  }
+
+  @override
+  Future<StationSummary> updateStation({
+    required String accessToken,
+    required String stationId,
+    required UpdateStationRequest request,
+  }) async {
+    final encodedId = Uri.encodeComponent(stationId);
+    final json = await _sendJson(
+      method: 'PATCH',
+      path: '/api/v1/admin/stations/$encodedId',
       body: request.toJson(),
       accessToken: accessToken,
     );
@@ -466,11 +584,11 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
         'POST' => await _httpClient
             .post(uri, headers: headers, body: body)
             .timeout(_requestTimeout),
-        'PUT' => await _httpClient
-            .put(uri, headers: headers, body: body)
-            .timeout(_requestTimeout),
         'PATCH' => await _httpClient
             .patch(uri, headers: headers, body: body)
+            .timeout(_requestTimeout),
+        'PUT' => await _httpClient
+            .put(uri, headers: headers, body: body)
             .timeout(_requestTimeout),
         'DELETE' => await _httpClient
             .delete(uri, headers: headers, body: body)

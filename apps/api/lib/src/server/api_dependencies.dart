@@ -14,6 +14,7 @@ import 'package:kitchen_hero_api/src/health/health_service.dart';
 import 'package:kitchen_hero_api/src/media/media_service.dart';
 import 'package:kitchen_hero_api/src/realtime/event_broadcaster.dart';
 import 'package:kitchen_hero_api/src/realtime/websocket_event_hub.dart';
+import 'package:kitchen_hero_api/src/staff/staff_service.dart';
 import 'package:kitchen_hero_api/src/stations/station_service.dart';
 import 'package:kitchen_hero_api/src/storage/object_storage_client.dart';
 import 'package:postgres/postgres.dart';
@@ -29,6 +30,7 @@ class ApiDependencies {
     required this.jwtTokenService,
     required this.tokenGenerator,
     required this.authBootstrapService,
+    required this.staffService,
     required this.stationService,
     required this.authService,
     required this.checklistTemplateService,
@@ -47,6 +49,7 @@ class ApiDependencies {
   final JwtTokenService jwtTokenService;
   final OpaqueTokenGenerator tokenGenerator;
   final AuthBootstrapService authBootstrapService;
+  final StaffService staffService;
   final StationService stationService;
   final AuthService authService;
   final ChecklistTemplateService checklistTemplateService;
@@ -90,6 +93,12 @@ class ApiDependencies {
     final authBootstrapService = AuthBootstrapService(
       pool: pool,
       passwordHasher: passwordHasher,
+      clock: resolvedClock,
+    );
+    final staffService = StaffService(
+      pool: pool,
+      passwordHasher: passwordHasher,
+      onStaffSessionRevoked: eventHub.disconnectStaffMember,
       clock: resolvedClock,
     );
     final stationService = StationService(
@@ -154,6 +163,7 @@ class ApiDependencies {
       jwtTokenService: jwtTokenService,
       tokenGenerator: tokenGenerator,
       authBootstrapService: authBootstrapService,
+      staffService: staffService,
       stationService: stationService,
       authService: authService,
       checklistTemplateService: checklistTemplateService,

@@ -8,5 +8,6 @@ export 'src/contracts/checklist_template_contracts.dart';
 export 'src/contracts/health_contracts.dart';
 export 'src/contracts/media_contracts.dart';
 export 'src/contracts/realtime_contracts.dart';
+export 'src/contracts/staff_contracts.dart';
 export 'src/contracts/station_contracts.dart';
 export 'src/transport/kitchen_hero_transport.dart';

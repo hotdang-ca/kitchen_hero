@@ -160,6 +160,27 @@ class _StationProvisioningViewState extends State<StationProvisioningView> {
     }
   }
 
+  Future<void> _editStation(StationSummary station) async {
+    final updated = await showDialog<StationSummary>(
+      context: context,
+      builder: (_) => _EditStationDialog(
+        station: station,
+        onSubmit: (request) => widget.transport.updateStation(
+          accessToken: widget.accessToken,
+          stationId: station.id,
+          request: request,
+        ),
+      ),
+    );
+    if (!mounted || updated == null) return;
+    setState(() {
+      _errorMessage = null;
+      _stations = _stations
+          .map((item) => item.id == updated.id ? updated : item)
+          .toList(growable: false);
+    });
+  }
+
   Future<void> _generatePairingCode(StationSummary station) async {
     setState(() {
       _busyStationId = station.id;
@@ -392,6 +413,7 @@ class _StationProvisioningViewState extends State<StationProvisioningView> {
                     pairingCode: _pairingCodesByStationId[station.id],
                     busy: _busyStationId == station.id,
                     readOnly: isReadOnly,
+                    onEdit: () => _editStation(station),
                     onGeneratePairingCode: () => _generatePairingCode(station),
                     onRevoke: () => _revokeStation(station),
                   ),
@@ -417,6 +439,7 @@ class _StationCard extends StatelessWidget {
     required this.pairingCode,
     required this.busy,
     required this.readOnly,
+    required this.onEdit,
     required this.onGeneratePairingCode,
     required this.onRevoke,
   });
@@ -425,6 +448,7 @@ class _StationCard extends StatelessWidget {
   final StationPairingCode? pairingCode;
   final bool busy;
   final bool readOnly;
+  final VoidCallback onEdit;
   final VoidCallback onGeneratePairingCode;
   final VoidCallback onRevoke;
 
@@ -500,11 +524,21 @@ class _StationCard extends StatelessWidget {
                   spacing: 12,
                   runSpacing: 8,
                   children: <Widget>[
+                    OutlinedButton.icon(
+                      key: Key('edit_station_${station.id}'),
+                      onPressed: busy ? null : onEdit,
+                      icon: const Icon(Icons.edit),
+                      label: const Text('Edit'),
+                    ),
                     FilledButton.tonalIcon(
                       key: Key('generate_pairing_code_${station.id}'),
                       onPressed: busy ? null : onGeneratePairingCode,
                       icon: const Icon(Icons.qr_code_2),
-                      label: const Text('Generate Pairing Code'),
+                      label: Text(
+                        station.status == StationStatus.revoked
+                            ? 'Re-pair Station'
+                            : 'Generate Pairing Code',
+                      ),
                     ),
                     if (station.status == StationStatus.active)
                       OutlinedButton.icon(
@@ -520,6 +554,180 @@ class _StationCard extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _EditStationDialog extends StatefulWidget {
+  const _EditStationDialog({
+    required this.station,
+    required this.onSubmit,
+  });
+
+  final StationSummary station;
+  final Future<StationSummary> Function(UpdateStationRequest request) onSubmit;
+
+  @override
+  State<_EditStationDialog> createState() => _EditStationDialogState();
+}
+
+class _EditStationDialogState extends State<_EditStationDialog> {
+  late final TextEditingController _nameController;
+  late final TextEditingController _idleTimeoutController;
+  late StationDefaultView _selectedView;
+  bool _submitting = false;
+  String? _errorMessage;
+
+  @override
+  void initState() {
+    super.initState();
+    _nameController = TextEditingController(text: widget.station.name);
+    _idleTimeoutController = TextEditingController(
+      text: '${widget.station.idleTimeoutSeconds}',
+    );
+    _selectedView = widget.station.defaultView;
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _idleTimeoutController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final name = _nameController.text.trim();
+    if (name.isEmpty) {
+      setState(() => _errorMessage = 'Please enter a Station name.');
+      return;
+    }
+
+    final parsedTimeout = int.tryParse(_idleTimeoutController.text.trim());
+    if (parsedTimeout == null ||
+        parsedTimeout < minStationIdleTimeoutSeconds ||
+        parsedTimeout > maxStationIdleTimeoutSeconds) {
+      setState(
+        () => _errorMessage =
+            'Idle timeout must be between $minStationIdleTimeoutSeconds and '
+                '$maxStationIdleTimeoutSeconds seconds.',
+      );
+      return;
+    }
+
+    setState(() {
+      _submitting = true;
+      _errorMessage = null;
+    });
+
+    try {
+      final updated = await widget.onSubmit(
+        UpdateStationRequest(
+          name: name,
+          defaultView: _selectedView,
+          idleTimeoutSeconds: parsedTimeout,
+        ),
+      );
+      if (!mounted) return;
+      Navigator.of(context).pop(updated);
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _submitting = false;
+        _errorMessage = error.error.message;
+      });
+    } on Exception {
+      if (!mounted) return;
+      setState(() {
+        _submitting = false;
+        _errorMessage = 'Unable to update Station right now.';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return AlertDialog(
+      title: const Text('Edit Station'),
+      content: SizedBox(
+        width: 440,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              TextField(
+                key: const Key('edit_station_name_field'),
+                controller: _nameController,
+                enabled: !_submitting,
+                decoration: const InputDecoration(
+                  labelText: 'Station Name',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 14),
+              Wrap(
+                spacing: 12,
+                runSpacing: 12,
+                children: <Widget>[
+                  ChoiceChip(
+                    key: const Key('edit_station_view_kitchen_option'),
+                    label: const Text('Kitchen View'),
+                    selected: _selectedView == StationDefaultView.kitchen,
+                    onSelected: _submitting
+                        ? null
+                        : (_) => setState(() {
+                              _selectedView = StationDefaultView.kitchen;
+                            }),
+                  ),
+                  ChoiceChip(
+                    key: const Key('edit_station_view_packaging_option'),
+                    label: const Text('Packaging View'),
+                    selected: _selectedView == StationDefaultView.packaging,
+                    onSelected: _submitting
+                        ? null
+                        : (_) => setState(() {
+                              _selectedView = StationDefaultView.packaging;
+                            }),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              TextField(
+                key: const Key('edit_station_idle_timeout_field'),
+                controller: _idleTimeoutController,
+                enabled: !_submitting,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'Idle Auto-Clear (sec)',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              if (_errorMessage != null) ...<Widget>[
+                const SizedBox(height: 12),
+                Text(
+                  _errorMessage!,
+                  key: const Key('edit_station_dialog_error'),
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: theme.colorScheme.error,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: _submitting ? null : () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          key: const Key('edit_station_submit_button'),
+          onPressed: _submitting ? null : _submit,
+          child: Text(_submitting ? 'Saving...' : 'Save'),
+        ),
+      ],
     );
   }
 }

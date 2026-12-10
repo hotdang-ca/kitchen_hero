@@ -717,6 +717,225 @@ void main() {
     });
 
     test(
+        'staff admin CRUD and station update methods send GET/POST/PATCH '
+        'requests with Bearer headers and typed payloads', () async {
+      final seenRequests = <String>[];
+      final now = DateTime.utc(2026, 12, 9, 14);
+      final staff = StaffMemberSummary(
+        id: 'staff-1',
+        displayName: 'Sam Cook',
+        roles: const <StaffRole>[StaffRole.cook],
+        isActive: true,
+        hasPassword: false,
+        hasPin: true,
+        createdAtUtc: now,
+        updatedAtUtc: now,
+      );
+      final updatedStaff = StaffMemberSummary(
+        id: 'staff-1',
+        displayName: 'Sam Senior Cook',
+        email: 'sam@shellysbistro.local',
+        roles: const <StaffRole>[StaffRole.cook, StaffRole.packager],
+        isActive: true,
+        hasPassword: true,
+        hasPin: true,
+        createdAtUtc: now,
+        updatedAtUtc: now.add(const Duration(minutes: 5)),
+      );
+      final deactivatedStaff = StaffMemberSummary(
+        id: 'staff-1',
+        displayName: 'Sam Senior Cook',
+        email: 'sam@shellysbistro.local',
+        roles: const <StaffRole>[StaffRole.cook, StaffRole.packager],
+        isActive: false,
+        hasPassword: true,
+        hasPin: true,
+        createdAtUtc: now,
+        updatedAtUtc: now.add(const Duration(minutes: 10)),
+      );
+      final updatedStation = StationSummary(
+        id: 'station-1',
+        name: 'Line 2 Packaging',
+        defaultView: StationDefaultView.packaging,
+        idleTimeoutSeconds: 120,
+        status: StationStatus.active,
+        pairedAtUtc: now,
+        createdAtUtc: now,
+        updatedAtUtc: now.add(const Duration(minutes: 2)),
+      );
+
+      final client = MockClient((request) async {
+        seenRequests.add('${request.method} ${request.url.path}');
+        expect(request.headers['authorization'], 'Bearer admin-token');
+        if (request.method == 'GET' &&
+            request.url.path == '/api/v1/admin/staff') {
+          return http.Response(
+            jsonEncode(
+              StaffMemberListResponse(staffMembers: <StaffMemberSummary>[staff])
+                  .toJson(),
+            ),
+            HttpStatus.ok,
+          );
+        }
+        if (request.method == 'POST' &&
+            request.url.path == '/api/v1/admin/staff') {
+          final body = jsonDecode(request.body) as Map<String, Object?>;
+          expect(body['displayName'], 'Sam Cook');
+          expect(body['pin'], '4829');
+          return http.Response(
+            jsonEncode(staff.toJson()),
+            HttpStatus.created,
+          );
+        }
+        if (request.method == 'PATCH' &&
+            request.url.path == '/api/v1/admin/staff/staff-1') {
+          final body = jsonDecode(request.body) as Map<String, Object?>;
+          expect(body['displayName'], 'Sam Senior Cook');
+          expect(body['email'], 'sam@shellysbistro.local');
+          return http.Response(
+            jsonEncode(updatedStaff.toJson()),
+            HttpStatus.ok,
+          );
+        }
+        if (request.method == 'POST' &&
+            request.url.path == '/api/v1/admin/staff/staff-1/reset_pin') {
+          final body = jsonDecode(request.body) as Map<String, Object?>;
+          expect(body['pin'], '1357');
+          return http.Response(
+            jsonEncode(updatedStaff.toJson()),
+            HttpStatus.ok,
+          );
+        }
+        if (request.method == 'POST' &&
+            request.url.path == '/api/v1/admin/staff/staff-1/reset_password') {
+          final body = jsonDecode(request.body) as Map<String, Object?>;
+          expect(body['password'], 'new-password-123');
+          return http.Response(
+            jsonEncode(updatedStaff.toJson()),
+            HttpStatus.ok,
+          );
+        }
+        if (request.method == 'POST' &&
+            request.url.path == '/api/v1/admin/staff/staff-1/deactivate') {
+          return http.Response(
+            jsonEncode(deactivatedStaff.toJson()),
+            HttpStatus.ok,
+          );
+        }
+        if (request.method == 'POST' &&
+            request.url.path == '/api/v1/admin/staff/staff-1/reactivate') {
+          return http.Response(
+            jsonEncode(updatedStaff.toJson()),
+            HttpStatus.ok,
+          );
+        }
+        if (request.method == 'PATCH' &&
+            request.url.path == '/api/v1/admin/stations/station-1') {
+          final body = jsonDecode(request.body) as Map<String, Object?>;
+          expect(body['name'], 'Line 2 Packaging');
+          expect(body['defaultView'], 'packaging');
+          expect(body['idleTimeoutSeconds'], 120);
+          return http.Response(
+            jsonEncode(updatedStation.toJson()),
+            HttpStatus.ok,
+          );
+        }
+        return http.Response('not found', HttpStatus.notFound);
+      });
+
+      final transport = HttpKitchenHeroTransport(
+        baseUrl: Uri.parse('http://localhost:8080'),
+        httpClient: client,
+      );
+
+      expect(
+        await transport.listStaffMembers(accessToken: 'admin-token'),
+        equals(<StaffMemberSummary>[staff]),
+      );
+      expect(
+        await transport.createStaffMember(
+          accessToken: 'admin-token',
+          request: const CreateStaffMemberRequest(
+            displayName: 'Sam Cook',
+            roles: <StaffRole>[StaffRole.cook],
+            pin: '4829',
+          ),
+        ),
+        equals(staff),
+      );
+      expect(
+        await transport.updateStaffMember(
+          accessToken: 'admin-token',
+          staffMemberId: 'staff-1',
+          request: const UpdateStaffMemberRequest(
+            displayName: 'Sam Senior Cook',
+            email: 'sam@shellysbistro.local',
+            roles: <StaffRole>[StaffRole.cook, StaffRole.packager],
+          ),
+        ),
+        equals(updatedStaff),
+      );
+      expect(
+        await transport.resetStaffPin(
+          accessToken: 'admin-token',
+          staffMemberId: 'staff-1',
+          request: const ResetStaffPinRequest(pin: '1357'),
+        ),
+        equals(updatedStaff),
+      );
+      expect(
+        await transport.resetStaffPassword(
+          accessToken: 'admin-token',
+          staffMemberId: 'staff-1',
+          request: const ResetStaffPasswordRequest(
+            password: 'new-password-123',
+          ),
+        ),
+        equals(updatedStaff),
+      );
+      expect(
+        await transport.deactivateStaffMember(
+          accessToken: 'admin-token',
+          staffMemberId: 'staff-1',
+        ),
+        equals(deactivatedStaff),
+      );
+      expect(
+        await transport.reactivateStaffMember(
+          accessToken: 'admin-token',
+          staffMemberId: 'staff-1',
+        ),
+        equals(updatedStaff),
+      );
+      expect(
+        await transport.updateStation(
+          accessToken: 'admin-token',
+          stationId: 'station-1',
+          request: const UpdateStationRequest(
+            name: 'Line 2 Packaging',
+            defaultView: StationDefaultView.packaging,
+            idleTimeoutSeconds: 120,
+          ),
+        ),
+        equals(updatedStation),
+      );
+
+      expect(
+        seenRequests,
+        equals(<String>[
+          'GET /api/v1/admin/staff',
+          'POST /api/v1/admin/staff',
+          'PATCH /api/v1/admin/staff/staff-1',
+          'POST /api/v1/admin/staff/staff-1/reset_pin',
+          'POST /api/v1/admin/staff/staff-1/reset_password',
+          'POST /api/v1/admin/staff/staff-1/deactivate',
+          'POST /api/v1/admin/staff/staff-1/reactivate',
+          'PATCH /api/v1/admin/stations/station-1',
+        ]),
+      );
+    });
+
+    test(
         'checklist template methods call /api/v1/checklists/templates '
         'endpoints with expected HTTP verbs, query params, and payloads',
         () async {
