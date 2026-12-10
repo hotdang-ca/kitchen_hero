@@ -252,9 +252,13 @@ class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
   final Map<String, _FakeActingTokenRecord> _actingTokens =
       <String, _FakeActingTokenRecord>{};
   final Map<String, _FakeMediaRecord> _mediaById = <String, _FakeMediaRecord>{};
+  final Map<String, ChecklistTemplate> _templatesById =
+      <String, ChecklistTemplate>{};
   int _tokenSequence = 0;
   int _stationSequence = 0;
   int _mediaSequence = 0;
+  int _templateSequence = 0;
+  int _templateItemSequence = 0;
   int pinMaxFailedAttempts = 5;
   int maxMediaUploadBytes = defaultMediaMaxBytes;
 
@@ -1195,6 +1199,346 @@ class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
       mediaId: mediaId,
       contentType: record.summary.contentType,
       bytes: Uint8List.fromList(record.bytes),
+    );
+  }
+
+  @override
+  Future<List<ChecklistTemplate>> listChecklistTemplates({
+    required String token,
+    bool includeInactive = false,
+  }) async {
+    final List<ChecklistTemplate> visible;
+    if (token.startsWith(stationDeviceTokenPrefix)) {
+      final station = _requireStationDeviceToken(token);
+      final viewRole = station.defaultView == StationDefaultView.kitchen
+          ? StaffRole.cook
+          : StaffRole.packager;
+      visible = _templatesById.values
+          .where(
+            (t) =>
+                t.isActive &&
+                (t.defaultStationId == station.id ||
+                    t.assignedRoles.contains(viewRole)),
+          )
+          .toList();
+    } else {
+      final identity = await fetchCurrentIdentity(accessToken: token);
+      final staff = identity.staffMember;
+      final isPrivileged = staff.hasAnyRole(
+        const <StaffRole>[StaffRole.admin, StaffRole.manager],
+      );
+      if (isPrivileged) {
+        visible = _templatesById.values
+            .where((t) => includeInactive || t.isActive)
+            .toList();
+      } else {
+        visible = _templatesById.values
+            .where((t) => t.isActive && staff.hasAnyRole(t.assignedRoles))
+            .toList();
+      }
+    }
+
+    visible.sort((a, b) {
+      if (a.isActive != b.isActive) return a.isActive ? -1 : 1;
+      final titleCompare =
+          a.title.toLowerCase().compareTo(b.title.toLowerCase());
+      return titleCompare != 0 ? titleCompare : a.id.compareTo(b.id);
+    });
+    return List<ChecklistTemplate>.unmodifiable(visible);
+  }
+
+  @override
+  Future<ChecklistTemplate> fetchChecklistTemplate({
+    required String token,
+    required String templateId,
+  }) async {
+    final existing = _templatesById[templateId];
+    if (existing == null) {
+      throw const ApiException(
+        statusCode: 404,
+        error: ApiError(
+          code: ApiErrorCodes.notFound,
+          message: 'Checklist Template not found.',
+        ),
+      );
+    }
+
+    if (token.startsWith(stationDeviceTokenPrefix)) {
+      final station = _requireStationDeviceToken(token);
+      final viewRole = station.defaultView == StationDefaultView.kitchen
+          ? StaffRole.cook
+          : StaffRole.packager;
+      final allowed = existing.isActive &&
+          (existing.defaultStationId == station.id ||
+              existing.assignedRoles.contains(viewRole));
+      if (!allowed) {
+        throw const ApiException(
+          statusCode: 403,
+          error: ApiError(
+            code: ApiErrorCodes.forbidden,
+            message:
+                'You do not have permission to access this Checklist Template.',
+          ),
+        );
+      }
+      return existing;
+    }
+
+    final identity = await fetchCurrentIdentity(accessToken: token);
+    final staff = identity.staffMember;
+    final isPrivileged = staff.hasAnyRole(
+      const <StaffRole>[StaffRole.admin, StaffRole.manager],
+    );
+    if (!isPrivileged &&
+        (!existing.isActive || !staff.hasAnyRole(existing.assignedRoles))) {
+      throw const ApiException(
+        statusCode: 403,
+        error: ApiError(
+          code: ApiErrorCodes.forbidden,
+          message:
+              'You do not have permission to access this Checklist Template.',
+        ),
+      );
+    }
+    return existing;
+  }
+
+  @override
+  Future<ChecklistTemplate> createChecklistTemplate({
+    required String accessToken,
+    required CreateChecklistTemplateRequest request,
+  }) async {
+    _requireAdminAccessToken(accessToken);
+    final validationError = validateChecklistTemplateInput(
+      title: request.title,
+      assignedRoles: request.assignedRoles,
+      scheduleType: request.scheduleType,
+      openTime: request.openTime,
+      dueTime: request.dueTime,
+      weeklyDays: request.weeklyDays,
+      items: request.items,
+    );
+    if (validationError != null) {
+      throw ApiException(
+        statusCode: 400,
+        error: ApiError(
+          code: ApiErrorCodes.validationError,
+          message: validationError,
+        ),
+      );
+    }
+
+    final station = _resolveOptionalStation(request.defaultStationId);
+    final id = 'template-${++_templateSequence}';
+    final nowUtc = DateTime.utc(2026, 12, 9, 14, _templateSequence);
+    final template = _buildFakeTemplate(
+      id: id,
+      title: request.title,
+      description: request.description,
+      assignedRoles: request.assignedRoles,
+      station: station,
+      scheduleType: request.scheduleType,
+      openTime: request.openTime,
+      dueTime: request.dueTime,
+      weeklyDays: request.weeklyDays,
+      items: request.items,
+      version: 1,
+      isActive: true,
+      createdAtUtc: nowUtc,
+      updatedAtUtc: nowUtc,
+    );
+    _templatesById[id] = template;
+    return template;
+  }
+
+  @override
+  Future<ChecklistTemplate> updateChecklistTemplate({
+    required String accessToken,
+    required String templateId,
+    required UpdateChecklistTemplateRequest request,
+  }) async {
+    _requireAdminAccessToken(accessToken);
+    final existing = _templatesById[templateId];
+    if (existing == null) {
+      throw const ApiException(
+        statusCode: 404,
+        error: ApiError(
+          code: ApiErrorCodes.notFound,
+          message: 'Checklist Template not found.',
+        ),
+      );
+    }
+    final validationError = validateChecklistTemplateInput(
+      title: request.title,
+      assignedRoles: request.assignedRoles,
+      scheduleType: request.scheduleType,
+      openTime: request.openTime,
+      dueTime: request.dueTime,
+      weeklyDays: request.weeklyDays,
+      items: request.items,
+    );
+    if (validationError != null) {
+      throw ApiException(
+        statusCode: 400,
+        error: ApiError(
+          code: ApiErrorCodes.validationError,
+          message: validationError,
+        ),
+      );
+    }
+
+    final station = _resolveOptionalStation(request.defaultStationId);
+    final updated = _buildFakeTemplate(
+      id: existing.id,
+      title: request.title,
+      description: request.description,
+      assignedRoles: request.assignedRoles,
+      station: station,
+      scheduleType: request.scheduleType,
+      openTime: request.openTime,
+      dueTime: request.dueTime,
+      weeklyDays: request.weeklyDays,
+      items: request.items,
+      version: existing.version + 1,
+      isActive: existing.isActive,
+      createdAtUtc: existing.createdAtUtc,
+      updatedAtUtc: existing.updatedAtUtc.add(const Duration(minutes: 1)),
+    );
+    _templatesById[existing.id] = updated;
+    return updated;
+  }
+
+  @override
+  Future<ChecklistTemplate> deactivateChecklistTemplate({
+    required String accessToken,
+    required String templateId,
+  }) async {
+    _requireAdminAccessToken(accessToken);
+    return _setFakeTemplateActive(templateId, isActive: false);
+  }
+
+  @override
+  Future<ChecklistTemplate> reactivateChecklistTemplate({
+    required String accessToken,
+    required String templateId,
+  }) async {
+    _requireAdminAccessToken(accessToken);
+    return _setFakeTemplateActive(templateId, isActive: true);
+  }
+
+  ChecklistTemplate _setFakeTemplateActive(
+    String templateId, {
+    required bool isActive,
+  }) {
+    final existing = _templatesById[templateId];
+    if (existing == null) {
+      throw const ApiException(
+        statusCode: 404,
+        error: ApiError(
+          code: ApiErrorCodes.notFound,
+          message: 'Checklist Template not found.',
+        ),
+      );
+    }
+    final updated = ChecklistTemplate(
+      id: existing.id,
+      title: existing.title,
+      description: existing.description,
+      assignedRoles: existing.assignedRoles,
+      defaultStationId: existing.defaultStationId,
+      defaultStationName: existing.defaultStationName,
+      scheduleType: existing.scheduleType,
+      openTime: existing.openTime,
+      dueTime: existing.dueTime,
+      weeklyDays: existing.weeklyDays,
+      version: existing.version,
+      isActive: isActive,
+      items: existing.items,
+      createdAtUtc: existing.createdAtUtc,
+      updatedAtUtc: existing.updatedAtUtc.add(const Duration(minutes: 1)),
+    );
+    _templatesById[existing.id] = updated;
+    return updated;
+  }
+
+  _FakeStationRecord? _resolveOptionalStation(String? stationId) {
+    final trimmed = stationId?.trim();
+    if (trimmed == null || trimmed.isEmpty) return null;
+    final station = _stationsById[trimmed];
+    if (station == null) {
+      throw const ApiException(
+        statusCode: 400,
+        error: ApiError(
+          code: ApiErrorCodes.validationError,
+          message: 'Default Station was not found.',
+        ),
+      );
+    }
+    return station;
+  }
+
+  ChecklistTemplate _buildFakeTemplate({
+    required String id,
+    required String title,
+    required String? description,
+    required List<StaffRole> assignedRoles,
+    required _FakeStationRecord? station,
+    required ChecklistScheduleType scheduleType,
+    required String? openTime,
+    required String? dueTime,
+    required List<int>? weeklyDays,
+    required List<ChecklistTemplateItemInput> items,
+    required int version,
+    required bool isActive,
+    required DateTime createdAtUtc,
+    required DateTime updatedAtUtc,
+  }) {
+    final trimmedDesc = description?.trim();
+    final roleSet = assignedRoles.toSet();
+    final orderedRoles =
+        StaffRole.values.where(roleSet.contains).toList(growable: false);
+    final sortedDays = scheduleType == ChecklistScheduleType.weekly
+        ? (weeklyDays!.toSet().toList()..sort())
+        : null;
+
+    final builtItems = <ChecklistTemplateItem>[
+      for (var i = 0; i < items.length; i++)
+        ChecklistTemplateItem(
+          id: 'tpl-item-${++_templateItemSequence}',
+          sortOrder: i,
+          label: items[i].label.trim(),
+          itemType: items[i].itemType,
+          measurementUnit: items[i].itemType == ChecklistItemType.measurement
+              ? items[i].measurementUnit!.trim()
+              : null,
+          minValue: items[i].itemType == ChecklistItemType.measurement
+              ? items[i].minValue
+              : null,
+          maxValue: items[i].itemType == ChecklistItemType.measurement
+              ? items[i].maxValue
+              : null,
+          photoRequirement: items[i].photoRequirement,
+          isRequired: items[i].isRequired,
+        ),
+    ];
+
+    return ChecklistTemplate(
+      id: id,
+      title: title.trim(),
+      description:
+          (trimmedDesc == null || trimmedDesc.isEmpty) ? null : trimmedDesc,
+      assignedRoles: orderedRoles,
+      defaultStationId: station?.id,
+      defaultStationName: station?.name,
+      scheduleType: scheduleType,
+      openTime: scheduleType.requiresTimeWindow ? openTime?.trim() : null,
+      dueTime: scheduleType.requiresTimeWindow ? dueTime?.trim() : null,
+      weeklyDays: sortedDays,
+      version: version,
+      isActive: isActive,
+      items: builtItems,
+      createdAtUtc: createdAtUtc,
+      updatedAtUtc: updatedAtUtc,
     );
   }
 

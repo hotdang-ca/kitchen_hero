@@ -715,5 +715,171 @@ void main() {
         ]),
       );
     });
+
+    test(
+        'checklist template methods call /api/v1/checklists/templates '
+        'endpoints with expected HTTP verbs, query params, and payloads',
+        () async {
+      final seenRequests = <String>[];
+      final now = DateTime.utc(2026, 12, 9, 14);
+      final v1 = ChecklistTemplate(
+        id: 'tpl-1',
+        title: 'Opening Kitchen',
+        assignedRoles: const <StaffRole>[StaffRole.cook],
+        scheduleType: ChecklistScheduleType.daily,
+        openTime: '06:30',
+        dueTime: '09:00',
+        version: 1,
+        isActive: true,
+        items: const <ChecklistTemplateItem>[
+          ChecklistTemplateItem(
+            id: 'item-1',
+            sortOrder: 0,
+            label: 'Cooler temp',
+            itemType: ChecklistItemType.measurement,
+            measurementUnit: '°C',
+            minValue: 0,
+            maxValue: 4,
+            photoRequirement: ChecklistPhotoRequirement.required,
+            isRequired: true,
+          ),
+        ],
+        createdAtUtc: now,
+        updatedAtUtc: now,
+      );
+      final v2 = ChecklistTemplate(
+        id: 'tpl-1',
+        title: 'Opening Kitchen v2',
+        assignedRoles: const <StaffRole>[StaffRole.cook],
+        scheduleType: ChecklistScheduleType.daily,
+        openTime: '06:30',
+        dueTime: '09:00',
+        version: 2,
+        isActive: true,
+        items: v1.items,
+        createdAtUtc: now,
+        updatedAtUtc: now.add(const Duration(minutes: 5)),
+      );
+      final archived = ChecklistTemplate(
+        id: 'tpl-1',
+        title: 'Opening Kitchen v2',
+        assignedRoles: const <StaffRole>[StaffRole.cook],
+        scheduleType: ChecklistScheduleType.daily,
+        openTime: '06:30',
+        dueTime: '09:00',
+        version: 2,
+        isActive: false,
+        items: v1.items,
+        createdAtUtc: now,
+        updatedAtUtc: now.add(const Duration(minutes: 10)),
+      );
+
+      final client = MockClient((request) async {
+        final querySuffix = request.url.hasQuery ? '?${request.url.query}' : '';
+        seenRequests.add('${request.method} ${request.url.path}$querySuffix');
+        expect(request.headers['authorization'], 'Bearer admin-token');
+
+        if (request.method == 'POST' &&
+            request.url.path == checklistTemplatesPath) {
+          return http.Response(jsonEncode(v1.toJson()), HttpStatus.created);
+        }
+        if (request.method == 'GET' &&
+            request.url.path == checklistTemplatesPath) {
+          return http.Response(
+            jsonEncode(
+              ChecklistTemplateListResponse(
+                templates: <ChecklistTemplate>[v1],
+              ).toJson(),
+            ),
+            HttpStatus.ok,
+          );
+        }
+        if (request.method == 'GET' &&
+            request.url.path == checklistTemplatePath('tpl-1')) {
+          return http.Response(jsonEncode(v1.toJson()), HttpStatus.ok);
+        }
+        if (request.method == 'PUT' &&
+            request.url.path == checklistTemplatePath('tpl-1')) {
+          return http.Response(jsonEncode(v2.toJson()), HttpStatus.ok);
+        }
+        if (request.method == 'POST' &&
+            request.url.path == checklistTemplateDeactivatePath('tpl-1')) {
+          return http.Response(jsonEncode(archived.toJson()), HttpStatus.ok);
+        }
+        if (request.method == 'POST' &&
+            request.url.path == checklistTemplateReactivatePath('tpl-1')) {
+          return http.Response(jsonEncode(v2.toJson()), HttpStatus.ok);
+        }
+        return http.Response('not found', HttpStatus.notFound);
+      });
+
+      final transport = HttpKitchenHeroTransport(
+        baseUrl: Uri.parse('http://localhost:8080'),
+        httpClient: client,
+      );
+
+      final created = await transport.createChecklistTemplate(
+        accessToken: 'admin-token',
+        request: CreateChecklistTemplateRequest(
+          title: 'Opening Kitchen',
+          assignedRoles: const <StaffRole>[StaffRole.cook],
+          scheduleType: ChecklistScheduleType.daily,
+          openTime: '06:30',
+          dueTime: '09:00',
+          items: <ChecklistTemplateItemInput>[v1.items.first.toInput()],
+        ),
+      );
+      expect(created, equals(v1));
+
+      final listedAll = await transport.listChecklistTemplates(
+        token: 'admin-token',
+        includeInactive: true,
+      );
+      expect(listedAll, equals(<ChecklistTemplate>[v1]));
+
+      final fetched = await transport.fetchChecklistTemplate(
+        token: 'admin-token',
+        templateId: 'tpl-1',
+      );
+      expect(fetched, equals(v1));
+
+      final updated = await transport.updateChecklistTemplate(
+        accessToken: 'admin-token',
+        templateId: 'tpl-1',
+        request: UpdateChecklistTemplateRequest(
+          title: 'Opening Kitchen v2',
+          assignedRoles: const <StaffRole>[StaffRole.cook],
+          scheduleType: ChecklistScheduleType.daily,
+          openTime: '06:30',
+          dueTime: '09:00',
+          items: <ChecklistTemplateItemInput>[v1.items.first.toInput()],
+        ),
+      );
+      expect(updated.version, 2);
+
+      final deactivated = await transport.deactivateChecklistTemplate(
+        accessToken: 'admin-token',
+        templateId: 'tpl-1',
+      );
+      expect(deactivated.isActive, isFalse);
+
+      final reactivated = await transport.reactivateChecklistTemplate(
+        accessToken: 'admin-token',
+        templateId: 'tpl-1',
+      );
+      expect(reactivated.isActive, isTrue);
+
+      expect(
+        seenRequests,
+        equals(<String>[
+          'POST /api/v1/checklists/templates',
+          'GET /api/v1/checklists/templates?includeInactive=true',
+          'GET /api/v1/checklists/templates/tpl-1',
+          'PUT /api/v1/checklists/templates/tpl-1',
+          'POST /api/v1/checklists/templates/tpl-1/deactivate',
+          'POST /api/v1/checklists/templates/tpl-1/reactivate',
+        ]),
+      );
+    });
   });
 }

@@ -15,6 +15,14 @@ import '../../routes/api/v1/auth/login.dart' as auth_login_route;
 import '../../routes/api/v1/auth/logout.dart' as auth_logout_route;
 import '../../routes/api/v1/auth/me.dart' as auth_me_route;
 import '../../routes/api/v1/auth/refresh.dart' as auth_refresh_route;
+import '../../routes/api/v1/checklists/templates/[id]/deactivate.dart'
+    as checklist_template_deactivate_route;
+import '../../routes/api/v1/checklists/templates/[id]/index.dart'
+    as checklist_template_by_id_route;
+import '../../routes/api/v1/checklists/templates/[id]/reactivate.dart'
+    as checklist_template_reactivate_route;
+import '../../routes/api/v1/checklists/templates/index.dart'
+    as checklist_templates_route;
 import '../../routes/api/v1/health/live.dart' as health_live_route;
 import '../../routes/api/v1/health/ready.dart' as health_ready_route;
 import '../../routes/api/v1/media/[id]/content.dart' as media_content_route;
@@ -134,6 +142,22 @@ class ApiTestHarness {
     'api/v1/auth/refresh.dart': (
       path: '/api/v1/auth/refresh',
       handler: auth_refresh_route.onRequest,
+    ),
+    'api/v1/checklists/templates/index.dart': (
+      path: '/api/v1/checklists/templates',
+      handler: checklist_templates_route.onRequest,
+    ),
+    'api/v1/checklists/templates/[id]/index.dart': (
+      path: '/api/v1/checklists/templates/<id>',
+      handler: checklist_template_by_id_route.onRequest,
+    ),
+    'api/v1/checklists/templates/[id]/deactivate.dart': (
+      path: '/api/v1/checklists/templates/<id>/deactivate',
+      handler: checklist_template_deactivate_route.onRequest,
+    ),
+    'api/v1/checklists/templates/[id]/reactivate.dart': (
+      path: '/api/v1/checklists/templates/<id>/reactivate',
+      handler: checklist_template_reactivate_route.onRequest,
     ),
     'api/v1/health/live.dart': (
       path: '/api/v1/health/live',
