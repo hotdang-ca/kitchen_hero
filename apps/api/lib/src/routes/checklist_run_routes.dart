@@ -209,3 +209,97 @@ UpdateChecklistRunItemRequest _parseUpdateRunItemPayload(
     note: rawNote as String?,
   );
 }
+
+Future<Response> handleChecklistRunItemPhotos(
+  RequestContext context,
+  String runId,
+  String itemId,
+) async {
+  return switch (context.request.method) {
+    HttpMethod.get => _handleListItemPhotos(context, runId, itemId),
+    HttpMethod.post => _handleAttachItemPhoto(context, runId, itemId),
+    _ => apiErrorResponse(
+        statusCode: HttpStatus.methodNotAllowed,
+        code: ApiErrorCodes.methodNotAllowed,
+        message: 'Method ${context.request.method.value} is not allowed.',
+      ),
+  };
+}
+
+Future<Response> _handleListItemPhotos(
+  RequestContext context,
+  String runId,
+  String itemId,
+) async {
+  return withAuthenticatedPrincipal(
+    context,
+    (authenticatedContext, principal) async {
+      final dependencies = authenticatedContext.read<ApiDependencies>();
+      final response = await dependencies.checklistRunService.listItemPhotos(
+        principal: principal,
+        runId: runId,
+        itemId: itemId,
+      );
+      return Response.json(body: response.toJson());
+    },
+  );
+}
+
+Future<Response> _handleAttachItemPhoto(
+  RequestContext context,
+  String runId,
+  String itemId,
+) async {
+  return withActingStaff(
+    context,
+    (authenticatedContext, attribution) async {
+      final body = await readJsonObjectBody(authenticatedContext);
+      if (body.error != null) return body.error!;
+
+      final rawMediaId = body.json!['mediaObjectId'];
+      if (rawMediaId is! String || rawMediaId.trim().isEmpty) {
+        throw ChecklistException.validation(
+          'Field "mediaObjectId" must be a non-empty string.',
+        );
+      }
+
+      final dependencies = authenticatedContext.read<ApiDependencies>();
+      final detail = await dependencies.checklistRunService.attachItemPhoto(
+        attribution: attribution,
+        runId: runId,
+        itemId: itemId,
+        request: AttachChecklistRunItemPhotoRequest(
+          mediaObjectId: rawMediaId.trim(),
+        ),
+      );
+      return Response.json(
+        statusCode: HttpStatus.created,
+        body: detail.toJson(),
+      );
+    },
+  );
+}
+
+Future<Response> handleChecklistRunItemPhotoById(
+  RequestContext context,
+  String runId,
+  String itemId,
+  String photoId,
+) async {
+  final rejected = rejectUnlessMethod(context, HttpMethod.delete);
+  if (rejected != null) return rejected;
+
+  return withActingStaff(
+    context,
+    (authenticatedContext, attribution) async {
+      final dependencies = authenticatedContext.read<ApiDependencies>();
+      final detail = await dependencies.checklistRunService.removeItemPhoto(
+        attribution: attribution,
+        runId: runId,
+        itemId: itemId,
+        photoId: photoId,
+      );
+      return Response.json(body: detail.toJson());
+    },
+  );
+}

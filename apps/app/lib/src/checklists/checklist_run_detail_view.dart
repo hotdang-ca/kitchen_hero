@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:kitchen_hero_app/src/checklists/checklist_item_photo_gallery.dart';
 import 'package:kitchen_hero_app/src/realtime/realtime_connection_controller.dart';
 import 'package:kitchen_hero_shared/kitchen_hero_shared.dart';
 import 'package:material_ui/material_ui.dart';
@@ -68,6 +69,7 @@ class ChecklistRunDetailView extends StatefulWidget {
     this.actingStaffToken,
     this.isPriorDay = false,
     this.readOnly = false,
+    this.shrinkWrap = false,
     this.onClose,
     this.onInteractionBlocked,
     this.itemAttachmentBuilder,
@@ -80,6 +82,7 @@ class ChecklistRunDetailView extends StatefulWidget {
   final String runId;
   final bool isPriorDay;
   final bool readOnly;
+  final bool shrinkWrap;
   final VoidCallback? onClose;
 
   /// Optional callback invoked when a Staff Member taps an interactive control
@@ -101,6 +104,7 @@ class _ChecklistRunDetailViewState extends State<ChecklistRunDetailView> {
   bool _loading = true;
   String? _errorMessage;
   final Set<String> _mutatingItemIds = <String>{};
+  final Map<String, String> _itemErrors = <String, String>{};
 
   bool _auditLogExpanded = false;
   bool _auditLogLoading = false;
@@ -250,6 +254,7 @@ class _ChecklistRunDetailViewState extends State<ChecklistRunDetailView> {
 
     setState(() {
       _mutatingItemIds.add(item.id);
+      _itemErrors.remove(item.id);
       _errorMessage = null;
     });
 
@@ -265,6 +270,7 @@ class _ChecklistRunDetailViewState extends State<ChecklistRunDetailView> {
       setState(() {
         _detail = updated;
         _mutatingItemIds.remove(item.id);
+        _itemErrors.remove(item.id);
         _errorMessage = null;
       });
       if (_auditLogExpanded) {
@@ -274,6 +280,7 @@ class _ChecklistRunDetailViewState extends State<ChecklistRunDetailView> {
       if (!mounted) return;
       setState(() {
         _mutatingItemIds.remove(item.id);
+        _itemErrors[item.id] = error.error.message;
         _errorMessage = error.error.message;
       });
     }
@@ -336,160 +343,199 @@ class _ChecklistRunDetailViewState extends State<ChecklistRunDetailView> {
     );
   }
 
+  void _handlePhotoDetailUpdated(String itemId, ChecklistRunDetail updated) {
+    if (!mounted) return;
+    setState(() {
+      _detail = updated;
+      _itemErrors.remove(itemId);
+      _errorMessage = null;
+    });
+    if (_auditLogExpanded) {
+      unawaited(_loadAuditLog(showSpinner: false));
+    }
+  }
+
+  Widget? _buildItemAttachmentSlot(
+    BuildContext context,
+    ChecklistRunItem item,
+  ) {
+    final customBuilder = widget.itemAttachmentBuilder;
+    if (customBuilder != null) {
+      return customBuilder(context, item, _isLockedReadOnly);
+    }
+    if (item.photoRequirement == ChecklistPhotoRequirement.none) {
+      return null;
+    }
+    return ChecklistItemPhotoGallery(
+      transport: widget.transport,
+      authToken: widget.authToken,
+      actingStaffToken: widget.actingStaffToken,
+      runId: widget.runId,
+      item: item,
+      isLocked: _isLockedReadOnly,
+      promptOnInteract: _promptOnInteract,
+      onInteractionBlocked: widget.onInteractionBlocked,
+      onDetailUpdated: (updated) => _handlePhotoDetailUpdated(item.id, updated),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final detail = _detail;
 
+    final content = ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 960),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 12,
+            runSpacing: 12,
+            children: <Widget>[
+              if (widget.onClose != null)
+                SizedBox(
+                  height: 56,
+                  child: OutlinedButton.icon(
+                    key: const Key('close_run_detail_button'),
+                    onPressed: widget.onClose,
+                    icon: const Icon(Icons.arrow_back),
+                    label: const Text('Back to Checklists'),
+                  ),
+                ),
+              SizedBox(
+                height: 56,
+                child: OutlinedButton.icon(
+                  key: const Key('run_detail_refresh_button'),
+                  onPressed: _loading
+                      ? null
+                      : () {
+                          unawaited(_loadDetail(showSpinner: true));
+                          if (_auditLogExpanded) {
+                            unawaited(_loadAuditLog(showSpinner: true));
+                          }
+                        },
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('Refresh'),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          if (_errorMessage != null) ...<Widget>[
+            Card(
+              key: const Key('run_detail_error'),
+              color: theme.colorScheme.errorContainer,
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Text(
+                  _errorMessage!,
+                  style: TextStyle(
+                    color: theme.colorScheme.onErrorContainer,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
+          if (_loading && detail == null)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 48),
+              child: Center(child: CircularProgressIndicator()),
+            )
+          else if (detail != null) ...<Widget>[
+            _buildRunHeaderCard(theme, detail.run),
+            if (widget.isPriorDay) ...<Widget>[
+              const SizedBox(height: 12),
+              Card(
+                key: const Key('run_detail_prior_day_banner'),
+                color: theme.colorScheme.secondaryContainer,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 12,
+                  ),
+                  child: Row(
+                    children: <Widget>[
+                      Icon(
+                        Icons.lock_outline,
+                        color: theme.colorScheme.onSecondaryContainer,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          detail.run.status.isCompleted
+                              ? 'Completed Checklist Run from prior '
+                                  'business day '
+                                  '(${detail.run.scheduledDate}) — locked '
+                                  'read-only.'
+                              : 'Viewing prior business day '
+                                  '(${detail.run.scheduledDate}) — '
+                                  'read-only.',
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: theme.colorScheme.onSecondaryContainer,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+            const SizedBox(height: 16),
+            ...detail.items.map(
+              (item) => Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: ChecklistRunItemCard(
+                  item: item,
+                  isLocked: _isLockedReadOnly,
+                  isSaving: _mutatingItemIds.contains(item.id),
+                  inlineError: _itemErrors[item.id],
+                  attachmentSlot: _buildItemAttachmentSlot(context, item),
+                  onCheck: () => _updateItem(
+                    item,
+                    UpdateChecklistRunItemRequest(
+                      state: ChecklistRunItemState.checked,
+                      note: item.note,
+                    ),
+                  ),
+                  onMeasure: (reading) => _updateItem(
+                    item,
+                    UpdateChecklistRunItemRequest(
+                      state: ChecklistRunItemState.measured,
+                      measurementValue: reading,
+                      note: item.note,
+                    ),
+                  ),
+                  onUncheck: () => _updateItem(
+                    item,
+                    const UpdateChecklistRunItemRequest(
+                      state: ChecklistRunItemState.pending,
+                    ),
+                  ),
+                  onMarkNa: () => _openMarkNaDialog(item),
+                  onEditNote: () => _openNoteDialog(item),
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            _buildAuditLogPanel(theme),
+          ],
+        ],
+      ),
+    );
+
+    if (widget.shrinkWrap) {
+      return content;
+    }
+
     return Align(
       alignment: Alignment.topCenter,
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(24),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 960),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              Wrap(
-                alignment: WrapAlignment.spaceBetween,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: 12,
-                runSpacing: 12,
-                children: <Widget>[
-                  if (widget.onClose != null)
-                    SizedBox(
-                      height: 56,
-                      child: OutlinedButton.icon(
-                        key: const Key('close_run_detail_button'),
-                        onPressed: widget.onClose,
-                        icon: const Icon(Icons.arrow_back),
-                        label: const Text('Back to Checklists'),
-                      ),
-                    ),
-                  SizedBox(
-                    height: 56,
-                    child: OutlinedButton.icon(
-                      key: const Key('run_detail_refresh_button'),
-                      onPressed: _loading
-                          ? null
-                          : () {
-                              unawaited(_loadDetail(showSpinner: true));
-                              if (_auditLogExpanded) {
-                                unawaited(_loadAuditLog(showSpinner: true));
-                              }
-                            },
-                      icon: const Icon(Icons.refresh),
-                      label: const Text('Refresh'),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              if (_errorMessage != null) ...<Widget>[
-                Card(
-                  key: const Key('run_detail_error'),
-                  color: theme.colorScheme.errorContainer,
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Text(
-                      _errorMessage!,
-                      style: TextStyle(
-                        color: theme.colorScheme.onErrorContainer,
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-              ],
-              if (_loading && detail == null)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 48),
-                  child: Center(child: CircularProgressIndicator()),
-                )
-              else if (detail != null) ...<Widget>[
-                _buildRunHeaderCard(theme, detail.run),
-                if (widget.isPriorDay) ...<Widget>[
-                  const SizedBox(height: 12),
-                  Card(
-                    key: const Key('run_detail_prior_day_banner'),
-                    color: theme.colorScheme.secondaryContainer,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 12,
-                      ),
-                      child: Row(
-                        children: <Widget>[
-                          Icon(
-                            Icons.lock_outline,
-                            color: theme.colorScheme.onSecondaryContainer,
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Text(
-                              detail.run.status.isCompleted
-                                  ? 'Completed Checklist Run from prior '
-                                      'business day '
-                                      '(${detail.run.scheduledDate}) — locked '
-                                      'read-only.'
-                                  : 'Viewing prior business day '
-                                      '(${detail.run.scheduledDate}) — '
-                                      'read-only.',
-                              style: theme.textTheme.bodyMedium?.copyWith(
-                                color: theme.colorScheme.onSecondaryContainer,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 16),
-                ...detail.items.map(
-                  (item) => Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
-                    child: ChecklistRunItemCard(
-                      item: item,
-                      isLocked: _isLockedReadOnly,
-                      isSaving: _mutatingItemIds.contains(item.id),
-                      attachmentSlot: widget.itemAttachmentBuilder?.call(
-                        context,
-                        item,
-                        _isLockedReadOnly,
-                      ),
-                      onCheck: () => _updateItem(
-                        item,
-                        UpdateChecklistRunItemRequest(
-                          state: ChecklistRunItemState.checked,
-                          note: item.note,
-                        ),
-                      ),
-                      onMeasure: (reading) => _updateItem(
-                        item,
-                        UpdateChecklistRunItemRequest(
-                          state: ChecklistRunItemState.measured,
-                          measurementValue: reading,
-                          note: item.note,
-                        ),
-                      ),
-                      onUncheck: () => _updateItem(
-                        item,
-                        const UpdateChecklistRunItemRequest(
-                          state: ChecklistRunItemState.pending,
-                        ),
-                      ),
-                      onMarkNa: () => _openMarkNaDialog(item),
-                      onEditNote: () => _openNoteDialog(item),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                _buildAuditLogPanel(theme),
-              ],
-            ],
-          ),
-        ),
+        child: content,
       ),
     );
   }
@@ -707,6 +753,7 @@ class ChecklistRunItemCard extends StatefulWidget {
     required this.onUncheck,
     required this.onMarkNa,
     required this.onEditNote,
+    this.inlineError,
     this.attachmentSlot,
     super.key,
   });
@@ -719,6 +766,7 @@ class ChecklistRunItemCard extends StatefulWidget {
   final VoidCallback onUncheck;
   final VoidCallback onMarkNa;
   final VoidCallback onEditNote;
+  final String? inlineError;
   final Widget? attachmentSlot;
 
   @override
@@ -919,6 +967,25 @@ class _ChecklistRunItemCardState extends State<ChecklistRunItemCard> {
             if (widget.attachmentSlot != null) ...<Widget>[
               const SizedBox(height: 12),
               widget.attachmentSlot!,
+            ],
+            if (widget.inlineError != null) ...<Widget>[
+              const SizedBox(height: 10),
+              Container(
+                key: Key('item_inline_error_${item.id}'),
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.errorContainer,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  widget.inlineError!,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onErrorContainer,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
             ],
             if (!widget.isLocked) ...<Widget>[
               const SizedBox(height: 14),

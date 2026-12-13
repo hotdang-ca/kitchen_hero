@@ -2656,6 +2656,20 @@ class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
       );
     }
 
+    if (currentItem.photoRequirement == ChecklistPhotoRequirement.required &&
+        (request.state == ChecklistRunItemState.checked ||
+            request.state == ChecklistRunItemState.measured) &&
+        currentItem.photos.isEmpty) {
+      throw const ApiException(
+        statusCode: 409,
+        error: ApiError(
+          code: ApiErrorCodes.photoRequired,
+          message:
+              'At least one photo is required before completing this item.',
+        ),
+      );
+    }
+
     final nowUtc = fakeNowUtc.add(Duration(seconds: ++_eventSequence));
     final trimmedNote = request.note?.trim();
     final normalizedNote =
@@ -2698,6 +2712,7 @@ class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
       updatedAtStationId: stationId,
       updatedAtStationName: stationName,
       updatedAtUtc: nowUtc,
+      photos: currentItem.photos,
     );
 
     final updatedItems = List<ChecklistRunItem>.of(existing.items);
@@ -2869,6 +2884,463 @@ class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
     }
     return List<ChecklistItemEvent>.unmodifiable(
       events.where((e) => e.runItemId == trimmedItemId),
+    );
+  }
+
+  @override
+  Future<List<ChecklistRunItemPhoto>> listChecklistRunItemPhotos({
+    required String token,
+    required String runId,
+    required String itemId,
+  }) async {
+    final detail = await fetchChecklistRun(token: token, runId: runId);
+    final item = detail.items.where((i) => i.id == itemId).firstOrNull;
+    if (item == null) {
+      throw const ApiException(
+        statusCode: 404,
+        error: ApiError(
+          code: ApiErrorCodes.notFound,
+          message: 'Checklist Run item not found.',
+        ),
+      );
+    }
+    return item.photos;
+  }
+
+  @override
+  Future<ChecklistRunDetail> attachChecklistRunItemPhoto({
+    required String token,
+    required String runId,
+    required String itemId,
+    required AttachChecklistRunItemPhotoRequest request,
+    String? actingStaffToken,
+  }) async {
+    final acting = await _resolveActingStaff(
+      token: token,
+      actingStaffToken: actingStaffToken,
+    );
+    final existing = _runsById[runId];
+    if (existing == null) {
+      throw const ApiException(
+        statusCode: 404,
+        error: ApiError(
+          code: ApiErrorCodes.notFound,
+          message: 'Checklist Run not found.',
+        ),
+      );
+    }
+
+    final isPrivileged = acting.staff.hasAnyRole(
+      const <StaffRole>[StaffRole.admin, StaffRole.manager],
+    );
+    if (!isPrivileged && !acting.staff.hasAnyRole(existing.run.assignedRoles)) {
+      throw const ApiException(
+        statusCode: 403,
+        error: ApiError(
+          code: ApiErrorCodes.forbidden,
+          message: 'Your assigned Roles do not permit attaching photos on '
+              'this Checklist Run.',
+        ),
+      );
+    }
+
+    if (existing.run.status.isCompleted &&
+        existing.run.scheduledDate.compareTo(fakeTodayBistroDate) < 0) {
+      throw const ApiException(
+        statusCode: 409,
+        error: ApiError(
+          code: ApiErrorCodes.checklistRunLocked,
+          message:
+              'Completed Checklist Runs from prior business days are locked '
+              'read-only.',
+        ),
+      );
+    }
+
+    final itemIndex = existing.items.indexWhere((i) => i.id == itemId);
+    if (itemIndex == -1) {
+      throw const ApiException(
+        statusCode: 404,
+        error: ApiError(
+          code: ApiErrorCodes.notFound,
+          message: 'Checklist Run item not found.',
+        ),
+      );
+    }
+
+    final currentItem = existing.items[itemIndex];
+    if (currentItem.photoRequirement == ChecklistPhotoRequirement.none) {
+      throw const ApiException(
+        statusCode: 400,
+        error: ApiError(
+          code: ApiErrorCodes.validationError,
+          message: 'This Checklist Run item does not accept photo attachments.',
+        ),
+      );
+    }
+
+    final media = _mediaById[request.mediaObjectId];
+    if (media == null) {
+      throw const ApiException(
+        statusCode: 404,
+        error: ApiError(
+          code: ApiErrorCodes.notFound,
+          message: 'Media object not found.',
+        ),
+      );
+    }
+    if (!media.summary.contentType.isImage) {
+      throw const ApiException(
+        statusCode: 400,
+        error: ApiError(
+          code: ApiErrorCodes.validationError,
+          message:
+              'Only image media objects (JPEG, PNG, or WebP) can be attached '
+              'as Checklist Run item photos.',
+        ),
+      );
+    }
+
+    if (currentItem.photos
+        .any((photo) => photo.mediaObjectId == request.mediaObjectId)) {
+      throw const ApiException(
+        statusCode: 409,
+        error: ApiError(
+          code: ApiErrorCodes.conflict,
+          message: 'This photo is already attached to the Checklist Run item.',
+        ),
+      );
+    }
+    if (currentItem.photos.length >= maxChecklistRunItemPhotos) {
+      throw const ApiException(
+        statusCode: 409,
+        error: ApiError(
+          code: ApiErrorCodes.photoLimitExceeded,
+          message:
+              'Cannot attach more than $maxChecklistRunItemPhotos photos to a '
+              'single Checklist Run item.',
+        ),
+      );
+    }
+
+    final nowUtc = fakeNowUtc.add(Duration(seconds: ++_eventSequence));
+    final photo = ChecklistRunItemPhoto(
+      id: 'item-photo-${++_eventSequence}',
+      runItemId: itemId,
+      mediaObjectId: media.summary.id,
+      contentType: media.summary.contentType,
+      byteSize: media.summary.byteSize,
+      downloadUrl: media.summary.downloadUrl,
+      attachedByStaffMemberId: acting.staff.id,
+      attachedByStaffMemberName: acting.staff.displayName,
+      attachedAtStationId: acting.stationId,
+      attachedAtStationName: acting.stationName,
+      attachedAtUtc: nowUtc,
+    );
+
+    final updatedItem = ChecklistRunItem(
+      id: currentItem.id,
+      runId: currentItem.runId,
+      templateItemId: currentItem.templateItemId,
+      sortOrder: currentItem.sortOrder,
+      label: currentItem.label,
+      itemType: currentItem.itemType,
+      measurementUnit: currentItem.measurementUnit,
+      minValue: currentItem.minValue,
+      maxValue: currentItem.maxValue,
+      photoRequirement: currentItem.photoRequirement,
+      isRequired: currentItem.isRequired,
+      state: currentItem.state,
+      measurementValue: currentItem.measurementValue,
+      isOutOfRange: currentItem.isOutOfRange,
+      note: currentItem.note,
+      naReason: currentItem.naReason,
+      updatedByStaffMemberId: currentItem.updatedByStaffMemberId,
+      updatedByStaffMemberName: currentItem.updatedByStaffMemberName,
+      updatedAtStationId: currentItem.updatedAtStationId,
+      updatedAtStationName: currentItem.updatedAtStationName,
+      updatedAtUtc: currentItem.updatedAtUtc,
+      photos: List<ChecklistRunItemPhoto>.unmodifiable(
+        <ChecklistRunItemPhoto>[...currentItem.photos, photo],
+      ),
+    );
+    final updatedItems = List<ChecklistRunItem>.of(existing.items);
+    updatedItems[itemIndex] = updatedItem;
+
+    final updatedDetail = ChecklistRunDetail(
+      run: existing.run,
+      items: List<ChecklistRunItem>.unmodifiable(updatedItems),
+    );
+    _runsById[runId] = updatedDetail;
+
+    _runEventsByRunId.putIfAbsent(runId, () => <ChecklistItemEvent>[]).add(
+          ChecklistItemEvent(
+            id: 'item-evt-${++_eventSequence}',
+            runId: runId,
+            runItemId: itemId,
+            itemLabel: currentItem.label,
+            eventType: ChecklistItemEventType.photoAdded,
+            mediaObjectId: media.summary.id,
+            staffMemberId: acting.staff.id,
+            staffMemberName: acting.staff.displayName,
+            stationId: acting.stationId,
+            stationName: acting.stationName,
+            occurredAtUtc: nowUtc,
+          ),
+        );
+
+    broadcastRealtimeEvent(
+      RealtimeEventEnvelope(
+        id: 'ws-evt-${++_eventSequence}',
+        topic: EventTopic.checklists,
+        eventType: RealtimeEventTypes.checklistItemUpdated,
+        timestampUtc: nowUtc,
+        payload: <String, Object?>{
+          'runId': runId,
+          'itemId': itemId,
+          'runTitle': existing.run.title,
+          'runStatus': existing.run.status.wireValue,
+          'eventType': ChecklistItemEventType.photoAdded.wireValue,
+          'mediaObjectId': media.summary.id,
+          'photoCount': updatedItem.photos.length,
+          'staffMemberId': acting.staff.id,
+          'staffMemberName': acting.staff.displayName,
+          if (acting.stationId != null) 'stationId': acting.stationId,
+          'occurredAtUtc': nowUtc.toIso8601String(),
+        },
+      ),
+    );
+
+    return updatedDetail;
+  }
+
+  @override
+  Future<ChecklistRunDetail> removeChecklistRunItemPhoto({
+    required String token,
+    required String runId,
+    required String itemId,
+    required String photoId,
+    String? actingStaffToken,
+  }) async {
+    final acting = await _resolveActingStaff(
+      token: token,
+      actingStaffToken: actingStaffToken,
+    );
+    final existing = _runsById[runId];
+    if (existing == null) {
+      throw const ApiException(
+        statusCode: 404,
+        error: ApiError(
+          code: ApiErrorCodes.notFound,
+          message: 'Checklist Run not found.',
+        ),
+      );
+    }
+
+    final isPrivileged = acting.staff.hasAnyRole(
+      const <StaffRole>[StaffRole.admin, StaffRole.manager],
+    );
+    if (!isPrivileged && !acting.staff.hasAnyRole(existing.run.assignedRoles)) {
+      throw const ApiException(
+        statusCode: 403,
+        error: ApiError(
+          code: ApiErrorCodes.forbidden,
+          message: 'Your assigned Roles do not permit removing photos on '
+              'this Checklist Run.',
+        ),
+      );
+    }
+
+    if (existing.run.status.isCompleted &&
+        existing.run.scheduledDate.compareTo(fakeTodayBistroDate) < 0) {
+      throw const ApiException(
+        statusCode: 409,
+        error: ApiError(
+          code: ApiErrorCodes.checklistRunLocked,
+          message:
+              'Completed Checklist Runs from prior business days are locked '
+              'read-only.',
+        ),
+      );
+    }
+
+    final itemIndex = existing.items.indexWhere((i) => i.id == itemId);
+    if (itemIndex == -1) {
+      throw const ApiException(
+        statusCode: 404,
+        error: ApiError(
+          code: ApiErrorCodes.notFound,
+          message: 'Checklist Run item not found.',
+        ),
+      );
+    }
+
+    final currentItem = existing.items[itemIndex];
+    final targetPhoto =
+        currentItem.photos.where((p) => p.id == photoId).firstOrNull;
+    if (targetPhoto == null) {
+      throw const ApiException(
+        statusCode: 404,
+        error: ApiError(
+          code: ApiErrorCodes.notFound,
+          message: 'Checklist Run item photo not found.',
+        ),
+      );
+    }
+
+    if (currentItem.photoRequirement == ChecklistPhotoRequirement.required &&
+        (currentItem.state == ChecklistRunItemState.checked ||
+            currentItem.state == ChecklistRunItemState.measured) &&
+        currentItem.photos.length <= 1) {
+      throw const ApiException(
+        statusCode: 409,
+        error: ApiError(
+          code: ApiErrorCodes.photoRequired,
+          message: 'Cannot remove the final remaining photo while this '
+              'required-photo item is checked or measured.',
+        ),
+      );
+    }
+
+    final nowUtc = fakeNowUtc.add(Duration(seconds: ++_eventSequence));
+    final remainingPhotos = currentItem.photos
+        .where((p) => p.id != photoId)
+        .toList(growable: false);
+    final updatedItem = ChecklistRunItem(
+      id: currentItem.id,
+      runId: currentItem.runId,
+      templateItemId: currentItem.templateItemId,
+      sortOrder: currentItem.sortOrder,
+      label: currentItem.label,
+      itemType: currentItem.itemType,
+      measurementUnit: currentItem.measurementUnit,
+      minValue: currentItem.minValue,
+      maxValue: currentItem.maxValue,
+      photoRequirement: currentItem.photoRequirement,
+      isRequired: currentItem.isRequired,
+      state: currentItem.state,
+      measurementValue: currentItem.measurementValue,
+      isOutOfRange: currentItem.isOutOfRange,
+      note: currentItem.note,
+      naReason: currentItem.naReason,
+      updatedByStaffMemberId: currentItem.updatedByStaffMemberId,
+      updatedByStaffMemberName: currentItem.updatedByStaffMemberName,
+      updatedAtStationId: currentItem.updatedAtStationId,
+      updatedAtStationName: currentItem.updatedAtStationName,
+      updatedAtUtc: currentItem.updatedAtUtc,
+      photos: remainingPhotos,
+    );
+    final updatedItems = List<ChecklistRunItem>.of(existing.items);
+    updatedItems[itemIndex] = updatedItem;
+
+    final updatedDetail = ChecklistRunDetail(
+      run: existing.run,
+      items: List<ChecklistRunItem>.unmodifiable(updatedItems),
+    );
+    _runsById[runId] = updatedDetail;
+
+    _runEventsByRunId.putIfAbsent(runId, () => <ChecklistItemEvent>[]).add(
+          ChecklistItemEvent(
+            id: 'item-evt-${++_eventSequence}',
+            runId: runId,
+            runItemId: itemId,
+            itemLabel: currentItem.label,
+            eventType: ChecklistItemEventType.photoRemoved,
+            mediaObjectId: targetPhoto.mediaObjectId,
+            staffMemberId: acting.staff.id,
+            staffMemberName: acting.staff.displayName,
+            stationId: acting.stationId,
+            stationName: acting.stationName,
+            occurredAtUtc: nowUtc,
+          ),
+        );
+
+    broadcastRealtimeEvent(
+      RealtimeEventEnvelope(
+        id: 'ws-evt-${++_eventSequence}',
+        topic: EventTopic.checklists,
+        eventType: RealtimeEventTypes.checklistItemUpdated,
+        timestampUtc: nowUtc,
+        payload: <String, Object?>{
+          'runId': runId,
+          'itemId': itemId,
+          'runTitle': existing.run.title,
+          'runStatus': existing.run.status.wireValue,
+          'eventType': ChecklistItemEventType.photoRemoved.wireValue,
+          'mediaObjectId': targetPhoto.mediaObjectId,
+          'photoCount': remainingPhotos.length,
+          'staffMemberId': acting.staff.id,
+          'staffMemberName': acting.staff.displayName,
+          if (acting.stationId != null) 'stationId': acting.stationId,
+          'occurredAtUtc': nowUtc.toIso8601String(),
+        },
+      ),
+    );
+
+    return updatedDetail;
+  }
+
+  Future<
+      ({
+        StaffMemberProfile staff,
+        String? stationId,
+        String? stationName,
+      })> _resolveActingStaff({
+    required String token,
+    String? actingStaffToken,
+  }) async {
+    if (token.startsWith(stationDeviceTokenPrefix)) {
+      final station = _requireStationDeviceToken(token);
+      final trimmedActing = actingStaffToken?.trim();
+      if (trimmedActing == null || trimmedActing.isEmpty) {
+        throw const ApiException(
+          statusCode: 403,
+          error: ApiError(
+            code: ApiErrorCodes.actingStaffRequired,
+            message: 'An acting Staff Member PIN verification is required.',
+          ),
+        );
+      }
+      final actingRecord = _actingTokens[trimmedActing];
+      if (actingRecord == null) {
+        throw const ApiException(
+          statusCode: 401,
+          error: ApiError(
+            code: ApiErrorCodes.unauthenticated,
+            message: 'Invalid acting Staff Member token.',
+          ),
+        );
+      }
+      if (actingRecord.stationId != station.id) {
+        throw const ApiException(
+          statusCode: 403,
+          error: ApiError(
+            code: ApiErrorCodes.actingStaffStationMismatch,
+            message: 'Acting Staff Member token does not match this Station.',
+          ),
+        );
+      }
+      final account = _accountsById[actingRecord.staffMemberId];
+      if (account == null || !account.profile.isActive) {
+        throw const ApiException(
+          statusCode: 401,
+          error: ApiError(
+            code: ApiErrorCodes.staffDeactivated,
+            message: 'This Staff Member account has been deactivated.',
+          ),
+        );
+      }
+      return (
+        staff: account.profile,
+        stationId: station.id,
+        stationName: station.name,
+      );
+    }
+    final identity = await fetchCurrentIdentity(accessToken: token);
+    return (
+      staff: identity.staffMember,
+      stationId: null,
+      stationName: null,
     );
   }
 

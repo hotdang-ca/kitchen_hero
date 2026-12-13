@@ -77,6 +77,29 @@ class ChecklistException implements ApiHttpException {
     );
   }
 
+  factory ChecklistException.photoRequired([
+    String message =
+        'At least one photo is required before completing this item.',
+  ]) {
+    return ChecklistException(
+      statusCode: HttpStatus.conflict,
+      code: ApiErrorCodes.photoRequired,
+      message: message,
+    );
+  }
+
+  factory ChecklistException.photoLimitExceeded([
+    String message =
+        'Cannot attach more than $maxChecklistRunItemPhotos photos to a '
+            'single Checklist Run item.',
+  ]) {
+    return ChecklistException(
+      statusCode: HttpStatus.conflict,
+      code: ApiErrorCodes.photoLimitExceeded,
+      message: message,
+    );
+  }
+
   @override
   final int statusCode;
   @override

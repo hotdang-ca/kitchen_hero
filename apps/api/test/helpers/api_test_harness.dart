@@ -34,6 +34,10 @@ import '../../routes/api/v1/checklists/runs/[id]/index.dart'
     as checklist_run_by_id_route;
 import '../../routes/api/v1/checklists/runs/[id]/items/[item_id]/index.dart'
     as checklist_run_item_by_id_route;
+import '../../routes/api/v1/checklists/runs/[id]/items/[item_id]/photos/[photo_id]/index.dart'
+    as checklist_run_item_photo_by_id_route;
+import '../../routes/api/v1/checklists/runs/[id]/items/[item_id]/photos/index.dart'
+    as checklist_run_item_photos_route;
 import '../../routes/api/v1/checklists/runs/index.dart' as checklist_runs_route;
 import '../../routes/api/v1/checklists/templates/[id]/deactivate.dart'
     as checklist_template_deactivate_route;
@@ -206,6 +210,15 @@ class ApiTestHarness {
     'api/v1/checklists/runs/[id]/items/[item_id]/index.dart': (
       path: '/api/v1/checklists/runs/<id>/items/<item_id>',
       handler: checklist_run_item_by_id_route.onRequest,
+    ),
+    'api/v1/checklists/runs/[id]/items/[item_id]/photos/index.dart': (
+      path: '/api/v1/checklists/runs/<id>/items/<item_id>/photos',
+      handler: checklist_run_item_photos_route.onRequest,
+    ),
+    'api/v1/checklists/runs/[id]/items/[item_id]/photos/[photo_id]/index.dart':
+        (
+      path: '/api/v1/checklists/runs/<id>/items/<item_id>/photos/<photo_id>',
+      handler: checklist_run_item_photo_by_id_route.onRequest,
     ),
     'api/v1/checklists/templates/index.dart': (
       path: '/api/v1/checklists/templates',

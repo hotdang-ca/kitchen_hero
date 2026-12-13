@@ -1366,5 +1366,158 @@ void main() {
         ]),
       );
     });
+
+    test(
+        'listChecklistRunItemPhotos, attachChecklistRunItemPhoto, and '
+        'removeChecklistRunItemPhoto wire paths, methods, and Station acting '
+        'headers', () async {
+      final seenRequests = <String>[];
+      final now = DateTime.utc(2026, 7, 6, 14, 30);
+      final photo = ChecklistRunItemPhoto(
+        id: 'photo-1',
+        runItemId: 'item-1',
+        mediaObjectId: 'media-1',
+        contentType: MediaContentType.png,
+        byteSize: 128,
+        downloadUrl: mediaContentPath('media-1'),
+        attachedByStaffMemberId: 'staff-1',
+        attachedByStaffMemberName: 'Sam Cook',
+        attachedAtStationId: 'station-1',
+        attachedAtStationName: 'Main Kitchen',
+        attachedAtUtc: now,
+      );
+      final summary = ChecklistRunSummary(
+        id: 'run-1',
+        templateId: 'tpl-1',
+        templateVersion: 1,
+        title: 'Opening Kitchen',
+        assignedRoles: const <StaffRole>[StaffRole.cook],
+        runType: ChecklistRunType.scheduled,
+        scheduledDate: '2026-07-06',
+        status: ChecklistRunStatus.open,
+        openedAtUtc: DateTime.utc(2026, 7, 6, 13),
+        totalItemsCount: 1,
+        requiredItemsCount: 1,
+        resolvedRequiredItemsCount: 0,
+        createdAtUtc: DateTime.utc(2026, 7, 6, 13),
+        updatedAtUtc: now,
+      );
+      final detailWithPhoto = ChecklistRunDetail(
+        run: summary,
+        items: <ChecklistRunItem>[
+          ChecklistRunItem(
+            id: 'item-1',
+            runId: 'run-1',
+            sortOrder: 0,
+            label: 'Clean grill hood',
+            itemType: ChecklistItemType.checkbox,
+            photoRequirement: ChecklistPhotoRequirement.required,
+            isRequired: true,
+            state: ChecklistRunItemState.pending,
+            isOutOfRange: false,
+            photos: <ChecklistRunItemPhoto>[photo],
+          ),
+        ],
+      );
+      final detailWithoutPhoto = ChecklistRunDetail(
+        run: summary,
+        items: const <ChecklistRunItem>[
+          ChecklistRunItem(
+            id: 'item-1',
+            runId: 'run-1',
+            sortOrder: 0,
+            label: 'Clean grill hood',
+            itemType: ChecklistItemType.checkbox,
+            photoRequirement: ChecklistPhotoRequirement.required,
+            isRequired: true,
+            state: ChecklistRunItemState.pending,
+            isOutOfRange: false,
+          ),
+        ],
+      );
+
+      final client = MockClient((request) async {
+        seenRequests.add('${request.method} ${request.url.path}');
+        if (request.method == 'POST' &&
+            request.url.path == checklistRunItemPhotosPath('run-1', 'item-1')) {
+          expect(request.headers['authorization'], 'Bearer khs_device-1');
+          expect(request.headers[actingStaffTokenHeader], 'acting-jwt-1');
+          final body = jsonDecode(request.body) as Map<String, Object?>;
+          expect(body['mediaObjectId'], 'media-1');
+          return http.Response(
+            jsonEncode(detailWithPhoto.toJson()),
+            HttpStatus.created,
+          );
+        }
+        if (request.method == 'GET' &&
+            request.url.path == checklistRunItemPhotosPath('run-1', 'item-1')) {
+          expect(request.headers['authorization'], 'Bearer khs_device-1');
+          return http.Response(
+            jsonEncode(
+              ChecklistRunItemPhotoListResponse(
+                runId: 'run-1',
+                itemId: 'item-1',
+                photos: <ChecklistRunItemPhoto>[photo],
+              ).toJson(),
+            ),
+            HttpStatus.ok,
+          );
+        }
+        if (request.method == 'DELETE' &&
+            request.url.path ==
+                checklistRunItemPhotoPath('run-1', 'item-1', 'photo-1')) {
+          expect(request.headers['authorization'], 'Bearer khs_device-1');
+          expect(request.headers[actingStaffTokenHeader], 'acting-jwt-1');
+          return http.Response(
+            jsonEncode(detailWithoutPhoto.toJson()),
+            HttpStatus.ok,
+          );
+        }
+        return http.Response('not found', HttpStatus.notFound);
+      });
+
+      final transport = HttpKitchenHeroTransport(
+        baseUrl: Uri.parse('http://localhost:8080'),
+        httpClient: client,
+      );
+
+      final attached = await transport.attachChecklistRunItemPhoto(
+        token: 'khs_device-1',
+        actingStaffToken: 'acting-jwt-1',
+        runId: 'run-1',
+        itemId: 'item-1',
+        request: const AttachChecklistRunItemPhotoRequest(
+          mediaObjectId: 'media-1',
+        ),
+      );
+      expect(attached, equals(detailWithPhoto));
+
+      final listed = await transport.listChecklistRunItemPhotos(
+        token: 'khs_device-1',
+        runId: 'run-1',
+        itemId: 'item-1',
+      );
+      expect(listed, equals(<ChecklistRunItemPhoto>[photo]));
+
+      final removed = await transport.removeChecklistRunItemPhoto(
+        token: 'khs_device-1',
+        actingStaffToken: 'acting-jwt-1',
+        runId: 'run-1',
+        itemId: 'item-1',
+        photoId: 'photo-1',
+      );
+      expect(removed, equals(detailWithoutPhoto));
+
+      expect(
+        seenRequests,
+        equals(<String>[
+          'POST /api/v1/checklists/runs/run-1/items/item-1/photos',
+          'GET /api/v1/checklists/runs/run-1/items/item-1/photos',
+          'DELETE /api/v1/checklists/runs/run-1/items/item-1/photos/photo-1',
+        ]),
+      );
+
+      transport.dispose();
+    });
   });
 }

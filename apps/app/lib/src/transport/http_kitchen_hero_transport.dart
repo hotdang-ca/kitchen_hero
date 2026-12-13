@@ -576,6 +576,55 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
   }
 
   @override
+  Future<List<ChecklistRunItemPhoto>> listChecklistRunItemPhotos({
+    required String token,
+    required String runId,
+    required String itemId,
+  }) async {
+    final json = await _sendJson(
+      method: 'GET',
+      path: checklistRunItemPhotosPath(runId, itemId),
+      accessToken: token,
+    );
+    return ChecklistRunItemPhotoListResponse.fromJson(json).photos;
+  }
+
+  @override
+  Future<ChecklistRunDetail> attachChecklistRunItemPhoto({
+    required String token,
+    required String runId,
+    required String itemId,
+    required AttachChecklistRunItemPhotoRequest request,
+    String? actingStaffToken,
+  }) async {
+    final json = await _sendJson(
+      method: 'POST',
+      path: checklistRunItemPhotosPath(runId, itemId),
+      body: request.toJson(),
+      accessToken: token,
+      actingStaffToken: actingStaffToken,
+    );
+    return ChecklistRunDetail.fromJson(json);
+  }
+
+  @override
+  Future<ChecklistRunDetail> removeChecklistRunItemPhoto({
+    required String token,
+    required String runId,
+    required String itemId,
+    required String photoId,
+    String? actingStaffToken,
+  }) async {
+    final json = await _sendJson(
+      method: 'DELETE',
+      path: checklistRunItemPhotoPath(runId, itemId, photoId),
+      accessToken: token,
+      actingStaffToken: actingStaffToken,
+    );
+    return ChecklistRunDetail.fromJson(json);
+  }
+
+  @override
   void dispose() {
     if (_ownsClient) {
       _httpClient.close();

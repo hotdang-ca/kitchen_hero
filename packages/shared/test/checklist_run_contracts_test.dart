@@ -464,5 +464,82 @@ void main() {
       expect(listRoundTrip, equals(listResp));
       expect(listRoundTrip.hashCode, equals(listResp.hashCode));
     });
+
+    test(
+        'photo path helpers, maxChecklistRunItemPhotos, ChecklistRunItemPhoto, '
+        'AttachChecklistRunItemPhotoRequest, and ChecklistRunItem.photos '
+        'round-trip JSON in UTC', () {
+      expect(maxChecklistRunItemPhotos, equals(10));
+      expect(
+        checklistRunItemPhotosPath('run-1', 'item-2'),
+        equals('/api/v1/checklists/runs/run-1/items/item-2/photos'),
+      );
+      expect(
+        checklistRunItemPhotoPath('run/1', 'item/2', 'photo/3'),
+        equals(
+          '/api/v1/checklists/runs/run%2F1/items/item%2F2/photos/photo%2F3',
+        ),
+      );
+
+      const attachRequest = AttachChecklistRunItemPhotoRequest(
+        mediaObjectId: 'media-1',
+      );
+      final attachRoundTrip = AttachChecklistRunItemPhotoRequest.fromJson(
+        attachRequest.toJson(),
+      );
+      expect(attachRoundTrip, equals(attachRequest));
+      expect(attachRoundTrip.hashCode, equals(attachRequest.hashCode));
+
+      final photo = ChecklistRunItemPhoto(
+        id: 'photo-1',
+        runItemId: 'item-2',
+        mediaObjectId: 'media-1',
+        contentType: MediaContentType.png,
+        byteSize: 4096,
+        downloadUrl: mediaContentPath('media-1'),
+        attachedByStaffMemberId: 'staff-1',
+        attachedByStaffMemberName: 'Sam Cook',
+        attachedAtStationId: 'station-1',
+        attachedAtStationName: 'Main Kitchen',
+        attachedAtUtc: DateTime(2026, 12, 9, 14, 20),
+      );
+      final photoJson = photo.toJson();
+      expect((photoJson['attachedAtUtc']! as String).endsWith('Z'), isTrue);
+      final photoRoundTrip = ChecklistRunItemPhoto.fromJson(photoJson);
+      expect(photoRoundTrip, equals(photo));
+      expect(photoRoundTrip.hashCode, equals(photo.hashCode));
+
+      final photoList = ChecklistRunItemPhotoListResponse(
+        runId: 'run-1',
+        itemId: 'item-2',
+        photos: <ChecklistRunItemPhoto>[photo],
+      );
+      final photoListRoundTrip = ChecklistRunItemPhotoListResponse.fromJson(
+        photoList.toJson(),
+      );
+      expect(photoListRoundTrip, equals(photoList));
+      expect(photoListRoundTrip.hashCode, equals(photoList.hashCode));
+
+      final itemWithPhotos = ChecklistRunItem(
+        id: 'item-2',
+        runId: 'run-1',
+        sortOrder: 1,
+        label: 'Walk-in cooler temp',
+        itemType: ChecklistItemType.measurement,
+        measurementUnit: '°C',
+        minValue: 0,
+        maxValue: 4,
+        photoRequirement: ChecklistPhotoRequirement.required,
+        isRequired: true,
+        state: ChecklistRunItemState.measured,
+        measurementValue: 3.2,
+        isOutOfRange: false,
+        photos: <ChecklistRunItemPhoto>[photo],
+      );
+      final itemRoundTrip = ChecklistRunItem.fromJson(itemWithPhotos.toJson());
+      expect(itemRoundTrip, equals(itemWithPhotos));
+      expect(itemRoundTrip.hashCode, equals(itemWithPhotos.hashCode));
+      expect(itemRoundTrip.photos, hasLength(1));
+    });
   });
 }

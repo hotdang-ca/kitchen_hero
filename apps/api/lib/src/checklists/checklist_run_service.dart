@@ -576,7 +576,8 @@ class ChecklistRunService {
             ri.min_value,
             ri.max_value,
             ri.state,
-            ri.measurement_value
+            ri.measurement_value,
+            ri.photo_requirement
           FROM checklist_run_items ri
           WHERE ri.id = @itemId
             AND ri.run_id = @runId
@@ -601,6 +602,8 @@ class ChecklistRunService {
       final previousState =
           ChecklistRunItemState.fromWireValue(itemRow[6]! as String);
       final previousMeasurementValue = (itemRow[7] as num?)?.toDouble();
+      final photoRequirement =
+          ChecklistPhotoRequirement.fromWireValue(itemRow[8]! as String);
 
       final validationError = validateChecklistRunItemUpdate(
         itemType: itemType,
@@ -608,6 +611,25 @@ class ChecklistRunService {
       );
       if (validationError != null) {
         throw ChecklistException.validation(validationError);
+      }
+
+      if (photoRequirement == ChecklistPhotoRequirement.required &&
+          (request.state == ChecklistRunItemState.checked ||
+              request.state == ChecklistRunItemState.measured)) {
+        final photoCountRows = await session.execute(
+          Sql.named('''
+            SELECT COUNT(*)::INT
+            FROM checklist_run_item_photos
+            WHERE run_item_id = @itemId
+          '''),
+          parameters: <String, Object?>{
+            'itemId': TypedValue(Type.uuid, normalizedItemId),
+          },
+        );
+        final photoCount = photoCountRows.first[0]! as int;
+        if (photoCount == 0) {
+          throw ChecklistException.photoRequired();
+        }
       }
 
       final trimmedNote = request.note?.trim();
@@ -942,6 +964,520 @@ class ChecklistRunService {
         events: events,
       );
     });
+  }
+
+  /// Lists attached photos (`1..N`, ordered by attachment time) for a single
+  /// Checklist Run item, enforcing Role/Station read authorization.
+  Future<ChecklistRunItemPhotoListResponse> listItemPhotos({
+    required RequestPrincipal principal,
+    required String runId,
+    required String itemId,
+  }) async {
+    final normalizedRunId = _requireRunUuid(runId);
+    final normalizedItemId = _requireItemUuid(itemId);
+
+    return _pool.run((session) async {
+      final summaries =
+          await _loadRunSummariesByIds(session, <String>[normalizedRunId]);
+      if (summaries.isEmpty) {
+        throw ChecklistException.notFound('Checklist Run not found.');
+      }
+      if (!_canReadRun(principal, summaries.first)) {
+        throw ChecklistException.forbidden(
+          'You do not have permission to access this Checklist Run.',
+        );
+      }
+
+      final itemExists = await session.execute(
+        Sql.named('''
+          SELECT 1
+          FROM checklist_run_items
+          WHERE id = @itemId
+            AND run_id = @runId
+        '''),
+        parameters: <String, Object?>{
+          'itemId': TypedValue(Type.uuid, normalizedItemId),
+          'runId': TypedValue(Type.uuid, normalizedRunId),
+        },
+      );
+      if (itemExists.isEmpty) {
+        throw ChecklistException.notFound('Checklist Run item not found.');
+      }
+
+      final photosByItemId = await _loadPhotosByRunId(session, normalizedRunId);
+      return ChecklistRunItemPhotoListResponse(
+        runId: normalizedRunId,
+        itemId: normalizedItemId,
+        photos:
+            photosByItemId[normalizedItemId] ?? const <ChecklistRunItemPhoto>[],
+      );
+    });
+  }
+
+  /// Attaches an uploaded image media object to a Checklist Run item (`1..N`,
+  /// capped at [maxChecklistRunItemPhotos]), appends a `photo_added` event to
+  /// `checklist_item_events`, and broadcasts `checklist.item_updated` on
+  /// `EventTopic.checklists`.
+  Future<ChecklistRunDetail> attachItemPhoto({
+    required ActingStaffAttribution attribution,
+    required String runId,
+    required String itemId,
+    required AttachChecklistRunItemPhotoRequest request,
+  }) async {
+    final normalizedRunId = _requireRunUuid(runId);
+    final normalizedItemId = _requireItemUuid(itemId);
+    final trimmedMediaId = request.mediaObjectId.trim();
+    if (trimmedMediaId.isEmpty) {
+      throw ChecklistException.validation('Field "mediaObjectId" is required.');
+    }
+    if (!_uuidPattern.hasMatch(trimmedMediaId)) {
+      throw ChecklistException.notFound('Media object not found.');
+    }
+
+    final nowUtc = _clock().toUtc();
+
+    final result = await _pool.runTx((session) async {
+      final runRows = await session.execute(
+        Sql.named('''
+          SELECT
+            r.id,
+            r.title,
+            r.assigned_roles,
+            r.status,
+            TO_CHAR(r.scheduled_date, 'YYYY-MM-DD') AS scheduled_date_str,
+            TO_CHAR(
+              (@nowUtc::TIMESTAMPTZ AT TIME ZONE bs.bistro_timezone)::DATE,
+              'YYYY-MM-DD'
+            ) AS today_date_str
+          FROM checklist_runs r
+          CROSS JOIN bistro_settings bs
+          WHERE r.id = @runId
+            AND bs.id = 1
+          FOR UPDATE OF r
+        '''),
+        parameters: <String, Object?>{
+          'runId': TypedValue(Type.uuid, normalizedRunId),
+          'nowUtc': nowUtc,
+        },
+      );
+
+      if (runRows.isEmpty) {
+        throw ChecklistException.notFound('Checklist Run not found.');
+      }
+
+      final runRow = runRows.first;
+      final runTitle = runRow[1]! as String;
+      final rawAssignedRoles = runRow[2]! as List<Object?>;
+      final assignedRoles = rawAssignedRoles
+          .map((raw) => StaffRole.tryFromWireValue(raw! as String))
+          .whereType<StaffRole>()
+          .toList(growable: false);
+      final currentStatus =
+          ChecklistRunStatus.fromWireValue(runRow[3]! as String);
+      final scheduledDateStr = runRow[4]! as String;
+      final todayDateStr = runRow[5]! as String;
+
+      final actingStaff = attribution.actingStaffMember;
+      final isPrivileged = actingStaff.hasAnyRole(
+        const <StaffRole>[StaffRole.admin, StaffRole.manager],
+      );
+      if (!isPrivileged && !actingStaff.hasAnyRole(assignedRoles)) {
+        throw ChecklistException.forbidden(
+          'Your assigned Roles do not permit attaching photos on this '
+          'Checklist Run.',
+        );
+      }
+
+      if (currentStatus.isCompleted &&
+          scheduledDateStr.compareTo(todayDateStr) < 0) {
+        throw ChecklistException.runLocked();
+      }
+
+      final itemRows = await session.execute(
+        Sql.named('''
+          SELECT ri.id, ri.photo_requirement
+          FROM checklist_run_items ri
+          WHERE ri.id = @itemId
+            AND ri.run_id = @runId
+          FOR UPDATE
+        '''),
+        parameters: <String, Object?>{
+          'itemId': TypedValue(Type.uuid, normalizedItemId),
+          'runId': TypedValue(Type.uuid, normalizedRunId),
+        },
+      );
+      if (itemRows.isEmpty) {
+        throw ChecklistException.notFound('Checklist Run item not found.');
+      }
+
+      final photoRequirement =
+          ChecklistPhotoRequirement.fromWireValue(itemRows.first[1]! as String);
+      if (photoRequirement == ChecklistPhotoRequirement.none) {
+        throw ChecklistException.validation(
+          'This Checklist Run item does not accept photo attachments.',
+        );
+      }
+
+      final mediaRows = await session.execute(
+        Sql.named('''
+          SELECT id, content_type
+          FROM media_objects
+          WHERE id = @mediaId
+        '''),
+        parameters: <String, Object?>{
+          'mediaId': TypedValue(Type.uuid, trimmedMediaId),
+        },
+      );
+      if (mediaRows.isEmpty) {
+        throw ChecklistException.notFound('Media object not found.');
+      }
+
+      final contentType =
+          MediaContentType.tryFromWireValue(mediaRows.first[1]! as String);
+      if (contentType == null || !contentType.isImage) {
+        throw ChecklistException.validation(
+          'Only image media objects (JPEG, PNG, or WebP) can be attached as '
+          'Checklist Run item photos.',
+        );
+      }
+
+      final existingPhotos = await session.execute(
+        Sql.named('''
+          SELECT media_object_id
+          FROM checklist_run_item_photos
+          WHERE run_item_id = @itemId
+        '''),
+        parameters: <String, Object?>{
+          'itemId': TypedValue(Type.uuid, normalizedItemId),
+        },
+      );
+
+      for (final row in existingPhotos) {
+        if (row[0] == trimmedMediaId) {
+          throw ChecklistException.conflict(
+            'This photo is already attached to the Checklist Run item.',
+          );
+        }
+      }
+      if (existingPhotos.length >= maxChecklistRunItemPhotos) {
+        throw ChecklistException.photoLimitExceeded();
+      }
+
+      await session.execute(
+        Sql.named('''
+          INSERT INTO checklist_run_item_photos (
+            run_item_id,
+            media_object_id,
+            attached_by_staff_member_id,
+            attached_at_station_id,
+            attached_at
+          )
+          VALUES (
+            @runItemId,
+            @mediaObjectId,
+            @staffMemberId,
+            @stationId,
+            @attachedAt
+          )
+        '''),
+        parameters: <String, Object?>{
+          'runItemId': TypedValue(Type.uuid, normalizedItemId),
+          'mediaObjectId': TypedValue(Type.uuid, trimmedMediaId),
+          'staffMemberId':
+              TypedValue(Type.uuid, attribution.actingStaffMemberId),
+          'stationId': TypedValue(Type.uuid, attribution.stationId),
+          'attachedAt': nowUtc,
+        },
+      );
+
+      await session.execute(
+        Sql.named('''
+          INSERT INTO checklist_item_events (
+            run_id,
+            run_item_id,
+            event_type,
+            media_object_id,
+            staff_member_id,
+            station_id,
+            occurred_at
+          )
+          VALUES (
+            @runId,
+            @runItemId,
+            'photo_added',
+            @mediaObjectId,
+            @staffMemberId,
+            @stationId,
+            @occurredAt
+          )
+        '''),
+        parameters: <String, Object?>{
+          'runId': TypedValue(Type.uuid, normalizedRunId),
+          'runItemId': TypedValue(Type.uuid, normalizedItemId),
+          'mediaObjectId': TypedValue(Type.uuid, trimmedMediaId),
+          'staffMemberId':
+              TypedValue(Type.uuid, attribution.actingStaffMemberId),
+          'stationId': TypedValue(Type.uuid, attribution.stationId),
+          'occurredAt': nowUtc,
+        },
+      );
+
+      await session.execute(
+        Sql.named('''
+          UPDATE checklist_runs
+          SET updated_at = @nowUtc
+          WHERE id = @runId
+        '''),
+        parameters: <String, Object?>{
+          'nowUtc': nowUtc,
+          'runId': TypedValue(Type.uuid, normalizedRunId),
+        },
+      );
+
+      final detail = (await _loadRunDetailById(session, normalizedRunId))!;
+      return (
+        detail: detail,
+        runTitle: runTitle,
+        photoCount: existingPhotos.length + 1,
+      );
+    });
+
+    _eventBroadcaster.publish(
+      topic: EventTopic.checklists,
+      eventType: RealtimeEventTypes.checklistItemUpdated,
+      timestampUtc: nowUtc,
+      payload: <String, Object?>{
+        'runId': result.detail.run.id,
+        'itemId': normalizedItemId,
+        'runTitle': result.runTitle,
+        'runStatus': result.detail.run.status.wireValue,
+        'eventType': ChecklistItemEventType.photoAdded.wireValue,
+        'mediaObjectId': trimmedMediaId,
+        'photoCount': result.photoCount,
+        'staffMemberId': attribution.actingStaffMemberId,
+        'staffMemberName': attribution.actingStaffMember.displayName,
+        if (attribution.stationId != null) 'stationId': attribution.stationId,
+        'occurredAtUtc': nowUtc.toIso8601String(),
+      },
+    );
+
+    return result.detail;
+  }
+
+  /// Removes an attached photo from a Checklist Run item, enforcing the
+  /// required-photo guard when removing the final photo of a `checked` or
+  /// `measured` item, appending a `photo_removed` event to
+  /// `checklist_item_events`, and broadcasting `checklist.item_updated` on
+  /// `EventTopic.checklists`.
+  Future<ChecklistRunDetail> removeItemPhoto({
+    required ActingStaffAttribution attribution,
+    required String runId,
+    required String itemId,
+    required String photoId,
+  }) async {
+    final normalizedRunId = _requireRunUuid(runId);
+    final normalizedItemId = _requireItemUuid(itemId);
+    final normalizedPhotoId = _requirePhotoUuid(photoId);
+    final nowUtc = _clock().toUtc();
+
+    final result = await _pool.runTx((session) async {
+      final runRows = await session.execute(
+        Sql.named('''
+          SELECT
+            r.id,
+            r.title,
+            r.assigned_roles,
+            r.status,
+            TO_CHAR(r.scheduled_date, 'YYYY-MM-DD') AS scheduled_date_str,
+            TO_CHAR(
+              (@nowUtc::TIMESTAMPTZ AT TIME ZONE bs.bistro_timezone)::DATE,
+              'YYYY-MM-DD'
+            ) AS today_date_str
+          FROM checklist_runs r
+          CROSS JOIN bistro_settings bs
+          WHERE r.id = @runId
+            AND bs.id = 1
+          FOR UPDATE OF r
+        '''),
+        parameters: <String, Object?>{
+          'runId': TypedValue(Type.uuid, normalizedRunId),
+          'nowUtc': nowUtc,
+        },
+      );
+
+      if (runRows.isEmpty) {
+        throw ChecklistException.notFound('Checklist Run not found.');
+      }
+
+      final runRow = runRows.first;
+      final runTitle = runRow[1]! as String;
+      final rawAssignedRoles = runRow[2]! as List<Object?>;
+      final assignedRoles = rawAssignedRoles
+          .map((raw) => StaffRole.tryFromWireValue(raw! as String))
+          .whereType<StaffRole>()
+          .toList(growable: false);
+      final currentStatus =
+          ChecklistRunStatus.fromWireValue(runRow[3]! as String);
+      final scheduledDateStr = runRow[4]! as String;
+      final todayDateStr = runRow[5]! as String;
+
+      final actingStaff = attribution.actingStaffMember;
+      final isPrivileged = actingStaff.hasAnyRole(
+        const <StaffRole>[StaffRole.admin, StaffRole.manager],
+      );
+      if (!isPrivileged && !actingStaff.hasAnyRole(assignedRoles)) {
+        throw ChecklistException.forbidden(
+          'Your assigned Roles do not permit removing photos on this '
+          'Checklist Run.',
+        );
+      }
+
+      if (currentStatus.isCompleted &&
+          scheduledDateStr.compareTo(todayDateStr) < 0) {
+        throw ChecklistException.runLocked();
+      }
+
+      final itemRows = await session.execute(
+        Sql.named('''
+          SELECT ri.id, ri.photo_requirement, ri.state
+          FROM checklist_run_items ri
+          WHERE ri.id = @itemId
+            AND ri.run_id = @runId
+          FOR UPDATE
+        '''),
+        parameters: <String, Object?>{
+          'itemId': TypedValue(Type.uuid, normalizedItemId),
+          'runId': TypedValue(Type.uuid, normalizedRunId),
+        },
+      );
+      if (itemRows.isEmpty) {
+        throw ChecklistException.notFound('Checklist Run item not found.');
+      }
+
+      final photoRequirement =
+          ChecklistPhotoRequirement.fromWireValue(itemRows.first[1]! as String);
+      final itemState =
+          ChecklistRunItemState.fromWireValue(itemRows.first[2]! as String);
+
+      final photoRows = await session.execute(
+        Sql.named('''
+          SELECT id, media_object_id
+          FROM checklist_run_item_photos
+          WHERE run_item_id = @itemId
+        '''),
+        parameters: <String, Object?>{
+          'itemId': TypedValue(Type.uuid, normalizedItemId),
+        },
+      );
+
+      String? removedMediaObjectId;
+      for (final row in photoRows) {
+        if (row[0] == normalizedPhotoId) {
+          removedMediaObjectId = row[1]! as String;
+          break;
+        }
+      }
+      if (removedMediaObjectId == null) {
+        throw ChecklistException.notFound(
+          'Checklist Run item photo not found.',
+        );
+      }
+
+      if (photoRequirement == ChecklistPhotoRequirement.required &&
+          (itemState == ChecklistRunItemState.checked ||
+              itemState == ChecklistRunItemState.measured) &&
+          photoRows.length <= 1) {
+        throw ChecklistException.photoRequired(
+          'Cannot remove the final remaining photo while this required-photo '
+          'item is checked or measured.',
+        );
+      }
+
+      await session.execute(
+        Sql.named('''
+          DELETE FROM checklist_run_item_photos
+          WHERE id = @photoId
+            AND run_item_id = @itemId
+        '''),
+        parameters: <String, Object?>{
+          'photoId': TypedValue(Type.uuid, normalizedPhotoId),
+          'itemId': TypedValue(Type.uuid, normalizedItemId),
+        },
+      );
+
+      await session.execute(
+        Sql.named('''
+          INSERT INTO checklist_item_events (
+            run_id,
+            run_item_id,
+            event_type,
+            media_object_id,
+            staff_member_id,
+            station_id,
+            occurred_at
+          )
+          VALUES (
+            @runId,
+            @runItemId,
+            'photo_removed',
+            @mediaObjectId,
+            @staffMemberId,
+            @stationId,
+            @occurredAt
+          )
+        '''),
+        parameters: <String, Object?>{
+          'runId': TypedValue(Type.uuid, normalizedRunId),
+          'runItemId': TypedValue(Type.uuid, normalizedItemId),
+          'mediaObjectId': TypedValue(Type.uuid, removedMediaObjectId),
+          'staffMemberId':
+              TypedValue(Type.uuid, attribution.actingStaffMemberId),
+          'stationId': TypedValue(Type.uuid, attribution.stationId),
+          'occurredAt': nowUtc,
+        },
+      );
+
+      await session.execute(
+        Sql.named('''
+          UPDATE checklist_runs
+          SET updated_at = @nowUtc
+          WHERE id = @runId
+        '''),
+        parameters: <String, Object?>{
+          'nowUtc': nowUtc,
+          'runId': TypedValue(Type.uuid, normalizedRunId),
+        },
+      );
+
+      final detail = (await _loadRunDetailById(session, normalizedRunId))!;
+      return (
+        detail: detail,
+        runTitle: runTitle,
+        removedMediaObjectId: removedMediaObjectId,
+        photoCount: photoRows.length - 1,
+      );
+    });
+
+    _eventBroadcaster.publish(
+      topic: EventTopic.checklists,
+      eventType: RealtimeEventTypes.checklistItemUpdated,
+      timestampUtc: nowUtc,
+      payload: <String, Object?>{
+        'runId': result.detail.run.id,
+        'itemId': normalizedItemId,
+        'runTitle': result.runTitle,
+        'runStatus': result.detail.run.status.wireValue,
+        'eventType': ChecklistItemEventType.photoRemoved.wireValue,
+        'mediaObjectId': result.removedMediaObjectId,
+        'photoCount': result.photoCount,
+        'staffMemberId': attribution.actingStaffMemberId,
+        'staffMemberName': attribution.actingStaffMember.displayName,
+        if (attribution.stationId != null) 'stationId': attribution.stationId,
+        'occurredAtUtc': nowUtc.toIso8601String(),
+      },
+    );
+
+    return result.detail;
   }
 
   Future<List<ChecklistRunSummary>> _generateDueScheduledRuns(
@@ -1377,39 +1913,99 @@ class ChecklistRunService {
       },
     );
 
-    final items = itemRows
-        .map(
-          (row) => ChecklistRunItem(
-            id: row[0]! as String,
-            runId: row[1]! as String,
-            templateItemId: row[2] as String?,
-            sortOrder: row[3]! as int,
-            label: row[4]! as String,
-            itemType: ChecklistItemType.fromWireValue(row[5]! as String),
-            measurementUnit: row[6] as String?,
-            minValue: (row[7] as num?)?.toDouble(),
-            maxValue: (row[8] as num?)?.toDouble(),
-            photoRequirement: ChecklistPhotoRequirement.fromWireValue(
-              row[9]! as String,
-            ),
-            isRequired: row[10]! as bool,
-            state: ChecklistRunItemState.fromWireValue(row[11]! as String),
-            measurementValue: (row[12] as num?)?.toDouble(),
-            isOutOfRange: row[13]! as bool,
-            note: row[14] as String?,
-            naReason: row[15] as String?,
-            updatedByStaffMemberId: row[16] as String?,
-            updatedByStaffMemberName: row[17] as String?,
-            updatedAtStationId: row[18] as String?,
-            updatedAtStationName: row[19] as String?,
-            updatedAtUtc: (row[20] as DateTime?)?.toUtc(),
+    final photosByItemId = await _loadPhotosByRunId(session, runId);
+
+    final items = itemRows.map(
+      (row) {
+        final itemId = row[0]! as String;
+        return ChecklistRunItem(
+          id: itemId,
+          runId: row[1]! as String,
+          templateItemId: row[2] as String?,
+          sortOrder: row[3]! as int,
+          label: row[4]! as String,
+          itemType: ChecklistItemType.fromWireValue(row[5]! as String),
+          measurementUnit: row[6] as String?,
+          minValue: (row[7] as num?)?.toDouble(),
+          maxValue: (row[8] as num?)?.toDouble(),
+          photoRequirement: ChecklistPhotoRequirement.fromWireValue(
+            row[9]! as String,
           ),
-        )
-        .toList(growable: false);
+          isRequired: row[10]! as bool,
+          state: ChecklistRunItemState.fromWireValue(row[11]! as String),
+          measurementValue: (row[12] as num?)?.toDouble(),
+          isOutOfRange: row[13]! as bool,
+          note: row[14] as String?,
+          naReason: row[15] as String?,
+          updatedByStaffMemberId: row[16] as String?,
+          updatedByStaffMemberName: row[17] as String?,
+          updatedAtStationId: row[18] as String?,
+          updatedAtStationName: row[19] as String?,
+          updatedAtUtc: (row[20] as DateTime?)?.toUtc(),
+          photos: photosByItemId[itemId] ?? const <ChecklistRunItemPhoto>[],
+        );
+      },
+    ).toList(growable: false);
 
     return ChecklistRunDetail(
       run: summaries.first,
       items: items,
+    );
+  }
+
+  Future<Map<String, List<ChecklistRunItemPhoto>>> _loadPhotosByRunId(
+    Session session,
+    String runId,
+  ) async {
+    final rows = await session.execute(
+      Sql.named('''
+        SELECT
+          p.id,
+          p.run_item_id,
+          p.media_object_id,
+          m.content_type,
+          m.byte_size,
+          p.attached_by_staff_member_id,
+          st.display_name AS attached_by_staff_name,
+          p.attached_at_station_id,
+          s.name AS attached_at_station_name,
+          p.attached_at
+        FROM checklist_run_item_photos p
+        INNER JOIN checklist_run_items ri ON ri.id = p.run_item_id
+        INNER JOIN media_objects m ON m.id = p.media_object_id
+        INNER JOIN staff_members st ON st.id = p.attached_by_staff_member_id
+        LEFT JOIN stations s ON s.id = p.attached_at_station_id
+        WHERE ri.run_id = @runId
+        ORDER BY p.attached_at ASC, p.id ASC
+      '''),
+      parameters: <String, Object?>{
+        'runId': TypedValue(Type.uuid, runId),
+      },
+    );
+
+    final byItem = <String, List<ChecklistRunItemPhoto>>{};
+    for (final row in rows) {
+      final runItemId = row[1]! as String;
+      final mediaObjectId = row[2]! as String;
+      byItem.putIfAbsent(runItemId, () => <ChecklistRunItemPhoto>[]).add(
+            ChecklistRunItemPhoto(
+              id: row[0]! as String,
+              runItemId: runItemId,
+              mediaObjectId: mediaObjectId,
+              contentType: MediaContentType.fromWireValue(row[3]! as String),
+              byteSize: row[4]! as int,
+              downloadUrl: mediaContentPath(mediaObjectId),
+              attachedByStaffMemberId: row[5]! as String,
+              attachedByStaffMemberName: row[6]! as String,
+              attachedAtStationId: row[7] as String?,
+              attachedAtStationName: row[8] as String?,
+              attachedAtUtc: (row[9]! as DateTime).toUtc(),
+            ),
+          );
+    }
+    return byItem.map(
+      (key, list) =>
+          MapEntry(key, List<ChecklistRunItemPhoto>.unmodifiable(list)),
     );
   }
 
@@ -1475,6 +2071,14 @@ class ChecklistRunService {
     final trimmed = itemId.trim();
     if (!_uuidPattern.hasMatch(trimmed)) {
       throw ChecklistException.notFound('Checklist Run item not found.');
+    }
+    return trimmed;
+  }
+
+  String _requirePhotoUuid(String photoId) {
+    final trimmed = photoId.trim();
+    if (!_uuidPattern.hasMatch(trimmed)) {
+      throw ChecklistException.notFound('Checklist Run item photo not found.');
     }
     return trimmed;
   }
