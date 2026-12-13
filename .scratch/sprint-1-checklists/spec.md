@@ -1,6 +1,6 @@
 # Sprint 1: Staff/Station Admin & Collaborative Checklists
 
-**Status:** ready-for-agent
+**Status:** done
 
 ## Problem Statement
 
