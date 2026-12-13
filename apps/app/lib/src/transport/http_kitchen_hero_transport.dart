@@ -34,13 +34,13 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
 
   @override
   Future<LivenessStatus> checkLiveness() async {
-    final json = await _sendJson(method: 'GET', path: '/api/v1/health/live');
+    final json = await _sendJson(method: 'GET', path: healthLivePath);
     return LivenessStatus.fromJson(json);
   }
 
   @override
   Future<ReadinessStatus> checkReadiness() async {
-    final json = await _sendJson(method: 'GET', path: '/api/v1/health/ready');
+    final json = await _sendJson(method: 'GET', path: healthReadyPath);
     return ReadinessStatus.fromJson(json);
   }
 
@@ -48,7 +48,7 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
   Future<AuthSession> loginIndividual(IndividualLoginRequest request) async {
     final json = await _sendJson(
       method: 'POST',
-      path: '/api/v1/auth/login',
+      path: authLoginPath,
       body: request.toJson(),
     );
     return AuthSession.fromJson(json);
@@ -58,7 +58,7 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
   Future<AuthSession> refreshSession(RefreshSessionRequest request) async {
     final json = await _sendJson(
       method: 'POST',
-      path: '/api/v1/auth/refresh',
+      path: authRefreshPath,
       body: request.toJson(),
     );
     return AuthSession.fromJson(json);
@@ -68,7 +68,7 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
   Future<void> logout(LogoutRequest request) async {
     await _sendNoContent(
       method: 'POST',
-      path: '/api/v1/auth/logout',
+      path: authLogoutPath,
       body: request.toJson(),
     );
   }
@@ -79,7 +79,7 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
   }) async {
     final json = await _sendJson(
       method: 'GET',
-      path: '/api/v1/auth/me',
+      path: authMePath,
       accessToken: accessToken,
     );
     return AuthenticatedIdentity.fromJson(json);
@@ -253,7 +253,7 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
   Future<StationSession> pairStation(PairStationRequest request) async {
     final json = await _sendJson(
       method: 'POST',
-      path: '/api/v1/stations/pair',
+      path: stationPairPath,
       body: request.toJson(),
     );
     return StationSession.fromJson(json);
@@ -265,7 +265,7 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
   }) async {
     final json = await _sendJson(
       method: 'GET',
-      path: '/api/v1/stations/me',
+      path: stationMePath,
       accessToken: deviceToken,
     );
     return StationSummary.fromJson(json);
@@ -277,7 +277,7 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
   }) async {
     final json = await _sendJson(
       method: 'GET',
-      path: '/api/v1/stations/roster',
+      path: stationRosterPath,
       accessToken: deviceToken,
     );
     return StationRosterResponse.fromJson(json).staffMembers;
@@ -290,7 +290,7 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
   }) async {
     final json = await _sendJson(
       method: 'POST',
-      path: '/api/v1/stations/pin/verify',
+      path: stationPinVerifyPath,
       body: request.toJson(),
       accessToken: deviceToken,
     );

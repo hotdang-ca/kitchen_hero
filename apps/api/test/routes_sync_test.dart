@@ -16,6 +16,18 @@ Directory _resolveRoutesDirectory() {
   return Directory('routes');
 }
 
+File _resolveHttpTransportFile() {
+  for (final candidate in <File>[
+    File('apps/app/lib/src/transport/http_kitchen_hero_transport.dart'),
+    File('../app/lib/src/transport/http_kitchen_hero_transport.dart'),
+  ]) {
+    if (candidate.existsSync()) {
+      return candidate;
+    }
+  }
+  return File('apps/app/lib/src/transport/http_kitchen_hero_transport.dart');
+}
+
 void main() {
   test('ApiTestHarness mounts every Dart Frog route file under routes/', () {
     final routesDir = _resolveRoutesDirectory();
@@ -43,4 +55,28 @@ void main() {
           'dart_frog build.',
     );
   });
+
+  test(
+    'HttpKitchenHeroTransport uses shared path constants without raw wire '
+    'endpoint literals',
+    () {
+      final transportFile = _resolveHttpTransportFile();
+      expect(transportFile.existsSync(), isTrue);
+
+      final source = transportFile.readAsStringSync();
+      final rawPathPattern = RegExp('''['"]/(?:api|ws)/v1(?:/|['"])''');
+      final matches = rawPathPattern
+          .allMatches(source)
+          .map((match) => match.group(0))
+          .toList();
+
+      expect(
+        matches,
+        isEmpty,
+        reason: 'Define REST and WebSocket endpoint paths as shared constants '
+            'in packages/shared instead of hardcoding /api/v1/... or '
+            '/ws/v1/... literals in HttpKitchenHeroTransport.',
+      );
+    },
+  );
 }

@@ -16,6 +16,12 @@ String adminStationPairingCodePath(String stationId) =>
 String adminStationRevokePath(String stationId) =>
     '${adminStationPath(stationId)}/revoke';
 
+/// REST paths for paired Station device endpoints.
+const String stationPairPath = '/api/v1/stations/pair';
+const String stationMePath = '/api/v1/stations/me';
+const String stationRosterPath = '/api/v1/stations/roster';
+const String stationPinVerifyPath = '/api/v1/stations/pin/verify';
+
 /// Prefix distinguishing opaque Station device tokens from individual JWTs.
 const String stationDeviceTokenPrefix = 'khs_';
 
