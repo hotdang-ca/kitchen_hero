@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:kitchen_hero_app/src/checklists/checklist_run_detail_view.dart';
+import 'package:kitchen_hero_app/src/checklists/checklist_time_formatting.dart';
 import 'package:kitchen_hero_app/src/realtime/realtime_connection_controller.dart';
 import 'package:kitchen_hero_shared/kitchen_hero_shared.dart';
 import 'package:material_ui/material_ui.dart';
@@ -24,8 +25,6 @@ class ChecklistsBoardView extends StatefulWidget {
     this.readOnly = false,
     this.shrinkWrap = false,
     this.onInteractionBlocked,
-    this.onRunSelected,
-    this.itemAttachmentBuilder,
     this.footer,
     super.key,
   });
@@ -39,8 +38,6 @@ class ChecklistsBoardView extends StatefulWidget {
   final bool readOnly;
   final bool shrinkWrap;
   final VoidCallback? onInteractionBlocked;
-  final void Function(ChecklistRunSummary run)? onRunSelected;
-  final ChecklistRunItemAttachmentBuilder? itemAttachmentBuilder;
   final Widget? footer;
 
   @override
@@ -205,12 +202,6 @@ class _ChecklistsBoardViewState extends State<ChecklistsBoardView> {
   }
 
   void _openRunDetail(ChecklistRunSummary run) {
-    final onRunSelected = widget.onRunSelected;
-    if (onRunSelected != null) {
-      onRunSelected(run);
-      return;
-    }
-
     setState(() {
       _activeRunId = run.id;
     });
@@ -237,7 +228,6 @@ class _ChecklistsBoardViewState extends State<ChecklistsBoardView> {
         shrinkWrap: widget.shrinkWrap,
         onClose: _closeRunDetail,
         onInteractionBlocked: widget.onInteractionBlocked,
-        itemAttachmentBuilder: widget.itemAttachmentBuilder,
       );
     }
 
@@ -594,7 +584,7 @@ class _ChecklistRunCard extends StatelessWidget {
                   Text(
                     run.dueAtUtc == null
                         ? 'No deadline'
-                        : 'Due ${_formatUtcClock(run.dueAtUtc!)}',
+                        : 'Due ${formatUtcClock(run.dueAtUtc!)}',
                     key: Key('checklist_run_due_${run.id}'),
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: isOverdue ? theme.colorScheme.error : null,
@@ -833,11 +823,4 @@ class _StartAdHocRunDialogState extends State<_StartAdHocRunDialog> {
       ],
     );
   }
-}
-
-String _formatUtcClock(DateTime utc) {
-  final t = utc.toUtc();
-  final hh = t.hour.toString().padLeft(2, '0');
-  final mm = t.minute.toString().padLeft(2, '0');
-  return '$hh:$mm UTC';
 }

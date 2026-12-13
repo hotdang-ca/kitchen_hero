@@ -298,6 +298,11 @@ class StaffService {
               'Manager, or Driver Roles.',
             );
           }
+        } else if (!hasPin && (normalizedEmail == null || !hasPassword)) {
+          throw StaffException.validation(
+            'Staff Member must have either a configured PIN or an email '
+            'address and password.',
+          );
         }
 
         if (normalizedEmail != null) {

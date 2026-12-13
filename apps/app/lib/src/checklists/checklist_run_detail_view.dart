@@ -1,17 +1,10 @@
 import 'dart:async';
 
 import 'package:kitchen_hero_app/src/checklists/checklist_item_photo_gallery.dart';
+import 'package:kitchen_hero_app/src/checklists/checklist_time_formatting.dart';
 import 'package:kitchen_hero_app/src/realtime/realtime_connection_controller.dart';
 import 'package:kitchen_hero_shared/kitchen_hero_shared.dart';
 import 'package:material_ui/material_ui.dart';
-
-/// Builder hook allowing callers (such as Ticket 06's multi-photo gallery) to
-/// embed additional item-level controls inside each [ChecklistRunItemCard].
-typedef ChecklistRunItemAttachmentBuilder = Widget? Function(
-  BuildContext context,
-  ChecklistRunItem item,
-  bool isLocked,
-);
 
 /// Shared Material 3 status badge for a [ChecklistRunStatus].
 class ChecklistRunStatusChip extends StatelessWidget {
@@ -72,7 +65,6 @@ class ChecklistRunDetailView extends StatefulWidget {
     this.shrinkWrap = false,
     this.onClose,
     this.onInteractionBlocked,
-    this.itemAttachmentBuilder,
     super.key,
   });
 
@@ -90,10 +82,6 @@ class ChecklistRunDetailView extends StatefulWidget {
   /// avatar + 4-digit PIN). When null and [readOnly] is true, mutation
   /// controls are hidden/locked.
   final VoidCallback? onInteractionBlocked;
-
-  /// Optional slot for embedding item-level attachment widgets (e.g. 1..N photo
-  /// galleries).
-  final ChecklistRunItemAttachmentBuilder? itemAttachmentBuilder;
 
   @override
   State<ChecklistRunDetailView> createState() => _ChecklistRunDetailViewState();
@@ -359,10 +347,6 @@ class _ChecklistRunDetailViewState extends State<ChecklistRunDetailView> {
     BuildContext context,
     ChecklistRunItem item,
   ) {
-    final customBuilder = widget.itemAttachmentBuilder;
-    if (customBuilder != null) {
-      return customBuilder(context, item, _isLockedReadOnly);
-    }
     if (item.photoRequirement == ChecklistPhotoRequirement.none) {
       return null;
     }
@@ -637,7 +621,7 @@ class _ChecklistRunDetailViewState extends State<ChecklistRunDetailView> {
                 Text(
                   run.dueAtUtc == null
                       ? 'No deadline'
-                      : 'Due ${_formatUtcClock(run.dueAtUtc!)}',
+                      : 'Due ${formatUtcClock(run.dueAtUtc!)}',
                   style: theme.textTheme.bodySmall,
                 ),
                 Text(
@@ -1111,7 +1095,7 @@ class _ChecklistRunItemCardState extends State<ChecklistRunItemCard> {
         ? ' at ${item.updatedAtStationName}'
         : '';
     final timePart = item.updatedAtUtc != null
-        ? ' • ${_formatUtcClock(item.updatedAtUtc!)}'
+        ? ' • ${formatUtcClock(item.updatedAtUtc!)}'
         : '';
     return 'Updated by ${item.updatedByStaffMemberName}$stationPart$timePart';
   }
@@ -1143,7 +1127,7 @@ class _AuditEventRow extends StatelessWidget {
                 ),
               ),
               Text(
-                _formatUtcClock(event.occurredAtUtc),
+                formatUtcClock(event.occurredAtUtc),
                 style: theme.textTheme.bodySmall,
               ),
             ],
@@ -1392,11 +1376,4 @@ String _fmtNum(double value) {
   return value == value.truncateToDouble()
       ? value.toInt().toString()
       : value.toString();
-}
-
-String _formatUtcClock(DateTime utc) {
-  final t = utc.toUtc();
-  final hh = t.hour.toString().padLeft(2, '0');
-  final mm = t.minute.toString().padLeft(2, '0');
-  return '$hh:$mm UTC';
 }

@@ -343,7 +343,7 @@ class _ChecklistItemPhotoGalleryState extends State<ChecklistItemPhotoGallery> {
                 final downloaded = _downloadedByMediaId[photo.mediaObjectId];
                 final isRemoving = _removingPhotoIds.contains(photo.id);
                 return SizedBox(
-                  width: 132,
+                  width: 152,
                   child: Card(
                     margin: EdgeInsets.zero,
                     clipBehavior: Clip.antiAlias,
@@ -380,7 +380,7 @@ class _ChecklistItemPhotoGalleryState extends State<ChecklistItemPhotoGallery> {
                           ),
                         ),
                         Padding(
-                          padding: const EdgeInsets.fromLTRB(8, 6, 4, 6),
+                          padding: const EdgeInsets.fromLTRB(8, 2, 2, 2),
                           child: Row(
                             children: <Widget>[
                               Expanded(
@@ -397,15 +397,18 @@ class _ChecklistItemPhotoGalleryState extends State<ChecklistItemPhotoGallery> {
                                     'item_photo_remove_button_${photo.id}',
                                   ),
                                   tooltip: 'Remove photo',
-                                  iconSize: 18,
-                                  visualDensity: VisualDensity.compact,
+                                  iconSize: 20,
+                                  constraints: const BoxConstraints(
+                                    minWidth: 56,
+                                    minHeight: 56,
+                                  ),
                                   onPressed: isRemoving
                                       ? null
                                       : () => _handleRemovePhoto(photo),
                                   icon: isRemoving
                                       ? const SizedBox(
-                                          width: 14,
-                                          height: 14,
+                                          width: 16,
+                                          height: 16,
                                           child: CircularProgressIndicator(
                                             strokeWidth: 2,
                                           ),

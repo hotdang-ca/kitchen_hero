@@ -1487,6 +1487,104 @@ void main() {
           );
         },
       );
+
+      test(
+        'Admin cannot update an email-only Manager to Cook while clearing '
+        'their email when no PIN is configured, but can after setting a PIN',
+        () async {
+          final adminSession = await _loginAdmin(harness);
+
+          final createManagerResp = await harness.httpClient.post(
+            harness.uri('/api/v1/admin/staff'),
+            headers: <String, String>{
+              'content-type': 'application/json',
+              'authorization': 'Bearer ${adminSession.accessToken}',
+            },
+            body: jsonEncode(
+              const CreateStaffMemberRequest(
+                displayName: 'Email Only Manager',
+                email: 'email-only-manager@shellysbistro.local',
+                password: 'manager-password-1',
+                roles: <StaffRole>[StaffRole.manager],
+              ).toJson(),
+            ),
+          );
+          expect(
+            createManagerResp.statusCode,
+            HttpStatus.created,
+            reason: createManagerResp.body,
+          );
+          final manager = StaffMemberSummary.fromJson(
+            jsonDecode(createManagerResp.body) as Map<String, Object?>,
+          );
+          expect(manager.hasPassword, isTrue);
+          expect(manager.hasPin, isFalse);
+
+          // Changing to Cook and clearing email leaves neither email+password
+          // nor PIN, so the update must fail with 400 validation_error.
+          final orphanedUpdateResp = await harness.httpClient.patch(
+            harness.uri('/api/v1/admin/staff/${manager.id}'),
+            headers: <String, String>{
+              'content-type': 'application/json',
+              'authorization': 'Bearer ${adminSession.accessToken}',
+            },
+            body: jsonEncode(
+              const UpdateStaffMemberRequest(
+                displayName: 'Email Only Manager',
+                roles: <StaffRole>[StaffRole.cook],
+              ).toJson(),
+            ),
+          );
+          expect(
+            orphanedUpdateResp.statusCode,
+            HttpStatus.badRequest,
+            reason: orphanedUpdateResp.body,
+          );
+          expect(
+            ApiErrorEnvelope.fromJson(
+              jsonDecode(orphanedUpdateResp.body) as Map<String, Object?>,
+            ).error.code,
+            ApiErrorCodes.validationError,
+          );
+
+          // Once a PIN is configured, changing to Cook and clearing email
+          // succeeds cleanly.
+          final setPinResp = await harness.httpClient.post(
+            harness.uri('/api/v1/admin/staff/${manager.id}/reset_pin'),
+            headers: <String, String>{
+              'content-type': 'application/json',
+              'authorization': 'Bearer ${adminSession.accessToken}',
+            },
+            body: jsonEncode(const ResetStaffPinRequest(pin: '4321').toJson()),
+          );
+          expect(setPinResp.statusCode, HttpStatus.ok, reason: setPinResp.body);
+
+          final validUpdateResp = await harness.httpClient.patch(
+            harness.uri('/api/v1/admin/staff/${manager.id}'),
+            headers: <String, String>{
+              'content-type': 'application/json',
+              'authorization': 'Bearer ${adminSession.accessToken}',
+            },
+            body: jsonEncode(
+              const UpdateStaffMemberRequest(
+                displayName: 'Email Only Manager',
+                roles: <StaffRole>[StaffRole.cook],
+              ).toJson(),
+            ),
+          );
+          expect(
+            validUpdateResp.statusCode,
+            HttpStatus.ok,
+            reason: validUpdateResp.body,
+          );
+          final updated = StaffMemberSummary.fromJson(
+            jsonDecode(validUpdateResp.body) as Map<String, Object?>,
+          );
+          expect(updated.email, isNull);
+          expect(updated.roles, equals(const <StaffRole>[StaffRole.cook]));
+          expect(updated.hasPin, isTrue);
+        },
+      );
     },
   );
 }

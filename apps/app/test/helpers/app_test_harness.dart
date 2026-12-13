@@ -754,6 +754,9 @@ class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
         ),
       );
     }
+    final hasPassword =
+        account.password != null && account.password!.isNotEmpty;
+    final hasPin = account.pin != null && account.pin!.isNotEmpty;
     if (rolesRequireEmailPassword(canonicalRoles)) {
       if (email == null) {
         throw const ApiException(
@@ -765,7 +768,7 @@ class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
           ),
         );
       }
-      if (account.password == null || account.password!.isEmpty) {
+      if (!hasPassword) {
         throw const ApiException(
           statusCode: 400,
           error: ApiError(
@@ -775,6 +778,15 @@ class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
           ),
         );
       }
+    } else if (!hasPin && (email == null || !hasPassword)) {
+      throw const ApiException(
+        statusCode: 400,
+        error: ApiError(
+          code: ApiErrorCodes.validationError,
+          message: 'Staff Member must have either a configured PIN or an '
+              'email address and password.',
+        ),
+      );
     }
     if (email != null) {
       for (final existing in _accountsById.values) {

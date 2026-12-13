@@ -3,6 +3,34 @@ import 'package:test/test.dart';
 
 void main() {
   group('Staff Admin contracts', () {
+    test('Staff Admin REST path helpers encode Staff Member IDs cleanly', () {
+      expect(adminStaffPath, '/api/v1/admin/staff');
+      expect(
+        adminStaffMemberPath('staff-1'),
+        '/api/v1/admin/staff/staff-1',
+      );
+      expect(
+        adminStaffMemberPath('id/with space'),
+        '/api/v1/admin/staff/id%2Fwith%20space',
+      );
+      expect(
+        adminStaffMemberResetPinPath('staff-1'),
+        '/api/v1/admin/staff/staff-1/reset_pin',
+      );
+      expect(
+        adminStaffMemberResetPasswordPath('staff-1'),
+        '/api/v1/admin/staff/staff-1/reset_password',
+      );
+      expect(
+        adminStaffMemberDeactivatePath('staff-1'),
+        '/api/v1/admin/staff/staff-1/deactivate',
+      );
+      expect(
+        adminStaffMemberReactivatePath('staff-1'),
+        '/api/v1/admin/staff/staff-1/reactivate',
+      );
+    });
+
     test(
         'rolesRequireEmailPassword enforces email+password for privileged '
         'and Driver roles only', () {

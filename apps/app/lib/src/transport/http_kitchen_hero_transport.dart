@@ -91,7 +91,7 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
   }) async {
     final json = await _sendJson(
       method: 'GET',
-      path: '/api/v1/admin/staff',
+      path: adminStaffPath,
       accessToken: accessToken,
     );
     return StaffMemberListResponse.fromJson(json).staffMembers;
@@ -104,7 +104,7 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
   }) async {
     final json = await _sendJson(
       method: 'POST',
-      path: '/api/v1/admin/staff',
+      path: adminStaffPath,
       body: request.toJson(),
       accessToken: accessToken,
     );
@@ -117,10 +117,9 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
     required String staffMemberId,
     required UpdateStaffMemberRequest request,
   }) async {
-    final encodedId = Uri.encodeComponent(staffMemberId);
     final json = await _sendJson(
       method: 'PATCH',
-      path: '/api/v1/admin/staff/$encodedId',
+      path: adminStaffMemberPath(staffMemberId),
       body: request.toJson(),
       accessToken: accessToken,
     );
@@ -133,10 +132,9 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
     required String staffMemberId,
     required ResetStaffPinRequest request,
   }) async {
-    final encodedId = Uri.encodeComponent(staffMemberId);
     final json = await _sendJson(
       method: 'POST',
-      path: '/api/v1/admin/staff/$encodedId/reset_pin',
+      path: adminStaffMemberResetPinPath(staffMemberId),
       body: request.toJson(),
       accessToken: accessToken,
     );
@@ -149,10 +147,9 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
     required String staffMemberId,
     required ResetStaffPasswordRequest request,
   }) async {
-    final encodedId = Uri.encodeComponent(staffMemberId);
     final json = await _sendJson(
       method: 'POST',
-      path: '/api/v1/admin/staff/$encodedId/reset_password',
+      path: adminStaffMemberResetPasswordPath(staffMemberId),
       body: request.toJson(),
       accessToken: accessToken,
     );
@@ -164,10 +161,9 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
     required String accessToken,
     required String staffMemberId,
   }) async {
-    final encodedId = Uri.encodeComponent(staffMemberId);
     final json = await _sendJson(
       method: 'POST',
-      path: '/api/v1/admin/staff/$encodedId/deactivate',
+      path: adminStaffMemberDeactivatePath(staffMemberId),
       accessToken: accessToken,
     );
     return StaffMemberSummary.fromJson(json);
@@ -178,10 +174,9 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
     required String accessToken,
     required String staffMemberId,
   }) async {
-    final encodedId = Uri.encodeComponent(staffMemberId);
     final json = await _sendJson(
       method: 'POST',
-      path: '/api/v1/admin/staff/$encodedId/reactivate',
+      path: adminStaffMemberReactivatePath(staffMemberId),
       accessToken: accessToken,
     );
     return StaffMemberSummary.fromJson(json);
@@ -193,7 +188,7 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
   }) async {
     final json = await _sendJson(
       method: 'GET',
-      path: '/api/v1/admin/stations',
+      path: adminStationsPath,
       accessToken: accessToken,
     );
     return StationListResponse.fromJson(json).stations;
@@ -206,7 +201,7 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
   }) async {
     final json = await _sendJson(
       method: 'POST',
-      path: '/api/v1/admin/stations',
+      path: adminStationsPath,
       body: request.toJson(),
       accessToken: accessToken,
     );
@@ -219,10 +214,9 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
     required String stationId,
     required UpdateStationRequest request,
   }) async {
-    final encodedId = Uri.encodeComponent(stationId);
     final json = await _sendJson(
       method: 'PATCH',
-      path: '/api/v1/admin/stations/$encodedId',
+      path: adminStationPath(stationId),
       body: request.toJson(),
       accessToken: accessToken,
     );
@@ -234,10 +228,9 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
     required String accessToken,
     required String stationId,
   }) async {
-    final encodedId = Uri.encodeComponent(stationId);
     final json = await _sendJson(
       method: 'POST',
-      path: '/api/v1/admin/stations/$encodedId/pairing_code',
+      path: adminStationPairingCodePath(stationId),
       accessToken: accessToken,
     );
     return StationPairingCode.fromJson(json);
@@ -248,10 +241,9 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
     required String accessToken,
     required String stationId,
   }) async {
-    final encodedId = Uri.encodeComponent(stationId);
     final json = await _sendJson(
       method: 'POST',
-      path: '/api/v1/admin/stations/$encodedId/revoke',
+      path: adminStationRevokePath(stationId),
       accessToken: accessToken,
     );
     return StationSummary.fromJson(json);

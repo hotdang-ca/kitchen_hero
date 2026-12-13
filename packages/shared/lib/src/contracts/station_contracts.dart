@@ -1,6 +1,21 @@
 import 'package:kitchen_hero_shared/src/contracts/auth_contracts.dart';
 import 'package:meta/meta.dart';
 
+/// Base REST path for Station Admin collection endpoints.
+const String adminStationsPath = '/api/v1/admin/stations';
+
+/// REST path for updating a single Station.
+String adminStationPath(String stationId) =>
+    '$adminStationsPath/${Uri.encodeComponent(stationId)}';
+
+/// REST path for generating a one-time pairing code for a Station.
+String adminStationPairingCodePath(String stationId) =>
+    '${adminStationPath(stationId)}/pairing_code';
+
+/// REST path for revoking a Station's active device token.
+String adminStationRevokePath(String stationId) =>
+    '${adminStationPath(stationId)}/revoke';
+
 /// Prefix distinguishing opaque Station device tokens from individual JWTs.
 const String stationDeviceTokenPrefix = 'khs_';
 
