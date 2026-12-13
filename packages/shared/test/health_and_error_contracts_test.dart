@@ -121,5 +121,39 @@ void main() {
       );
       expect(decoded.error.details, equals(original.error.details));
     });
+
+    test('defines canonical Sprint 1 wire error codes and round-trips them',
+        () {
+      const expectedWireCodes = <String, String>{
+        'emailAlreadyInUse': 'email_already_in_use',
+        'cannotDeactivateSelf': 'cannot_deactivate_self',
+        'lastAdminRequired': 'last_admin_required',
+        'templateInactive': 'template_inactive',
+        'checklistRunLocked': 'checklist_run_locked',
+        'photoRequired': 'photo_required',
+        'photoLimitExceeded': 'photo_limit_exceeded',
+        'conflict': 'conflict',
+      };
+
+      const actualWireCodes = <String, String>{
+        'emailAlreadyInUse': ApiErrorCodes.emailAlreadyInUse,
+        'cannotDeactivateSelf': ApiErrorCodes.cannotDeactivateSelf,
+        'lastAdminRequired': ApiErrorCodes.lastAdminRequired,
+        'templateInactive': ApiErrorCodes.templateInactive,
+        'checklistRunLocked': ApiErrorCodes.checklistRunLocked,
+        'photoRequired': ApiErrorCodes.photoRequired,
+        'photoLimitExceeded': ApiErrorCodes.photoLimitExceeded,
+        'conflict': ApiErrorCodes.conflict,
+      };
+
+      expect(actualWireCodes, equals(expectedWireCodes));
+
+      for (final code in actualWireCodes.values) {
+        final envelope = ApiErrorEnvelope(
+          error: ApiError(code: code, message: 'Error for $code'),
+        );
+        expect(ApiErrorEnvelope.fromJson(envelope.toJson()), equals(envelope));
+      }
+    });
   });
 }

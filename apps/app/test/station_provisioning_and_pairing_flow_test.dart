@@ -37,6 +37,11 @@ Future<void> _signInAdmin(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
+Future<void> _openStationsTab(WidgetTester tester) async {
+  await tester.tap(find.byKey(const Key('manager_admin_tab_stations')));
+  await tester.pumpAndSettle();
+}
+
 void main() {
   group(
     'Station Provisioning & Shared Tablet Pairing '
@@ -63,6 +68,7 @@ void main() {
           await _signInAdmin(tester);
 
           expect(find.text('Manager/Admin Workspace'), findsOneWidget);
+          await _openStationsTab(tester);
           expect(find.text('Station Provisioning'), findsOneWidget);
 
           await tester.enterText(
@@ -177,6 +183,7 @@ void main() {
           // 5. Admin revokes the active Station device on Manager Web.
           await adminHarness.pumpApp(tester);
           await tester.pumpAndSettle();
+          await _openStationsTab(tester);
           expect(find.text('Main Kitchen'), findsOneWidget);
           expect(find.text('Active'), findsOneWidget);
 
@@ -213,6 +220,7 @@ void main() {
           await adminHarness.pumpApp(tester);
           await tester.pumpAndSettle();
           await _signInAdmin(tester);
+          await _openStationsTab(tester);
 
           // Create Packaging Station with custom 90s idle timeout.
           await tester.enterText(
@@ -270,6 +278,7 @@ void main() {
           // Admin generates a fresh code and tablet pairs into Packaging view.
           await adminHarness.pumpApp(tester);
           await tester.pumpAndSettle();
+          await _openStationsTab(tester);
           await tester.tap(
             find.byKey(const Key('generate_pairing_code_station-1')),
           );

@@ -1,7 +1,10 @@
 import 'package:kitchen_hero_shared/src/contracts/auth_contracts.dart';
+import 'package:kitchen_hero_shared/src/contracts/checklist_run_contracts.dart';
+import 'package:kitchen_hero_shared/src/contracts/checklist_template_contracts.dart';
 import 'package:kitchen_hero_shared/src/contracts/health_contracts.dart';
 import 'package:kitchen_hero_shared/src/contracts/media_contracts.dart';
 import 'package:kitchen_hero_shared/src/contracts/realtime_contracts.dart';
+import 'package:kitchen_hero_shared/src/contracts/staff_contracts.dart';
 import 'package:kitchen_hero_shared/src/contracts/station_contracts.dart';
 
 /// A single live bidirectional WebSocket connection carrying typed real-time
@@ -35,6 +38,43 @@ abstract interface class KitchenHeroTransport {
     required String accessToken,
   });
 
+  Future<List<StaffMemberSummary>> listStaffMembers({
+    required String accessToken,
+  });
+
+  Future<StaffMemberSummary> createStaffMember({
+    required String accessToken,
+    required CreateStaffMemberRequest request,
+  });
+
+  Future<StaffMemberSummary> updateStaffMember({
+    required String accessToken,
+    required String staffMemberId,
+    required UpdateStaffMemberRequest request,
+  });
+
+  Future<StaffMemberSummary> resetStaffPin({
+    required String accessToken,
+    required String staffMemberId,
+    required ResetStaffPinRequest request,
+  });
+
+  Future<StaffMemberSummary> resetStaffPassword({
+    required String accessToken,
+    required String staffMemberId,
+    required ResetStaffPasswordRequest request,
+  });
+
+  Future<StaffMemberSummary> deactivateStaffMember({
+    required String accessToken,
+    required String staffMemberId,
+  });
+
+  Future<StaffMemberSummary> reactivateStaffMember({
+    required String accessToken,
+    required String staffMemberId,
+  });
+
   Future<List<StationSummary>> listStations({
     required String accessToken,
   });
@@ -42,6 +82,12 @@ abstract interface class KitchenHeroTransport {
   Future<StationSummary> createStation({
     required String accessToken,
     required CreateStationRequest request,
+  });
+
+  Future<StationSummary> updateStation({
+    required String accessToken,
+    required String stationId,
+    required UpdateStationRequest request,
   });
 
   Future<StationPairingCode> generateStationPairingCode({
@@ -97,6 +143,119 @@ abstract interface class KitchenHeroTransport {
   Future<DownloadedMedia> downloadMedia({
     required String token,
     required String mediaId,
+  });
+
+  /// Lists Checklist Templates visible to the authenticated principal.
+  /// Only Admin and Manager callers receive inactive templates when
+  /// [includeInactive] is true.
+  Future<List<ChecklistTemplate>> listChecklistTemplates({
+    required String token,
+    bool includeInactive = false,
+  });
+
+  /// Fetches a single Checklist Template by ID.
+  Future<ChecklistTemplate> fetchChecklistTemplate({
+    required String token,
+    required String templateId,
+  });
+
+  /// Creates a new Checklist Template (individual Admin session required).
+  Future<ChecklistTemplate> createChecklistTemplate({
+    required String accessToken,
+    required CreateChecklistTemplateRequest request,
+  });
+
+  /// Replaces a Checklist Template definition and increments its version in
+  /// place (individual Admin session required).
+  Future<ChecklistTemplate> updateChecklistTemplate({
+    required String accessToken,
+    required String templateId,
+    required UpdateChecklistTemplateRequest request,
+  });
+
+  /// Deactivates (archives) a Checklist Template (individual Admin session
+  /// required).
+  Future<ChecklistTemplate> deactivateChecklistTemplate({
+    required String accessToken,
+    required String templateId,
+  });
+
+  /// Reactivates a previously deactivated Checklist Template (individual Admin
+  /// session required).
+  Future<ChecklistTemplate> reactivateChecklistTemplate({
+    required String accessToken,
+    required String templateId,
+  });
+
+  /// Lists Checklist Runs visible to the authenticated principal for [date]
+  /// (defaults to Today in the bistro's local timezone when omitted).
+  Future<ChecklistRunListResponse> listChecklistRuns({
+    required String token,
+    String? date,
+  });
+
+  /// Fetches full detail including snapshotted items for a single Checklist
+  /// Run.
+  Future<ChecklistRunDetail> fetchChecklistRun({
+    required String token,
+    required String runId,
+  });
+
+  /// Starts an ad-hoc Checklist Run from an active Checklist Template.
+  /// Paired Station callers must pass [actingStaffToken]
+  /// (`X-Acting-Staff-Token`).
+  Future<ChecklistRunDetail> startAdHocChecklistRun({
+    required String token,
+    required StartAdHocChecklistRunRequest request,
+    String? actingStaffToken,
+  });
+
+  /// Updates a single Checklist Run item's state, measurement reading, reason,
+  /// or note. Paired Station callers must pass [actingStaffToken]
+  /// (`X-Acting-Staff-Token`).
+  Future<ChecklistRunDetail> updateChecklistRunItem({
+    required String token,
+    required String runId,
+    required String itemId,
+    required UpdateChecklistRunItemRequest request,
+    String? actingStaffToken,
+  });
+
+  /// Fetches the chronological append-only Item Audit Log for [runId],
+  /// optionally filtered to a single [itemId].
+  Future<List<ChecklistItemEvent>> fetchChecklistRunEvents({
+    required String token,
+    required String runId,
+    String? itemId,
+  });
+
+  /// Lists attached photos (`1..N`, ordered by attachment time) for a single
+  /// Checklist Run item.
+  Future<List<ChecklistRunItemPhoto>> listChecklistRunItemPhotos({
+    required String token,
+    required String runId,
+    required String itemId,
+  });
+
+  /// Attaches an uploaded image object to a Checklist Run item (`1..N`, capped
+  /// at [maxChecklistRunItemPhotos]). Paired Station callers must pass
+  /// [actingStaffToken] (`X-Acting-Staff-Token`).
+  Future<ChecklistRunDetail> attachChecklistRunItemPhoto({
+    required String token,
+    required String runId,
+    required String itemId,
+    required AttachChecklistRunItemPhotoRequest request,
+    String? actingStaffToken,
+  });
+
+  /// Removes an attached photo from a Checklist Run item. Paired Station
+  /// callers must pass [actingStaffToken] (`X-Acting-Staff-Token`).
+  Future<ChecklistRunDetail> removeChecklistRunItemPhoto({
+    required String token,
+    required String runId,
+    required String itemId,
+    required String photoId,
+    String? actingStaffToken,
   });
 
   void dispose();

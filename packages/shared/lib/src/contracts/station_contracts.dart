@@ -1,6 +1,27 @@
 import 'package:kitchen_hero_shared/src/contracts/auth_contracts.dart';
 import 'package:meta/meta.dart';
 
+/// Base REST path for Station Admin collection endpoints.
+const String adminStationsPath = '/api/v1/admin/stations';
+
+/// REST path for updating a single Station.
+String adminStationPath(String stationId) =>
+    '$adminStationsPath/${Uri.encodeComponent(stationId)}';
+
+/// REST path for generating a one-time pairing code for a Station.
+String adminStationPairingCodePath(String stationId) =>
+    '${adminStationPath(stationId)}/pairing_code';
+
+/// REST path for revoking a Station's active device token.
+String adminStationRevokePath(String stationId) =>
+    '${adminStationPath(stationId)}/revoke';
+
+/// REST paths for paired Station device endpoints.
+const String stationPairPath = '/api/v1/stations/pair';
+const String stationMePath = '/api/v1/stations/me';
+const String stationRosterPath = '/api/v1/stations/roster';
+const String stationPinVerifyPath = '/api/v1/stations/pin/verify';
+
 /// Prefix distinguishing opaque Station device tokens from individual JWTs.
 const String stationDeviceTokenPrefix = 'khs_';
 
@@ -288,6 +309,49 @@ class CreateStationRequest {
   bool operator ==(Object other) {
     if (identical(this, other)) return true;
     return other is CreateStationRequest &&
+        other.name == name &&
+        other.defaultView == defaultView &&
+        other.idleTimeoutSeconds == idleTimeoutSeconds;
+  }
+
+  @override
+  int get hashCode => Object.hash(name, defaultView, idleTimeoutSeconds);
+}
+
+@immutable
+class UpdateStationRequest {
+  const UpdateStationRequest({
+    required this.name,
+    required this.defaultView,
+    required this.idleTimeoutSeconds,
+  });
+
+  factory UpdateStationRequest.fromJson(Map<String, Object?> json) {
+    return UpdateStationRequest(
+      name: json['name']! as String,
+      defaultView: StationDefaultView.fromWireValue(
+        json['defaultView']! as String,
+      ),
+      idleTimeoutSeconds: json['idleTimeoutSeconds']! as int,
+    );
+  }
+
+  final String name;
+  final StationDefaultView defaultView;
+  final int idleTimeoutSeconds;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'name': name,
+      'defaultView': defaultView.wireValue,
+      'idleTimeoutSeconds': idleTimeoutSeconds,
+    };
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is UpdateStationRequest &&
         other.name == name &&
         other.defaultView == defaultView &&
         other.idleTimeoutSeconds == idleTimeoutSeconds;

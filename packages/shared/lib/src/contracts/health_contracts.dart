@@ -1,5 +1,11 @@
 import 'package:meta/meta.dart';
 
+/// REST path for API liveness checks.
+const String healthLivePath = '/api/v1/health/live';
+
+/// REST path for API readiness checks.
+const String healthReadyPath = '/api/v1/health/ready';
+
 abstract final class HealthStatuses {
   static const String ok = 'ok';
   static const String up = 'up';

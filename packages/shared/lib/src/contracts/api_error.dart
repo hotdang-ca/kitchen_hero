@@ -21,6 +21,14 @@ abstract final class ApiErrorCodes {
       'acting_staff_station_mismatch';
   static const String unsupportedMediaType = 'unsupported_media_type';
   static const String payloadTooLarge = 'payload_too_large';
+  static const String emailAlreadyInUse = 'email_already_in_use';
+  static const String cannotDeactivateSelf = 'cannot_deactivate_self';
+  static const String lastAdminRequired = 'last_admin_required';
+  static const String templateInactive = 'template_inactive';
+  static const String checklistRunLocked = 'checklist_run_locked';
+  static const String photoRequired = 'photo_required';
+  static const String photoLimitExceeded = 'photo_limit_exceeded';
+  static const String conflict = 'conflict';
   static const String serviceUnavailable = 'service_unavailable';
   static const String notFound = 'not_found';
   static const String methodNotAllowed = 'method_not_allowed';

@@ -715,5 +715,809 @@ void main() {
         ]),
       );
     });
+
+    test(
+        'staff admin CRUD and station update methods send GET/POST/PATCH '
+        'requests with Bearer headers and typed payloads', () async {
+      final seenRequests = <String>[];
+      final now = DateTime.utc(2026, 12, 9, 14);
+      final staff = StaffMemberSummary(
+        id: 'staff-1',
+        displayName: 'Sam Cook',
+        roles: const <StaffRole>[StaffRole.cook],
+        isActive: true,
+        hasPassword: false,
+        hasPin: true,
+        createdAtUtc: now,
+        updatedAtUtc: now,
+      );
+      final updatedStaff = StaffMemberSummary(
+        id: 'staff-1',
+        displayName: 'Sam Senior Cook',
+        email: 'sam@shellysbistro.local',
+        roles: const <StaffRole>[StaffRole.cook, StaffRole.packager],
+        isActive: true,
+        hasPassword: true,
+        hasPin: true,
+        createdAtUtc: now,
+        updatedAtUtc: now.add(const Duration(minutes: 5)),
+      );
+      final deactivatedStaff = StaffMemberSummary(
+        id: 'staff-1',
+        displayName: 'Sam Senior Cook',
+        email: 'sam@shellysbistro.local',
+        roles: const <StaffRole>[StaffRole.cook, StaffRole.packager],
+        isActive: false,
+        hasPassword: true,
+        hasPin: true,
+        createdAtUtc: now,
+        updatedAtUtc: now.add(const Duration(minutes: 10)),
+      );
+      final updatedStation = StationSummary(
+        id: 'station-1',
+        name: 'Line 2 Packaging',
+        defaultView: StationDefaultView.packaging,
+        idleTimeoutSeconds: 120,
+        status: StationStatus.active,
+        pairedAtUtc: now,
+        createdAtUtc: now,
+        updatedAtUtc: now.add(const Duration(minutes: 2)),
+      );
+
+      final client = MockClient((request) async {
+        seenRequests.add('${request.method} ${request.url.path}');
+        expect(request.headers['authorization'], 'Bearer admin-token');
+        if (request.method == 'GET' &&
+            request.url.path == '/api/v1/admin/staff') {
+          return http.Response(
+            jsonEncode(
+              StaffMemberListResponse(staffMembers: <StaffMemberSummary>[staff])
+                  .toJson(),
+            ),
+            HttpStatus.ok,
+          );
+        }
+        if (request.method == 'POST' &&
+            request.url.path == '/api/v1/admin/staff') {
+          final body = jsonDecode(request.body) as Map<String, Object?>;
+          expect(body['displayName'], 'Sam Cook');
+          expect(body['pin'], '4829');
+          return http.Response(
+            jsonEncode(staff.toJson()),
+            HttpStatus.created,
+          );
+        }
+        if (request.method == 'PATCH' &&
+            request.url.path == '/api/v1/admin/staff/staff-1') {
+          final body = jsonDecode(request.body) as Map<String, Object?>;
+          expect(body['displayName'], 'Sam Senior Cook');
+          expect(body['email'], 'sam@shellysbistro.local');
+          return http.Response(
+            jsonEncode(updatedStaff.toJson()),
+            HttpStatus.ok,
+          );
+        }
+        if (request.method == 'POST' &&
+            request.url.path == '/api/v1/admin/staff/staff-1/reset_pin') {
+          final body = jsonDecode(request.body) as Map<String, Object?>;
+          expect(body['pin'], '1357');
+          return http.Response(
+            jsonEncode(updatedStaff.toJson()),
+            HttpStatus.ok,
+          );
+        }
+        if (request.method == 'POST' &&
+            request.url.path == '/api/v1/admin/staff/staff-1/reset_password') {
+          final body = jsonDecode(request.body) as Map<String, Object?>;
+          expect(body['password'], 'new-password-123');
+          return http.Response(
+            jsonEncode(updatedStaff.toJson()),
+            HttpStatus.ok,
+          );
+        }
+        if (request.method == 'POST' &&
+            request.url.path == '/api/v1/admin/staff/staff-1/deactivate') {
+          return http.Response(
+            jsonEncode(deactivatedStaff.toJson()),
+            HttpStatus.ok,
+          );
+        }
+        if (request.method == 'POST' &&
+            request.url.path == '/api/v1/admin/staff/staff-1/reactivate') {
+          return http.Response(
+            jsonEncode(updatedStaff.toJson()),
+            HttpStatus.ok,
+          );
+        }
+        if (request.method == 'PATCH' &&
+            request.url.path == '/api/v1/admin/stations/station-1') {
+          final body = jsonDecode(request.body) as Map<String, Object?>;
+          expect(body['name'], 'Line 2 Packaging');
+          expect(body['defaultView'], 'packaging');
+          expect(body['idleTimeoutSeconds'], 120);
+          return http.Response(
+            jsonEncode(updatedStation.toJson()),
+            HttpStatus.ok,
+          );
+        }
+        return http.Response('not found', HttpStatus.notFound);
+      });
+
+      final transport = HttpKitchenHeroTransport(
+        baseUrl: Uri.parse('http://localhost:8080'),
+        httpClient: client,
+      );
+
+      expect(
+        await transport.listStaffMembers(accessToken: 'admin-token'),
+        equals(<StaffMemberSummary>[staff]),
+      );
+      expect(
+        await transport.createStaffMember(
+          accessToken: 'admin-token',
+          request: const CreateStaffMemberRequest(
+            displayName: 'Sam Cook',
+            roles: <StaffRole>[StaffRole.cook],
+            pin: '4829',
+          ),
+        ),
+        equals(staff),
+      );
+      expect(
+        await transport.updateStaffMember(
+          accessToken: 'admin-token',
+          staffMemberId: 'staff-1',
+          request: const UpdateStaffMemberRequest(
+            displayName: 'Sam Senior Cook',
+            email: 'sam@shellysbistro.local',
+            roles: <StaffRole>[StaffRole.cook, StaffRole.packager],
+          ),
+        ),
+        equals(updatedStaff),
+      );
+      expect(
+        await transport.resetStaffPin(
+          accessToken: 'admin-token',
+          staffMemberId: 'staff-1',
+          request: const ResetStaffPinRequest(pin: '1357'),
+        ),
+        equals(updatedStaff),
+      );
+      expect(
+        await transport.resetStaffPassword(
+          accessToken: 'admin-token',
+          staffMemberId: 'staff-1',
+          request: const ResetStaffPasswordRequest(
+            password: 'new-password-123',
+          ),
+        ),
+        equals(updatedStaff),
+      );
+      expect(
+        await transport.deactivateStaffMember(
+          accessToken: 'admin-token',
+          staffMemberId: 'staff-1',
+        ),
+        equals(deactivatedStaff),
+      );
+      expect(
+        await transport.reactivateStaffMember(
+          accessToken: 'admin-token',
+          staffMemberId: 'staff-1',
+        ),
+        equals(updatedStaff),
+      );
+      expect(
+        await transport.updateStation(
+          accessToken: 'admin-token',
+          stationId: 'station-1',
+          request: const UpdateStationRequest(
+            name: 'Line 2 Packaging',
+            defaultView: StationDefaultView.packaging,
+            idleTimeoutSeconds: 120,
+          ),
+        ),
+        equals(updatedStation),
+      );
+
+      expect(
+        seenRequests,
+        equals(<String>[
+          'GET /api/v1/admin/staff',
+          'POST /api/v1/admin/staff',
+          'PATCH /api/v1/admin/staff/staff-1',
+          'POST /api/v1/admin/staff/staff-1/reset_pin',
+          'POST /api/v1/admin/staff/staff-1/reset_password',
+          'POST /api/v1/admin/staff/staff-1/deactivate',
+          'POST /api/v1/admin/staff/staff-1/reactivate',
+          'PATCH /api/v1/admin/stations/station-1',
+        ]),
+      );
+    });
+
+    test(
+        'checklist template methods call /api/v1/checklists/templates '
+        'endpoints with expected HTTP verbs, query params, and payloads',
+        () async {
+      final seenRequests = <String>[];
+      final now = DateTime.utc(2026, 12, 9, 14);
+      final v1 = ChecklistTemplate(
+        id: 'tpl-1',
+        title: 'Opening Kitchen',
+        assignedRoles: const <StaffRole>[StaffRole.cook],
+        scheduleType: ChecklistScheduleType.daily,
+        openTime: '06:30',
+        dueTime: '09:00',
+        version: 1,
+        isActive: true,
+        items: const <ChecklistTemplateItem>[
+          ChecklistTemplateItem(
+            id: 'item-1',
+            sortOrder: 0,
+            label: 'Cooler temp',
+            itemType: ChecklistItemType.measurement,
+            measurementUnit: '°C',
+            minValue: 0,
+            maxValue: 4,
+            photoRequirement: ChecklistPhotoRequirement.required,
+            isRequired: true,
+          ),
+        ],
+        createdAtUtc: now,
+        updatedAtUtc: now,
+      );
+      final v2 = ChecklistTemplate(
+        id: 'tpl-1',
+        title: 'Opening Kitchen v2',
+        assignedRoles: const <StaffRole>[StaffRole.cook],
+        scheduleType: ChecklistScheduleType.daily,
+        openTime: '06:30',
+        dueTime: '09:00',
+        version: 2,
+        isActive: true,
+        items: v1.items,
+        createdAtUtc: now,
+        updatedAtUtc: now.add(const Duration(minutes: 5)),
+      );
+      final archived = ChecklistTemplate(
+        id: 'tpl-1',
+        title: 'Opening Kitchen v2',
+        assignedRoles: const <StaffRole>[StaffRole.cook],
+        scheduleType: ChecklistScheduleType.daily,
+        openTime: '06:30',
+        dueTime: '09:00',
+        version: 2,
+        isActive: false,
+        items: v1.items,
+        createdAtUtc: now,
+        updatedAtUtc: now.add(const Duration(minutes: 10)),
+      );
+
+      final client = MockClient((request) async {
+        final querySuffix = request.url.hasQuery ? '?${request.url.query}' : '';
+        seenRequests.add('${request.method} ${request.url.path}$querySuffix');
+        expect(request.headers['authorization'], 'Bearer admin-token');
+
+        if (request.method == 'POST' &&
+            request.url.path == checklistTemplatesPath) {
+          return http.Response(jsonEncode(v1.toJson()), HttpStatus.created);
+        }
+        if (request.method == 'GET' &&
+            request.url.path == checklistTemplatesPath) {
+          return http.Response(
+            jsonEncode(
+              ChecklistTemplateListResponse(
+                templates: <ChecklistTemplate>[v1],
+              ).toJson(),
+            ),
+            HttpStatus.ok,
+          );
+        }
+        if (request.method == 'GET' &&
+            request.url.path == checklistTemplatePath('tpl-1')) {
+          return http.Response(jsonEncode(v1.toJson()), HttpStatus.ok);
+        }
+        if (request.method == 'PUT' &&
+            request.url.path == checklistTemplatePath('tpl-1')) {
+          return http.Response(jsonEncode(v2.toJson()), HttpStatus.ok);
+        }
+        if (request.method == 'POST' &&
+            request.url.path == checklistTemplateDeactivatePath('tpl-1')) {
+          return http.Response(jsonEncode(archived.toJson()), HttpStatus.ok);
+        }
+        if (request.method == 'POST' &&
+            request.url.path == checklistTemplateReactivatePath('tpl-1')) {
+          return http.Response(jsonEncode(v2.toJson()), HttpStatus.ok);
+        }
+        return http.Response('not found', HttpStatus.notFound);
+      });
+
+      final transport = HttpKitchenHeroTransport(
+        baseUrl: Uri.parse('http://localhost:8080'),
+        httpClient: client,
+      );
+
+      final created = await transport.createChecklistTemplate(
+        accessToken: 'admin-token',
+        request: CreateChecklistTemplateRequest(
+          title: 'Opening Kitchen',
+          assignedRoles: const <StaffRole>[StaffRole.cook],
+          scheduleType: ChecklistScheduleType.daily,
+          openTime: '06:30',
+          dueTime: '09:00',
+          items: <ChecklistTemplateItemInput>[v1.items.first.toInput()],
+        ),
+      );
+      expect(created, equals(v1));
+
+      final listedAll = await transport.listChecklistTemplates(
+        token: 'admin-token',
+        includeInactive: true,
+      );
+      expect(listedAll, equals(<ChecklistTemplate>[v1]));
+
+      final fetched = await transport.fetchChecklistTemplate(
+        token: 'admin-token',
+        templateId: 'tpl-1',
+      );
+      expect(fetched, equals(v1));
+
+      final updated = await transport.updateChecklistTemplate(
+        accessToken: 'admin-token',
+        templateId: 'tpl-1',
+        request: UpdateChecklistTemplateRequest(
+          title: 'Opening Kitchen v2',
+          assignedRoles: const <StaffRole>[StaffRole.cook],
+          scheduleType: ChecklistScheduleType.daily,
+          openTime: '06:30',
+          dueTime: '09:00',
+          items: <ChecklistTemplateItemInput>[v1.items.first.toInput()],
+        ),
+      );
+      expect(updated.version, 2);
+
+      final deactivated = await transport.deactivateChecklistTemplate(
+        accessToken: 'admin-token',
+        templateId: 'tpl-1',
+      );
+      expect(deactivated.isActive, isFalse);
+
+      final reactivated = await transport.reactivateChecklistTemplate(
+        accessToken: 'admin-token',
+        templateId: 'tpl-1',
+      );
+      expect(reactivated.isActive, isTrue);
+
+      expect(
+        seenRequests,
+        equals(<String>[
+          'POST /api/v1/checklists/templates',
+          'GET /api/v1/checklists/templates?includeInactive=true',
+          'GET /api/v1/checklists/templates/tpl-1',
+          'PUT /api/v1/checklists/templates/tpl-1',
+          'POST /api/v1/checklists/templates/tpl-1/deactivate',
+          'POST /api/v1/checklists/templates/tpl-1/reactivate',
+        ]),
+      );
+    });
+
+    test(
+        'checklist run methods call /api/v1/checklists/runs endpoints with '
+        'optional date query and optional X-Acting-Staff-Token header',
+        () async {
+      final seenRequests = <String>[];
+      final now = DateTime.utc(2026, 7, 6, 14);
+      final summary = ChecklistRunSummary(
+        id: 'run-1',
+        templateId: 'tpl-1',
+        templateVersion: 1,
+        title: 'Sanitation Sweep',
+        assignedRoles: const <StaffRole>[StaffRole.cook],
+        runType: ChecklistRunType.adHoc,
+        scheduledDate: '2026-07-06',
+        status: ChecklistRunStatus.open,
+        openedAtUtc: now,
+        dueAtUtc: now.add(const Duration(minutes: 30)),
+        startedByStaffMemberId: 'staff-cook-1',
+        startedByStaffMemberName: 'Sam Cook',
+        startedAtStationId: 'station-1',
+        totalItemsCount: 1,
+        requiredItemsCount: 1,
+        resolvedRequiredItemsCount: 0,
+        createdAtUtc: now,
+        updatedAtUtc: now,
+      );
+      const item = ChecklistRunItem(
+        id: 'run-item-1',
+        runId: 'run-1',
+        templateItemId: 'tpl-item-1',
+        sortOrder: 0,
+        label: 'Wipe cutting boards',
+        itemType: ChecklistItemType.checkbox,
+        photoRequirement: ChecklistPhotoRequirement.none,
+        isRequired: true,
+        state: ChecklistRunItemState.pending,
+        isOutOfRange: false,
+      );
+      final detail = ChecklistRunDetail(
+        run: summary,
+        items: const <ChecklistRunItem>[item],
+      );
+      final listResponse = ChecklistRunListResponse(
+        date: '2026-07-05',
+        todayDate: '2026-07-06',
+        bistroTimezone: 'America/Winnipeg',
+        runs: <ChecklistRunSummary>[summary],
+      );
+
+      final client = MockClient((request) async {
+        final querySuffix = request.url.hasQuery ? '?${request.url.query}' : '';
+        seenRequests.add('${request.method} ${request.url.path}$querySuffix');
+        if (request.method == 'GET' && request.url.path == checklistRunsPath) {
+          expect(request.headers['authorization'], 'Bearer manager-token');
+          return http.Response(
+            jsonEncode(listResponse.toJson()),
+            HttpStatus.ok,
+          );
+        }
+        if (request.method == 'GET' &&
+            request.url.path == checklistRunPath('run-1')) {
+          expect(request.headers['authorization'], 'Bearer khs_device-1');
+          return http.Response(
+            jsonEncode(detail.toJson()),
+            HttpStatus.ok,
+          );
+        }
+        if (request.method == 'POST' && request.url.path == checklistRunsPath) {
+          expect(request.headers['authorization'], 'Bearer khs_device-1');
+          expect(
+            request.headers[actingStaffTokenHeader],
+            'acting-jwt-1',
+          );
+          final body = jsonDecode(request.body) as Map<String, Object?>;
+          expect(body['templateId'], 'tpl-1');
+          expect(body['dueAtUtc'], '2026-07-06T14:30:00.000Z');
+          return http.Response(
+            jsonEncode(detail.toJson()),
+            HttpStatus.created,
+          );
+        }
+        return http.Response('not found', HttpStatus.notFound);
+      });
+
+      final transport = HttpKitchenHeroTransport(
+        baseUrl: Uri.parse('http://localhost:8080'),
+        httpClient: client,
+      );
+
+      final listedToday = await transport.listChecklistRuns(
+        token: 'manager-token',
+      );
+      expect(listedToday, equals(listResponse));
+
+      final listedPrior = await transport.listChecklistRuns(
+        token: 'manager-token',
+        date: '2026-07-05',
+      );
+      expect(listedPrior.date, equals('2026-07-05'));
+
+      final fetched = await transport.fetchChecklistRun(
+        token: 'khs_device-1',
+        runId: 'run-1',
+      );
+      expect(fetched, equals(detail));
+
+      final started = await transport.startAdHocChecklistRun(
+        token: 'khs_device-1',
+        actingStaffToken: 'acting-jwt-1',
+        request: StartAdHocChecklistRunRequest(
+          templateId: 'tpl-1',
+          dueAtUtc: now.add(const Duration(minutes: 30)),
+        ),
+      );
+      expect(started, equals(detail));
+
+      expect(
+        seenRequests,
+        equals(<String>[
+          'GET /api/v1/checklists/runs',
+          'GET /api/v1/checklists/runs?date=2026-07-05',
+          'GET /api/v1/checklists/runs/run-1',
+          'POST /api/v1/checklists/runs',
+        ]),
+      );
+    });
+
+    test(
+        'updateChecklistRunItem sends PATCH with X-Acting-Staff-Token and '
+        'fetchChecklistRunEvents sends GET with optional itemId filter',
+        () async {
+      final seenRequests = <String>[];
+      final now = DateTime.utc(2026, 7, 6, 14, 15);
+      final updatedSummary = ChecklistRunSummary(
+        id: 'run-1',
+        templateId: 'tpl-1',
+        templateVersion: 1,
+        title: 'Opening Kitchen',
+        assignedRoles: const <StaffRole>[StaffRole.cook],
+        runType: ChecklistRunType.scheduled,
+        scheduledDate: '2026-07-06',
+        status: ChecklistRunStatus.completed,
+        openedAtUtc: DateTime.utc(2026, 7, 6, 13),
+        completedAtUtc: now,
+        totalItemsCount: 1,
+        requiredItemsCount: 1,
+        resolvedRequiredItemsCount: 1,
+        createdAtUtc: DateTime.utc(2026, 7, 6, 13),
+        updatedAtUtc: now,
+      );
+      final updatedItem = ChecklistRunItem(
+        id: 'item-1',
+        runId: 'run-1',
+        sortOrder: 0,
+        label: 'Walk-in cooler temp',
+        itemType: ChecklistItemType.measurement,
+        measurementUnit: '°C',
+        minValue: 0,
+        maxValue: 4,
+        photoRequirement: ChecklistPhotoRequirement.none,
+        isRequired: true,
+        state: ChecklistRunItemState.measured,
+        measurementValue: 9,
+        isOutOfRange: true,
+        note: 'Door seal loose',
+        updatedByStaffMemberId: 'staff-1',
+        updatedByStaffMemberName: 'Sam Cook',
+        updatedAtStationId: 'station-1',
+        updatedAtStationName: 'Main Kitchen',
+        updatedAtUtc: now,
+      );
+      final updatedDetail = ChecklistRunDetail(
+        run: updatedSummary,
+        items: <ChecklistRunItem>[updatedItem],
+      );
+      final auditEvent = ChecklistItemEvent(
+        id: 'evt-1',
+        runId: 'run-1',
+        runItemId: 'item-1',
+        itemLabel: 'Walk-in cooler temp',
+        eventType: ChecklistItemEventType.stateChanged,
+        previousState: ChecklistRunItemState.pending,
+        newState: ChecklistRunItemState.measured,
+        newMeasurementValue: 9,
+        measurementUnit: '°C',
+        note: 'Door seal loose',
+        staffMemberId: 'staff-1',
+        staffMemberName: 'Sam Cook',
+        stationId: 'station-1',
+        stationName: 'Main Kitchen',
+        occurredAtUtc: now,
+      );
+
+      final client = MockClient((request) async {
+        final querySuffix = request.url.hasQuery ? '?${request.url.query}' : '';
+        seenRequests.add('${request.method} ${request.url.path}$querySuffix');
+        if (request.method == 'PATCH' &&
+            request.url.path == checklistRunItemPath('run-1', 'item-1')) {
+          expect(request.headers['authorization'], 'Bearer khs_device-1');
+          expect(request.headers[actingStaffTokenHeader], 'acting-jwt-1');
+          final body = jsonDecode(request.body) as Map<String, Object?>;
+          expect(body['state'], 'measured');
+          expect(body['measurementValue'], 9.0);
+          expect(body['note'], 'Door seal loose');
+          return http.Response(
+            jsonEncode(updatedDetail.toJson()),
+            HttpStatus.ok,
+          );
+        }
+        if (request.method == 'GET' &&
+            request.url.path == checklistRunEventsPath('run-1')) {
+          expect(request.headers['authorization'], 'Bearer manager-token');
+          return http.Response(
+            jsonEncode(
+              ChecklistItemEventListResponse(
+                runId: 'run-1',
+                events: <ChecklistItemEvent>[auditEvent],
+              ).toJson(),
+            ),
+            HttpStatus.ok,
+          );
+        }
+        return http.Response('not found', HttpStatus.notFound);
+      });
+
+      final transport = HttpKitchenHeroTransport(
+        baseUrl: Uri.parse('http://localhost:8080'),
+        httpClient: client,
+      );
+
+      final result = await transport.updateChecklistRunItem(
+        token: 'khs_device-1',
+        actingStaffToken: 'acting-jwt-1',
+        runId: 'run-1',
+        itemId: 'item-1',
+        request: const UpdateChecklistRunItemRequest(
+          state: ChecklistRunItemState.measured,
+          measurementValue: 9,
+          note: 'Door seal loose',
+        ),
+      );
+      expect(result, equals(updatedDetail));
+
+      final allEvents = await transport.fetchChecklistRunEvents(
+        token: 'manager-token',
+        runId: 'run-1',
+      );
+      expect(allEvents, equals(<ChecklistItemEvent>[auditEvent]));
+
+      final filteredEvents = await transport.fetchChecklistRunEvents(
+        token: 'manager-token',
+        runId: 'run-1',
+        itemId: 'item-1',
+      );
+      expect(filteredEvents, equals(<ChecklistItemEvent>[auditEvent]));
+
+      expect(
+        seenRequests,
+        equals(<String>[
+          'PATCH /api/v1/checklists/runs/run-1/items/item-1',
+          'GET /api/v1/checklists/runs/run-1/events',
+          'GET /api/v1/checklists/runs/run-1/events?itemId=item-1',
+        ]),
+      );
+    });
+
+    test(
+        'listChecklistRunItemPhotos, attachChecklistRunItemPhoto, and '
+        'removeChecklistRunItemPhoto wire paths, methods, and Station acting '
+        'headers', () async {
+      final seenRequests = <String>[];
+      final now = DateTime.utc(2026, 7, 6, 14, 30);
+      final photo = ChecklistRunItemPhoto(
+        id: 'photo-1',
+        runItemId: 'item-1',
+        mediaObjectId: 'media-1',
+        contentType: MediaContentType.png,
+        byteSize: 128,
+        downloadUrl: mediaContentPath('media-1'),
+        attachedByStaffMemberId: 'staff-1',
+        attachedByStaffMemberName: 'Sam Cook',
+        attachedAtStationId: 'station-1',
+        attachedAtStationName: 'Main Kitchen',
+        attachedAtUtc: now,
+      );
+      final summary = ChecklistRunSummary(
+        id: 'run-1',
+        templateId: 'tpl-1',
+        templateVersion: 1,
+        title: 'Opening Kitchen',
+        assignedRoles: const <StaffRole>[StaffRole.cook],
+        runType: ChecklistRunType.scheduled,
+        scheduledDate: '2026-07-06',
+        status: ChecklistRunStatus.open,
+        openedAtUtc: DateTime.utc(2026, 7, 6, 13),
+        totalItemsCount: 1,
+        requiredItemsCount: 1,
+        resolvedRequiredItemsCount: 0,
+        createdAtUtc: DateTime.utc(2026, 7, 6, 13),
+        updatedAtUtc: now,
+      );
+      final detailWithPhoto = ChecklistRunDetail(
+        run: summary,
+        items: <ChecklistRunItem>[
+          ChecklistRunItem(
+            id: 'item-1',
+            runId: 'run-1',
+            sortOrder: 0,
+            label: 'Clean grill hood',
+            itemType: ChecklistItemType.checkbox,
+            photoRequirement: ChecklistPhotoRequirement.required,
+            isRequired: true,
+            state: ChecklistRunItemState.pending,
+            isOutOfRange: false,
+            photos: <ChecklistRunItemPhoto>[photo],
+          ),
+        ],
+      );
+      final detailWithoutPhoto = ChecklistRunDetail(
+        run: summary,
+        items: const <ChecklistRunItem>[
+          ChecklistRunItem(
+            id: 'item-1',
+            runId: 'run-1',
+            sortOrder: 0,
+            label: 'Clean grill hood',
+            itemType: ChecklistItemType.checkbox,
+            photoRequirement: ChecklistPhotoRequirement.required,
+            isRequired: true,
+            state: ChecklistRunItemState.pending,
+            isOutOfRange: false,
+          ),
+        ],
+      );
+
+      final client = MockClient((request) async {
+        seenRequests.add('${request.method} ${request.url.path}');
+        if (request.method == 'POST' &&
+            request.url.path == checklistRunItemPhotosPath('run-1', 'item-1')) {
+          expect(request.headers['authorization'], 'Bearer khs_device-1');
+          expect(request.headers[actingStaffTokenHeader], 'acting-jwt-1');
+          final body = jsonDecode(request.body) as Map<String, Object?>;
+          expect(body['mediaObjectId'], 'media-1');
+          return http.Response(
+            jsonEncode(detailWithPhoto.toJson()),
+            HttpStatus.created,
+          );
+        }
+        if (request.method == 'GET' &&
+            request.url.path == checklistRunItemPhotosPath('run-1', 'item-1')) {
+          expect(request.headers['authorization'], 'Bearer khs_device-1');
+          return http.Response(
+            jsonEncode(
+              ChecklistRunItemPhotoListResponse(
+                runId: 'run-1',
+                itemId: 'item-1',
+                photos: <ChecklistRunItemPhoto>[photo],
+              ).toJson(),
+            ),
+            HttpStatus.ok,
+          );
+        }
+        if (request.method == 'DELETE' &&
+            request.url.path ==
+                checklistRunItemPhotoPath('run-1', 'item-1', 'photo-1')) {
+          expect(request.headers['authorization'], 'Bearer khs_device-1');
+          expect(request.headers[actingStaffTokenHeader], 'acting-jwt-1');
+          return http.Response(
+            jsonEncode(detailWithoutPhoto.toJson()),
+            HttpStatus.ok,
+          );
+        }
+        return http.Response('not found', HttpStatus.notFound);
+      });
+
+      final transport = HttpKitchenHeroTransport(
+        baseUrl: Uri.parse('http://localhost:8080'),
+        httpClient: client,
+      );
+
+      final attached = await transport.attachChecklistRunItemPhoto(
+        token: 'khs_device-1',
+        actingStaffToken: 'acting-jwt-1',
+        runId: 'run-1',
+        itemId: 'item-1',
+        request: const AttachChecklistRunItemPhotoRequest(
+          mediaObjectId: 'media-1',
+        ),
+      );
+      expect(attached, equals(detailWithPhoto));
+
+      final listed = await transport.listChecklistRunItemPhotos(
+        token: 'khs_device-1',
+        runId: 'run-1',
+        itemId: 'item-1',
+      );
+      expect(listed, equals(<ChecklistRunItemPhoto>[photo]));
+
+      final removed = await transport.removeChecklistRunItemPhoto(
+        token: 'khs_device-1',
+        actingStaffToken: 'acting-jwt-1',
+        runId: 'run-1',
+        itemId: 'item-1',
+        photoId: 'photo-1',
+      );
+      expect(removed, equals(detailWithoutPhoto));
+
+      expect(
+        seenRequests,
+        equals(<String>[
+          'POST /api/v1/checklists/runs/run-1/items/item-1/photos',
+          'GET /api/v1/checklists/runs/run-1/items/item-1/photos',
+          'DELETE /api/v1/checklists/runs/run-1/items/item-1/photos/photo-1',
+        ]),
+      );
+
+      transport.dispose();
+    });
   });
 }

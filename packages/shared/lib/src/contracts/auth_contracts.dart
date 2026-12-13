@@ -1,5 +1,11 @@
 import 'package:meta/meta.dart';
 
+/// REST paths for individual authentication endpoints.
+const String authLoginPath = '/api/v1/auth/login';
+const String authRefreshPath = '/api/v1/auth/refresh';
+const String authLogoutPath = '/api/v1/auth/logout';
+const String authMePath = '/api/v1/auth/me';
+
 /// Canonical operational Roles assigned to Staff Members.
 enum StaffRole {
   admin(wireValue: 'admin', displayName: 'Admin'),

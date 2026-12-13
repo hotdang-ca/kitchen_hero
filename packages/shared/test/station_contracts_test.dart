@@ -3,6 +3,26 @@ import 'package:test/test.dart';
 
 void main() {
   group('Station contracts', () {
+    test('Station Admin REST path helpers encode Station IDs cleanly', () {
+      expect(adminStationsPath, '/api/v1/admin/stations');
+      expect(
+        adminStationPath('station-1'),
+        '/api/v1/admin/stations/station-1',
+      );
+      expect(
+        adminStationPath('id/with space'),
+        '/api/v1/admin/stations/id%2Fwith%20space',
+      );
+      expect(
+        adminStationPairingCodePath('station-1'),
+        '/api/v1/admin/stations/station-1/pairing_code',
+      );
+      expect(
+        adminStationRevokePath('station-1'),
+        '/api/v1/admin/stations/station-1/revoke',
+      );
+    });
+
     test('StationDefaultView maps wire values and operational sections', () {
       expect(
         StationDefaultView.fromWireValue('kitchen'),
@@ -65,6 +85,15 @@ void main() {
       );
       expect(fromMinimalJson.idleTimeoutSeconds, 60);
       expect(fromMinimalJson.defaultView, StationDefaultView.packaging);
+    });
+
+    test('UpdateStationRequest round-trips JSON cleanly', () {
+      const request = UpdateStationRequest(
+        name: 'Line 2 Kitchen',
+        defaultView: StationDefaultView.packaging,
+        idleTimeoutSeconds: 120,
+      );
+      expect(UpdateStationRequest.fromJson(request.toJson()), equals(request));
     });
 
     test(

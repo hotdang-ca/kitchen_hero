@@ -197,4 +197,46 @@ void main() {
       );
     });
   });
+
+  group('RealtimeEventTypes', () {
+    test(
+        'defines canonical Sprint 1 checklist and alert wire event types and '
+        'round-trips them inside RealtimeEventEnvelope', () {
+      const expectedEventTypes = <String, String>{
+        'checklistRunCreated': 'checklist.run_created',
+        'checklistRunUpdated': 'checklist.run_updated',
+        'checklistRunOverdue': 'checklist.run_overdue',
+        'checklistItemUpdated': 'checklist.item_updated',
+        'alertMeasurementOutOfRange': 'alert.measurement_out_of_range',
+      };
+
+      const actualEventTypes = <String, String>{
+        'checklistRunCreated': RealtimeEventTypes.checklistRunCreated,
+        'checklistRunUpdated': RealtimeEventTypes.checklistRunUpdated,
+        'checklistRunOverdue': RealtimeEventTypes.checklistRunOverdue,
+        'checklistItemUpdated': RealtimeEventTypes.checklistItemUpdated,
+        'alertMeasurementOutOfRange':
+            RealtimeEventTypes.alertMeasurementOutOfRange,
+      };
+
+      expect(actualEventTypes, equals(expectedEventTypes));
+
+      for (final entry in actualEventTypes.entries) {
+        final topic = entry.key == 'alertMeasurementOutOfRange'
+            ? EventTopic.alerts
+            : EventTopic.checklists;
+        final envelope = RealtimeEventEnvelope(
+          id: 'evt-${entry.key}',
+          topic: topic,
+          eventType: entry.value,
+          timestampUtc: DateTime.utc(2026, 12, 9, 19, 30),
+          payload: const <String, Object?>{'runId': 'run-1'},
+        );
+        expect(
+          RealtimeEventEnvelope.fromJson(envelope.toJson()),
+          equals(envelope),
+        );
+      }
+    });
+  });
 }

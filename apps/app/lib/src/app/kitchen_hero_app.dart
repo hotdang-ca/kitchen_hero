@@ -117,11 +117,13 @@ class _KitchenHeroAppState extends State<KitchenHeroApp> {
           ]);
         case OperationalSection.packaging:
           topics.addAll(const <EventTopic>[
+            EventTopic.checklists,
             EventTopic.orders,
             EventTopic.packaging,
           ]);
         case OperationalSection.driver:
           topics.addAll(const <EventTopic>[
+            EventTopic.checklists,
             EventTopic.orders,
             EventTopic.trips,
           ]);
@@ -140,6 +142,7 @@ class _KitchenHeroAppState extends State<KitchenHeroApp> {
           EventTopic.alerts,
         },
       StationDefaultView.packaging => const <EventTopic>{
+          EventTopic.checklists,
           EventTopic.orders,
           EventTopic.packaging,
           EventTopic.alerts,

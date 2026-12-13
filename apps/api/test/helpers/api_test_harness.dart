@@ -6,6 +6,19 @@ import 'package:kitchen_hero_api/kitchen_hero_api.dart';
 
 import '../../routes/_middleware.dart' as root_middleware;
 import '../../routes/api/v1/admin/bootstrap.dart' as admin_bootstrap_route;
+import '../../routes/api/v1/admin/staff/[id]/deactivate.dart'
+    as admin_staff_deactivate_route;
+import '../../routes/api/v1/admin/staff/[id]/index.dart'
+    as admin_staff_by_id_route;
+import '../../routes/api/v1/admin/staff/[id]/reactivate.dart'
+    as admin_staff_reactivate_route;
+import '../../routes/api/v1/admin/staff/[id]/reset_password.dart'
+    as admin_staff_reset_password_route;
+import '../../routes/api/v1/admin/staff/[id]/reset_pin.dart'
+    as admin_staff_reset_pin_route;
+import '../../routes/api/v1/admin/staff/index.dart' as admin_staff_route;
+import '../../routes/api/v1/admin/stations/[id]/index.dart'
+    as admin_station_by_id_route;
 import '../../routes/api/v1/admin/stations/[id]/pairing_code.dart'
     as admin_station_pairing_code_route;
 import '../../routes/api/v1/admin/stations/[id]/revoke.dart'
@@ -15,6 +28,25 @@ import '../../routes/api/v1/auth/login.dart' as auth_login_route;
 import '../../routes/api/v1/auth/logout.dart' as auth_logout_route;
 import '../../routes/api/v1/auth/me.dart' as auth_me_route;
 import '../../routes/api/v1/auth/refresh.dart' as auth_refresh_route;
+import '../../routes/api/v1/checklists/runs/[id]/events.dart'
+    as checklist_run_events_route;
+import '../../routes/api/v1/checklists/runs/[id]/index.dart'
+    as checklist_run_by_id_route;
+import '../../routes/api/v1/checklists/runs/[id]/items/[item_id]/index.dart'
+    as checklist_run_item_by_id_route;
+import '../../routes/api/v1/checklists/runs/[id]/items/[item_id]/photos/[photo_id]/index.dart'
+    as checklist_run_item_photo_by_id_route;
+import '../../routes/api/v1/checklists/runs/[id]/items/[item_id]/photos/index.dart'
+    as checklist_run_item_photos_route;
+import '../../routes/api/v1/checklists/runs/index.dart' as checklist_runs_route;
+import '../../routes/api/v1/checklists/templates/[id]/deactivate.dart'
+    as checklist_template_deactivate_route;
+import '../../routes/api/v1/checklists/templates/[id]/index.dart'
+    as checklist_template_by_id_route;
+import '../../routes/api/v1/checklists/templates/[id]/reactivate.dart'
+    as checklist_template_reactivate_route;
+import '../../routes/api/v1/checklists/templates/index.dart'
+    as checklist_templates_route;
 import '../../routes/api/v1/health/live.dart' as health_live_route;
 import '../../routes/api/v1/health/ready.dart' as health_ready_route;
 import '../../routes/api/v1/media/[id]/content.dart' as media_content_route;
@@ -107,9 +139,37 @@ class ApiTestHarness {
       path: '/api/v1/admin/bootstrap',
       handler: admin_bootstrap_route.onRequest,
     ),
+    'api/v1/admin/staff/index.dart': (
+      path: '/api/v1/admin/staff',
+      handler: admin_staff_route.onRequest,
+    ),
+    'api/v1/admin/staff/[id]/index.dart': (
+      path: '/api/v1/admin/staff/<id>',
+      handler: admin_staff_by_id_route.onRequest,
+    ),
+    'api/v1/admin/staff/[id]/reset_pin.dart': (
+      path: '/api/v1/admin/staff/<id>/reset_pin',
+      handler: admin_staff_reset_pin_route.onRequest,
+    ),
+    'api/v1/admin/staff/[id]/reset_password.dart': (
+      path: '/api/v1/admin/staff/<id>/reset_password',
+      handler: admin_staff_reset_password_route.onRequest,
+    ),
+    'api/v1/admin/staff/[id]/deactivate.dart': (
+      path: '/api/v1/admin/staff/<id>/deactivate',
+      handler: admin_staff_deactivate_route.onRequest,
+    ),
+    'api/v1/admin/staff/[id]/reactivate.dart': (
+      path: '/api/v1/admin/staff/<id>/reactivate',
+      handler: admin_staff_reactivate_route.onRequest,
+    ),
     'api/v1/admin/stations/index.dart': (
       path: '/api/v1/admin/stations',
       handler: admin_stations_route.onRequest,
+    ),
+    'api/v1/admin/stations/[id]/index.dart': (
+      path: '/api/v1/admin/stations/<id>',
+      handler: admin_station_by_id_route.onRequest,
     ),
     'api/v1/admin/stations/[id]/pairing_code.dart': (
       path: '/api/v1/admin/stations/<id>/pairing_code',
@@ -134,6 +194,47 @@ class ApiTestHarness {
     'api/v1/auth/refresh.dart': (
       path: '/api/v1/auth/refresh',
       handler: auth_refresh_route.onRequest,
+    ),
+    'api/v1/checklists/runs/index.dart': (
+      path: '/api/v1/checklists/runs',
+      handler: checklist_runs_route.onRequest,
+    ),
+    'api/v1/checklists/runs/[id]/index.dart': (
+      path: '/api/v1/checklists/runs/<id>',
+      handler: checklist_run_by_id_route.onRequest,
+    ),
+    'api/v1/checklists/runs/[id]/events.dart': (
+      path: '/api/v1/checklists/runs/<id>/events',
+      handler: checklist_run_events_route.onRequest,
+    ),
+    'api/v1/checklists/runs/[id]/items/[item_id]/index.dart': (
+      path: '/api/v1/checklists/runs/<id>/items/<item_id>',
+      handler: checklist_run_item_by_id_route.onRequest,
+    ),
+    'api/v1/checklists/runs/[id]/items/[item_id]/photos/index.dart': (
+      path: '/api/v1/checklists/runs/<id>/items/<item_id>/photos',
+      handler: checklist_run_item_photos_route.onRequest,
+    ),
+    'api/v1/checklists/runs/[id]/items/[item_id]/photos/[photo_id]/index.dart':
+        (
+      path: '/api/v1/checklists/runs/<id>/items/<item_id>/photos/<photo_id>',
+      handler: checklist_run_item_photo_by_id_route.onRequest,
+    ),
+    'api/v1/checklists/templates/index.dart': (
+      path: '/api/v1/checklists/templates',
+      handler: checklist_templates_route.onRequest,
+    ),
+    'api/v1/checklists/templates/[id]/index.dart': (
+      path: '/api/v1/checklists/templates/<id>',
+      handler: checklist_template_by_id_route.onRequest,
+    ),
+    'api/v1/checklists/templates/[id]/deactivate.dart': (
+      path: '/api/v1/checklists/templates/<id>/deactivate',
+      handler: checklist_template_deactivate_route.onRequest,
+    ),
+    'api/v1/checklists/templates/[id]/reactivate.dart': (
+      path: '/api/v1/checklists/templates/<id>/reactivate',
+      handler: checklist_template_reactivate_route.onRequest,
     ),
     'api/v1/health/live.dart': (
       path: '/api/v1/health/live',

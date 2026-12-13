@@ -59,6 +59,17 @@ abstract final class RealtimeMessageTypes {
   static const String error = 'error';
 }
 
+/// Canonical domain event type identifiers carried inside
+/// [RealtimeEventEnvelope.eventType].
+abstract final class RealtimeEventTypes {
+  static const String checklistRunCreated = 'checklist.run_created';
+  static const String checklistRunUpdated = 'checklist.run_updated';
+  static const String checklistRunOverdue = 'checklist.run_overdue';
+  static const String checklistItemUpdated = 'checklist.item_updated';
+  static const String alertMeasurementOutOfRange =
+      'alert.measurement_out_of_range';
+}
+
 /// Client-visible WebSocket connection lifecycle states rendered by the app
 /// shell connection-status indicator.
 enum RealtimeConnectionStatus {

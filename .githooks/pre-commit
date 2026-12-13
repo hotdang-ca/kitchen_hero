@@ -1,4 +1,8 @@
 #!/usr/bin/env sh
 set -eu
 
+# Clear git hook env vars so Dart/Flutter pub subprocesses inside worktrees
+# do not misdetect $FLUTTER_ROOT against the worktree's GIT_DIR.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+
 make check-static

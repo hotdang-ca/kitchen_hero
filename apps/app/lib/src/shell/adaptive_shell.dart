@@ -1,6 +1,7 @@
+import 'package:kitchen_hero_app/src/checklists/checklists_board_view.dart';
 import 'package:kitchen_hero_app/src/media/media_upload_preview_card.dart';
 import 'package:kitchen_hero_app/src/realtime/connection_status_indicator.dart';
-import 'package:kitchen_hero_app/src/stations/station_provisioning_view.dart';
+import 'package:kitchen_hero_app/src/shell/manager_admin_workspace.dart';
 import 'package:kitchen_hero_shared/kitchen_hero_shared.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -298,12 +299,29 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
   }
 
   Widget _buildSectionContent(OperationalSection section) {
-    if (section == OperationalSection.managerAdmin &&
-        widget.staffMember.hasRole(StaffRole.admin)) {
-      return StationProvisioningView(
+    if (section == OperationalSection.managerAdmin) {
+      return ManagerAdminWorkspace(
         transport: widget.transport,
         accessToken: widget.accessToken,
         staffMember: widget.staffMember,
+      );
+    }
+    if (section == OperationalSection.kitchen) {
+      return ChecklistsBoardView(
+        key: const ValueKey<String>('kitchen_checklists_board'),
+        transport: widget.transport,
+        authToken: widget.accessToken,
+        headerTitle: 'Kitchen Workspace',
+        sectionFilterRole: StaffRole.cook,
+      );
+    }
+    if (section == OperationalSection.packaging) {
+      return ChecklistsBoardView(
+        key: const ValueKey<String>('packaging_checklists_board'),
+        transport: widget.transport,
+        authToken: widget.accessToken,
+        headerTitle: 'Packaging Workspace',
+        sectionFilterRole: StaffRole.packager,
       );
     }
     return _OperationalPlaceholderView(

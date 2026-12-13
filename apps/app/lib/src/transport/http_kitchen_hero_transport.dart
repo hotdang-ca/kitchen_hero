@@ -34,13 +34,13 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
 
   @override
   Future<LivenessStatus> checkLiveness() async {
-    final json = await _sendJson(method: 'GET', path: '/api/v1/health/live');
+    final json = await _sendJson(method: 'GET', path: healthLivePath);
     return LivenessStatus.fromJson(json);
   }
 
   @override
   Future<ReadinessStatus> checkReadiness() async {
-    final json = await _sendJson(method: 'GET', path: '/api/v1/health/ready');
+    final json = await _sendJson(method: 'GET', path: healthReadyPath);
     return ReadinessStatus.fromJson(json);
   }
 
@@ -48,7 +48,7 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
   Future<AuthSession> loginIndividual(IndividualLoginRequest request) async {
     final json = await _sendJson(
       method: 'POST',
-      path: '/api/v1/auth/login',
+      path: authLoginPath,
       body: request.toJson(),
     );
     return AuthSession.fromJson(json);
@@ -58,7 +58,7 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
   Future<AuthSession> refreshSession(RefreshSessionRequest request) async {
     final json = await _sendJson(
       method: 'POST',
-      path: '/api/v1/auth/refresh',
+      path: authRefreshPath,
       body: request.toJson(),
     );
     return AuthSession.fromJson(json);
@@ -68,7 +68,7 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
   Future<void> logout(LogoutRequest request) async {
     await _sendNoContent(
       method: 'POST',
-      path: '/api/v1/auth/logout',
+      path: authLogoutPath,
       body: request.toJson(),
     );
   }
@@ -79,10 +79,107 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
   }) async {
     final json = await _sendJson(
       method: 'GET',
-      path: '/api/v1/auth/me',
+      path: authMePath,
       accessToken: accessToken,
     );
     return AuthenticatedIdentity.fromJson(json);
+  }
+
+  @override
+  Future<List<StaffMemberSummary>> listStaffMembers({
+    required String accessToken,
+  }) async {
+    final json = await _sendJson(
+      method: 'GET',
+      path: adminStaffPath,
+      accessToken: accessToken,
+    );
+    return StaffMemberListResponse.fromJson(json).staffMembers;
+  }
+
+  @override
+  Future<StaffMemberSummary> createStaffMember({
+    required String accessToken,
+    required CreateStaffMemberRequest request,
+  }) async {
+    final json = await _sendJson(
+      method: 'POST',
+      path: adminStaffPath,
+      body: request.toJson(),
+      accessToken: accessToken,
+    );
+    return StaffMemberSummary.fromJson(json);
+  }
+
+  @override
+  Future<StaffMemberSummary> updateStaffMember({
+    required String accessToken,
+    required String staffMemberId,
+    required UpdateStaffMemberRequest request,
+  }) async {
+    final json = await _sendJson(
+      method: 'PATCH',
+      path: adminStaffMemberPath(staffMemberId),
+      body: request.toJson(),
+      accessToken: accessToken,
+    );
+    return StaffMemberSummary.fromJson(json);
+  }
+
+  @override
+  Future<StaffMemberSummary> resetStaffPin({
+    required String accessToken,
+    required String staffMemberId,
+    required ResetStaffPinRequest request,
+  }) async {
+    final json = await _sendJson(
+      method: 'POST',
+      path: adminStaffMemberResetPinPath(staffMemberId),
+      body: request.toJson(),
+      accessToken: accessToken,
+    );
+    return StaffMemberSummary.fromJson(json);
+  }
+
+  @override
+  Future<StaffMemberSummary> resetStaffPassword({
+    required String accessToken,
+    required String staffMemberId,
+    required ResetStaffPasswordRequest request,
+  }) async {
+    final json = await _sendJson(
+      method: 'POST',
+      path: adminStaffMemberResetPasswordPath(staffMemberId),
+      body: request.toJson(),
+      accessToken: accessToken,
+    );
+    return StaffMemberSummary.fromJson(json);
+  }
+
+  @override
+  Future<StaffMemberSummary> deactivateStaffMember({
+    required String accessToken,
+    required String staffMemberId,
+  }) async {
+    final json = await _sendJson(
+      method: 'POST',
+      path: adminStaffMemberDeactivatePath(staffMemberId),
+      accessToken: accessToken,
+    );
+    return StaffMemberSummary.fromJson(json);
+  }
+
+  @override
+  Future<StaffMemberSummary> reactivateStaffMember({
+    required String accessToken,
+    required String staffMemberId,
+  }) async {
+    final json = await _sendJson(
+      method: 'POST',
+      path: adminStaffMemberReactivatePath(staffMemberId),
+      accessToken: accessToken,
+    );
+    return StaffMemberSummary.fromJson(json);
   }
 
   @override
@@ -91,7 +188,7 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
   }) async {
     final json = await _sendJson(
       method: 'GET',
-      path: '/api/v1/admin/stations',
+      path: adminStationsPath,
       accessToken: accessToken,
     );
     return StationListResponse.fromJson(json).stations;
@@ -104,7 +201,22 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
   }) async {
     final json = await _sendJson(
       method: 'POST',
-      path: '/api/v1/admin/stations',
+      path: adminStationsPath,
+      body: request.toJson(),
+      accessToken: accessToken,
+    );
+    return StationSummary.fromJson(json);
+  }
+
+  @override
+  Future<StationSummary> updateStation({
+    required String accessToken,
+    required String stationId,
+    required UpdateStationRequest request,
+  }) async {
+    final json = await _sendJson(
+      method: 'PATCH',
+      path: adminStationPath(stationId),
       body: request.toJson(),
       accessToken: accessToken,
     );
@@ -116,10 +228,9 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
     required String accessToken,
     required String stationId,
   }) async {
-    final encodedId = Uri.encodeComponent(stationId);
     final json = await _sendJson(
       method: 'POST',
-      path: '/api/v1/admin/stations/$encodedId/pairing_code',
+      path: adminStationPairingCodePath(stationId),
       accessToken: accessToken,
     );
     return StationPairingCode.fromJson(json);
@@ -130,10 +241,9 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
     required String accessToken,
     required String stationId,
   }) async {
-    final encodedId = Uri.encodeComponent(stationId);
     final json = await _sendJson(
       method: 'POST',
-      path: '/api/v1/admin/stations/$encodedId/revoke',
+      path: adminStationRevokePath(stationId),
       accessToken: accessToken,
     );
     return StationSummary.fromJson(json);
@@ -143,7 +253,7 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
   Future<StationSession> pairStation(PairStationRequest request) async {
     final json = await _sendJson(
       method: 'POST',
-      path: '/api/v1/stations/pair',
+      path: stationPairPath,
       body: request.toJson(),
     );
     return StationSession.fromJson(json);
@@ -155,7 +265,7 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
   }) async {
     final json = await _sendJson(
       method: 'GET',
-      path: '/api/v1/stations/me',
+      path: stationMePath,
       accessToken: deviceToken,
     );
     return StationSummary.fromJson(json);
@@ -167,7 +277,7 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
   }) async {
     final json = await _sendJson(
       method: 'GET',
-      path: '/api/v1/stations/roster',
+      path: stationRosterPath,
       accessToken: deviceToken,
     );
     return StationRosterResponse.fromJson(json).staffMembers;
@@ -180,7 +290,7 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
   }) async {
     final json = await _sendJson(
       method: 'POST',
-      path: '/api/v1/stations/pin/verify',
+      path: stationPinVerifyPath,
       body: request.toJson(),
       accessToken: deviceToken,
     );
@@ -291,6 +401,222 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
   }
 
   @override
+  Future<List<ChecklistTemplate>> listChecklistTemplates({
+    required String token,
+    bool includeInactive = false,
+  }) async {
+    final path = includeInactive
+        ? '$checklistTemplatesPath?includeInactive=true'
+        : checklistTemplatesPath;
+    final json = await _sendJson(
+      method: 'GET',
+      path: path,
+      accessToken: token,
+    );
+    return ChecklistTemplateListResponse.fromJson(json).templates;
+  }
+
+  @override
+  Future<ChecklistTemplate> fetchChecklistTemplate({
+    required String token,
+    required String templateId,
+  }) async {
+    final json = await _sendJson(
+      method: 'GET',
+      path: checklistTemplatePath(templateId),
+      accessToken: token,
+    );
+    return ChecklistTemplate.fromJson(json);
+  }
+
+  @override
+  Future<ChecklistTemplate> createChecklistTemplate({
+    required String accessToken,
+    required CreateChecklistTemplateRequest request,
+  }) async {
+    final json = await _sendJson(
+      method: 'POST',
+      path: checklistTemplatesPath,
+      body: request.toJson(),
+      accessToken: accessToken,
+    );
+    return ChecklistTemplate.fromJson(json);
+  }
+
+  @override
+  Future<ChecklistTemplate> updateChecklistTemplate({
+    required String accessToken,
+    required String templateId,
+    required UpdateChecklistTemplateRequest request,
+  }) async {
+    final json = await _sendJson(
+      method: 'PUT',
+      path: checklistTemplatePath(templateId),
+      body: request.toJson(),
+      accessToken: accessToken,
+    );
+    return ChecklistTemplate.fromJson(json);
+  }
+
+  @override
+  Future<ChecklistTemplate> deactivateChecklistTemplate({
+    required String accessToken,
+    required String templateId,
+  }) async {
+    final json = await _sendJson(
+      method: 'POST',
+      path: checklistTemplateDeactivatePath(templateId),
+      accessToken: accessToken,
+    );
+    return ChecklistTemplate.fromJson(json);
+  }
+
+  @override
+  Future<ChecklistTemplate> reactivateChecklistTemplate({
+    required String accessToken,
+    required String templateId,
+  }) async {
+    final json = await _sendJson(
+      method: 'POST',
+      path: checklistTemplateReactivatePath(templateId),
+      accessToken: accessToken,
+    );
+    return ChecklistTemplate.fromJson(json);
+  }
+
+  @override
+  Future<ChecklistRunListResponse> listChecklistRuns({
+    required String token,
+    String? date,
+  }) async {
+    final trimmedDate = date?.trim();
+    final path = (trimmedDate != null && trimmedDate.isNotEmpty)
+        ? '$checklistRunsPath?date=${Uri.encodeQueryComponent(trimmedDate)}'
+        : checklistRunsPath;
+    final json = await _sendJson(
+      method: 'GET',
+      path: path,
+      accessToken: token,
+    );
+    return ChecklistRunListResponse.fromJson(json);
+  }
+
+  @override
+  Future<ChecklistRunDetail> fetchChecklistRun({
+    required String token,
+    required String runId,
+  }) async {
+    final json = await _sendJson(
+      method: 'GET',
+      path: checklistRunPath(runId),
+      accessToken: token,
+    );
+    return ChecklistRunDetail.fromJson(json);
+  }
+
+  @override
+  Future<ChecklistRunDetail> startAdHocChecklistRun({
+    required String token,
+    required StartAdHocChecklistRunRequest request,
+    String? actingStaffToken,
+  }) async {
+    final json = await _sendJson(
+      method: 'POST',
+      path: checklistRunsPath,
+      body: request.toJson(),
+      accessToken: token,
+      actingStaffToken: actingStaffToken,
+    );
+    return ChecklistRunDetail.fromJson(json);
+  }
+
+  @override
+  Future<ChecklistRunDetail> updateChecklistRunItem({
+    required String token,
+    required String runId,
+    required String itemId,
+    required UpdateChecklistRunItemRequest request,
+    String? actingStaffToken,
+  }) async {
+    final json = await _sendJson(
+      method: 'PATCH',
+      path: checklistRunItemPath(runId, itemId),
+      body: request.toJson(),
+      accessToken: token,
+      actingStaffToken: actingStaffToken,
+    );
+    return ChecklistRunDetail.fromJson(json);
+  }
+
+  @override
+  Future<List<ChecklistItemEvent>> fetchChecklistRunEvents({
+    required String token,
+    required String runId,
+    String? itemId,
+  }) async {
+    final trimmedItemId = itemId?.trim();
+    final basePath = checklistRunEventsPath(runId);
+    final path = (trimmedItemId != null && trimmedItemId.isNotEmpty)
+        ? '$basePath?itemId=${Uri.encodeQueryComponent(trimmedItemId)}'
+        : basePath;
+    final json = await _sendJson(
+      method: 'GET',
+      path: path,
+      accessToken: token,
+    );
+    return ChecklistItemEventListResponse.fromJson(json).events;
+  }
+
+  @override
+  Future<List<ChecklistRunItemPhoto>> listChecklistRunItemPhotos({
+    required String token,
+    required String runId,
+    required String itemId,
+  }) async {
+    final json = await _sendJson(
+      method: 'GET',
+      path: checklistRunItemPhotosPath(runId, itemId),
+      accessToken: token,
+    );
+    return ChecklistRunItemPhotoListResponse.fromJson(json).photos;
+  }
+
+  @override
+  Future<ChecklistRunDetail> attachChecklistRunItemPhoto({
+    required String token,
+    required String runId,
+    required String itemId,
+    required AttachChecklistRunItemPhotoRequest request,
+    String? actingStaffToken,
+  }) async {
+    final json = await _sendJson(
+      method: 'POST',
+      path: checklistRunItemPhotosPath(runId, itemId),
+      body: request.toJson(),
+      accessToken: token,
+      actingStaffToken: actingStaffToken,
+    );
+    return ChecklistRunDetail.fromJson(json);
+  }
+
+  @override
+  Future<ChecklistRunDetail> removeChecklistRunItemPhoto({
+    required String token,
+    required String runId,
+    required String itemId,
+    required String photoId,
+    String? actingStaffToken,
+  }) async {
+    final json = await _sendJson(
+      method: 'DELETE',
+      path: checklistRunItemPhotoPath(runId, itemId, photoId),
+      accessToken: token,
+      actingStaffToken: actingStaffToken,
+    );
+    return ChecklistRunDetail.fromJson(json);
+  }
+
+  @override
   void dispose() {
     if (_ownsClient) {
       _httpClient.close();
@@ -302,12 +628,14 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
     required String path,
     Map<String, Object?>? body,
     String? accessToken,
+    String? actingStaffToken,
   }) async {
     final response = await _execute(
       method: method,
       path: path,
       body: body,
       accessToken: accessToken,
+      actingStaffToken: actingStaffToken,
     );
     return _decodeJsonMapResponse(response);
   }
@@ -334,12 +662,14 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
     required String path,
     Map<String, Object?>? body,
     String? accessToken,
+    String? actingStaffToken,
   }) async {
     final response = await _execute(
       method: method,
       path: path,
       body: body,
       accessToken: accessToken,
+      actingStaffToken: actingStaffToken,
     );
     if (response.statusCode >= 200 && response.statusCode < 300) {
       return;
@@ -355,10 +685,14 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
     required String path,
     Map<String, Object?>? body,
     String? accessToken,
+    String? actingStaffToken,
   }) {
+    final trimmedActing = actingStaffToken?.trim();
     final headers = <String, String>{
       if (body != null) 'content-type': 'application/json',
       if (accessToken != null) 'authorization': 'Bearer $accessToken',
+      if (trimmedActing != null && trimmedActing.isNotEmpty)
+        actingStaffTokenHeader: trimmedActing,
     };
     return _executeRaw(
       method: method,
@@ -381,6 +715,15 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
           await _httpClient.get(uri, headers: headers).timeout(_requestTimeout),
         'POST' => await _httpClient
             .post(uri, headers: headers, body: body)
+            .timeout(_requestTimeout),
+        'PATCH' => await _httpClient
+            .patch(uri, headers: headers, body: body)
+            .timeout(_requestTimeout),
+        'PUT' => await _httpClient
+            .put(uri, headers: headers, body: body)
+            .timeout(_requestTimeout),
+        'DELETE' => await _httpClient
+            .delete(uri, headers: headers, body: body)
             .timeout(_requestTimeout),
         _ => throw ApiException(
             statusCode: 0,
