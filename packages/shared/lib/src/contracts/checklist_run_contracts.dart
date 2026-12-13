@@ -1,6 +1,11 @@
 import 'package:kitchen_hero_shared/src/contracts/auth_contracts.dart';
 import 'package:kitchen_hero_shared/src/contracts/checklist_template_contracts.dart';
+import 'package:kitchen_hero_shared/src/contracts/media_contracts.dart';
 import 'package:meta/meta.dart';
+
+/// Maximum number of photos that may be attached to a single Checklist Run
+/// item (`1..N`, capped at 10).
+const int maxChecklistRunItemPhotos = 10;
 
 /// Base REST path for Checklist Run collection endpoints.
 const String checklistRunsPath = '/api/v1/checklists/runs';
@@ -12,6 +17,15 @@ String checklistRunPath(String runId) =>
 /// REST path for updating a single Checklist Run item.
 String checklistRunItemPath(String runId, String itemId) =>
     '${checklistRunPath(runId)}/items/${Uri.encodeComponent(itemId)}';
+
+/// REST path for listing or attaching photos on a Checklist Run item.
+String checklistRunItemPhotosPath(String runId, String itemId) =>
+    '${checklistRunItemPath(runId, itemId)}/photos';
+
+/// REST path for removing a single attached photo from a Checklist Run item.
+String checklistRunItemPhotoPath(String runId, String itemId, String photoId) =>
+    '${checklistRunItemPhotosPath(runId, itemId)}/'
+    '${Uri.encodeComponent(photoId)}';
 
 /// REST path for fetching the append-only Item Audit Log for a Checklist Run.
 String checklistRunEventsPath(String runId) =>
@@ -437,9 +451,11 @@ class ChecklistRunItem {
     this.updatedAtStationId,
     this.updatedAtStationName,
     this.updatedAtUtc,
+    this.photos = const <ChecklistRunItemPhoto>[],
   });
 
   factory ChecklistRunItem.fromJson(Map<String, Object?> json) {
+    final rawPhotos = json['photos'] as List<Object?>?;
     return ChecklistRunItem(
       id: json['id']! as String,
       runId: json['runId']! as String,
@@ -466,6 +482,15 @@ class ChecklistRunItem {
       updatedAtUtc: json['updatedAtUtc'] == null
           ? null
           : DateTime.parse(json['updatedAtUtc']! as String).toUtc(),
+      photos: rawPhotos == null
+          ? const <ChecklistRunItemPhoto>[]
+          : rawPhotos
+              .map(
+                (item) => ChecklistRunItemPhoto.fromJson(
+                  Map<String, Object?>.from(item! as Map<Object?, Object?>),
+                ),
+              )
+              .toList(growable: false),
     );
   }
 
@@ -490,6 +515,7 @@ class ChecklistRunItem {
   final String? updatedAtStationId;
   final String? updatedAtStationName;
   final DateTime? updatedAtUtc;
+  final List<ChecklistRunItemPhoto> photos;
 
   Map<String, Object?> toJson() {
     return <String, Object?>{
@@ -518,6 +544,7 @@ class ChecklistRunItem {
         'updatedAtStationName': updatedAtStationName,
       if (updatedAtUtc != null)
         'updatedAtUtc': updatedAtUtc!.toUtc().toIso8601String(),
+      'photos': photos.map((photo) => photo.toJson()).toList(growable: false),
     };
   }
 
@@ -545,7 +572,8 @@ class ChecklistRunItem {
         other.updatedByStaffMemberName == updatedByStaffMemberName &&
         other.updatedAtStationId == updatedAtStationId &&
         other.updatedAtStationName == updatedAtStationName &&
-        other.updatedAtUtc?.toUtc() == updatedAtUtc?.toUtc();
+        other.updatedAtUtc?.toUtc() == updatedAtUtc?.toUtc() &&
+        _listEquals(other.photos, photos);
   }
 
   @override
@@ -571,6 +599,7 @@ class ChecklistRunItem {
         updatedAtStationId,
         updatedAtStationName,
         updatedAtUtc?.toUtc(),
+        Object.hashAll(photos),
       ]);
 }
 
@@ -957,6 +986,190 @@ class ChecklistItemEventListResponse {
 
   @override
   int get hashCode => Object.hash(runId, Object.hashAll(events));
+}
+
+/// Request payload for `POST /api/v1/checklists/runs/:runId/items/:itemId/photos`.
+@immutable
+class AttachChecklistRunItemPhotoRequest {
+  const AttachChecklistRunItemPhotoRequest({
+    required this.mediaObjectId,
+  });
+
+  factory AttachChecklistRunItemPhotoRequest.fromJson(
+    Map<String, Object?> json,
+  ) {
+    return AttachChecklistRunItemPhotoRequest(
+      mediaObjectId: json['mediaObjectId']! as String,
+    );
+  }
+
+  final String mediaObjectId;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'mediaObjectId': mediaObjectId,
+    };
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is AttachChecklistRunItemPhotoRequest &&
+        other.mediaObjectId == mediaObjectId;
+  }
+
+  @override
+  int get hashCode => mediaObjectId.hashCode;
+}
+
+/// Single attached photo evidence entry linked to a Checklist Run item
+/// (`checklist_run_item_photos`).
+@immutable
+class ChecklistRunItemPhoto {
+  const ChecklistRunItemPhoto({
+    required this.id,
+    required this.runItemId,
+    required this.mediaObjectId,
+    required this.contentType,
+    required this.byteSize,
+    required this.downloadUrl,
+    required this.attachedByStaffMemberId,
+    required this.attachedByStaffMemberName,
+    required this.attachedAtUtc,
+    this.attachedAtStationId,
+    this.attachedAtStationName,
+  });
+
+  factory ChecklistRunItemPhoto.fromJson(Map<String, Object?> json) {
+    return ChecklistRunItemPhoto(
+      id: json['id']! as String,
+      runItemId: json['runItemId']! as String,
+      mediaObjectId: json['mediaObjectId']! as String,
+      contentType:
+          MediaContentType.fromWireValue(json['contentType']! as String),
+      byteSize: json['byteSize']! as int,
+      downloadUrl: json['downloadUrl']! as String,
+      attachedByStaffMemberId: json['attachedByStaffMemberId']! as String,
+      attachedByStaffMemberName: json['attachedByStaffMemberName']! as String,
+      attachedAtStationId: json['attachedAtStationId'] as String?,
+      attachedAtStationName: json['attachedAtStationName'] as String?,
+      attachedAtUtc: DateTime.parse(json['attachedAtUtc']! as String).toUtc(),
+    );
+  }
+
+  final String id;
+  final String runItemId;
+  final String mediaObjectId;
+  final MediaContentType contentType;
+  final int byteSize;
+  final String downloadUrl;
+  final String attachedByStaffMemberId;
+  final String attachedByStaffMemberName;
+  final String? attachedAtStationId;
+  final String? attachedAtStationName;
+  final DateTime attachedAtUtc;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'id': id,
+      'runItemId': runItemId,
+      'mediaObjectId': mediaObjectId,
+      'contentType': contentType.wireValue,
+      'byteSize': byteSize,
+      'downloadUrl': downloadUrl,
+      'attachedByStaffMemberId': attachedByStaffMemberId,
+      'attachedByStaffMemberName': attachedByStaffMemberName,
+      if (attachedAtStationId != null)
+        'attachedAtStationId': attachedAtStationId,
+      if (attachedAtStationName != null)
+        'attachedAtStationName': attachedAtStationName,
+      'attachedAtUtc': attachedAtUtc.toUtc().toIso8601String(),
+    };
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is ChecklistRunItemPhoto &&
+        other.id == id &&
+        other.runItemId == runItemId &&
+        other.mediaObjectId == mediaObjectId &&
+        other.contentType == contentType &&
+        other.byteSize == byteSize &&
+        other.downloadUrl == downloadUrl &&
+        other.attachedByStaffMemberId == attachedByStaffMemberId &&
+        other.attachedByStaffMemberName == attachedByStaffMemberName &&
+        other.attachedAtStationId == attachedAtStationId &&
+        other.attachedAtStationName == attachedAtStationName &&
+        other.attachedAtUtc.toUtc() == attachedAtUtc.toUtc();
+  }
+
+  @override
+  int get hashCode => Object.hashAll(<Object?>[
+        id,
+        runItemId,
+        mediaObjectId,
+        contentType,
+        byteSize,
+        downloadUrl,
+        attachedByStaffMemberId,
+        attachedByStaffMemberName,
+        attachedAtStationId,
+        attachedAtStationName,
+        attachedAtUtc.toUtc(),
+      ]);
+}
+
+/// Collection response for
+/// `GET /api/v1/checklists/runs/:runId/items/:itemId/photos`.
+@immutable
+class ChecklistRunItemPhotoListResponse {
+  const ChecklistRunItemPhotoListResponse({
+    required this.runId,
+    required this.itemId,
+    required this.photos,
+  });
+
+  factory ChecklistRunItemPhotoListResponse.fromJson(
+    Map<String, Object?> json,
+  ) {
+    final rawPhotos = json['photos']! as List<Object?>;
+    return ChecklistRunItemPhotoListResponse(
+      runId: json['runId']! as String,
+      itemId: json['itemId']! as String,
+      photos: rawPhotos
+          .map(
+            (item) => ChecklistRunItemPhoto.fromJson(
+              Map<String, Object?>.from(item! as Map<Object?, Object?>),
+            ),
+          )
+          .toList(growable: false),
+    );
+  }
+
+  final String runId;
+  final String itemId;
+  final List<ChecklistRunItemPhoto> photos;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'runId': runId,
+      'itemId': itemId,
+      'photos': photos.map((photo) => photo.toJson()).toList(growable: false),
+    };
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is ChecklistRunItemPhotoListResponse &&
+        other.runId == runId &&
+        other.itemId == itemId &&
+        _listEquals(other.photos, photos);
+  }
+
+  @override
+  int get hashCode => Object.hash(runId, itemId, Object.hashAll(photos));
 }
 
 bool _listEquals<T>(List<T> a, List<T> b) {

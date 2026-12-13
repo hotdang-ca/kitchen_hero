@@ -229,5 +229,34 @@ abstract interface class KitchenHeroTransport {
     String? itemId,
   });
 
+  /// Lists attached photos (`1..N`, ordered by attachment time) for a single
+  /// Checklist Run item.
+  Future<List<ChecklistRunItemPhoto>> listChecklistRunItemPhotos({
+    required String token,
+    required String runId,
+    required String itemId,
+  });
+
+  /// Attaches an uploaded image object to a Checklist Run item (`1..N`, capped
+  /// at [maxChecklistRunItemPhotos]). Paired Station callers must pass
+  /// [actingStaffToken] (`X-Acting-Staff-Token`).
+  Future<ChecklistRunDetail> attachChecklistRunItemPhoto({
+    required String token,
+    required String runId,
+    required String itemId,
+    required AttachChecklistRunItemPhotoRequest request,
+    String? actingStaffToken,
+  });
+
+  /// Removes an attached photo from a Checklist Run item. Paired Station
+  /// callers must pass [actingStaffToken] (`X-Acting-Staff-Token`).
+  Future<ChecklistRunDetail> removeChecklistRunItemPhoto({
+    required String token,
+    required String runId,
+    required String itemId,
+    required String photoId,
+    String? actingStaffToken,
+  });
+
   void dispose();
 }

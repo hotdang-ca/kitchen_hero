@@ -22,9 +22,11 @@ class ChecklistsBoardView extends StatefulWidget {
     this.allowDateNavigation = false,
     this.sectionFilterRole,
     this.readOnly = false,
+    this.shrinkWrap = false,
     this.onInteractionBlocked,
     this.onRunSelected,
     this.itemAttachmentBuilder,
+    this.footer,
     super.key,
   });
 
@@ -35,9 +37,11 @@ class ChecklistsBoardView extends StatefulWidget {
   final bool allowDateNavigation;
   final StaffRole? sectionFilterRole;
   final bool readOnly;
+  final bool shrinkWrap;
   final VoidCallback? onInteractionBlocked;
   final void Function(ChecklistRunSummary run)? onRunSelected;
   final ChecklistRunItemAttachmentBuilder? itemAttachmentBuilder;
+  final Widget? footer;
 
   @override
   State<ChecklistsBoardView> createState() => _ChecklistsBoardViewState();
@@ -230,6 +234,7 @@ class _ChecklistsBoardViewState extends State<ChecklistsBoardView> {
         runId: activeRunId,
         isPriorDay: _isPriorDay,
         readOnly: widget.readOnly,
+        shrinkWrap: widget.shrinkWrap,
         onClose: _closeRunDetail,
         onInteractionBlocked: widget.onInteractionBlocked,
         itemAttachmentBuilder: widget.itemAttachmentBuilder,
@@ -240,166 +245,175 @@ class _ChecklistsBoardViewState extends State<ChecklistsBoardView> {
     final canStartAdHoc = !_isPriorDay &&
         (!widget.readOnly || widget.onInteractionBlocked != null);
 
+    final content = ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 960),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 12,
+            runSpacing: 12,
+            children: <Widget>[
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(
+                    widget.headerTitle,
+                    style: theme.textTheme.headlineSmall,
+                  ),
+                  if (_bistroTimezone != null && _selectedDate != null)
+                    Text(
+                      'Business day $_selectedDate ($_bistroTimezone)',
+                      style: theme.textTheme.bodySmall,
+                    ),
+                ],
+              ),
+              Wrap(
+                spacing: 10,
+                runSpacing: 10,
+                children: <Widget>[
+                  SizedBox(
+                    height: 56,
+                    child: OutlinedButton.icon(
+                      key: const Key('checklists_refresh_button'),
+                      onPressed:
+                          _loading ? null : () => _loadRuns(showSpinner: true),
+                      icon: const Icon(Icons.refresh),
+                      label: const Text('Refresh'),
+                    ),
+                  ),
+                  if (canStartAdHoc)
+                    SizedBox(
+                      height: 56,
+                      child: FilledButton.icon(
+                        key: const Key('start_adhoc_run_button'),
+                        onPressed: _openStartAdHocDialog,
+                        icon: const Icon(Icons.add_task),
+                        label: const Text('Start Ad-Hoc Run'),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          ),
+          if (widget.allowDateNavigation) ...<Widget>[
+            const SizedBox(height: 16),
+            _buildDateSelector(theme),
+          ],
+          if (_isPriorDay) ...<Widget>[
+            const SizedBox(height: 12),
+            Card(
+              key: const Key('checklists_prior_day_banner'),
+              color: theme.colorScheme.secondaryContainer,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 12,
+                ),
+                child: Row(
+                  children: <Widget>[
+                    Icon(
+                      Icons.history,
+                      color: theme.colorScheme.onSecondaryContainer,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        'Viewing prior business day ($_selectedDate) — '
+                        'read-only history.',
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: theme.colorScheme.onSecondaryContainer,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+          const SizedBox(height: 16),
+          if (_errorMessage != null) ...<Widget>[
+            Card(
+              key: const Key('checklists_board_error'),
+              color: theme.colorScheme.errorContainer,
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Text(
+                  _errorMessage!,
+                  style: TextStyle(
+                    color: theme.colorScheme.onErrorContainer,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
+          if (_loading)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 48),
+              child: Center(child: CircularProgressIndicator()),
+            )
+          else if (_runs.isEmpty)
+            Card(
+              key: const Key('checklists_empty_state'),
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      'No Checklist Runs for '
+                      '${_selectedDate ?? 'today'}.',
+                      style: theme.textTheme.titleMedium,
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      _isPriorDay
+                          ? 'No Checklist Runs were recorded on this '
+                              'business day.'
+                          : 'Scheduled Checklist Runs appear automatically '
+                              'at their configured open time, or you can '
+                              'start an ad-hoc Checklist Run anytime.',
+                      style: theme.textTheme.bodyMedium,
+                    ),
+                  ],
+                ),
+              ),
+            )
+          else
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: _runs
+                  .map(
+                    (run) => Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: _ChecklistRunCard(
+                        run: run,
+                        onTap: () => _openRunDetail(run),
+                      ),
+                    ),
+                  )
+                  .toList(growable: false),
+            ),
+          if (widget.footer != null) ...<Widget>[
+            const SizedBox(height: 16),
+            widget.footer!,
+          ],
+        ],
+      ),
+    );
+
+    if (widget.shrinkWrap) {
+      return content;
+    }
+
     return Align(
       alignment: Alignment.topCenter,
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(24),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 960),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              Wrap(
-                alignment: WrapAlignment.spaceBetween,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: 12,
-                runSpacing: 12,
-                children: <Widget>[
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      Text(
-                        widget.headerTitle,
-                        style: theme.textTheme.headlineSmall,
-                      ),
-                      if (_bistroTimezone != null && _selectedDate != null)
-                        Text(
-                          'Business day $_selectedDate ($_bistroTimezone)',
-                          style: theme.textTheme.bodySmall,
-                        ),
-                    ],
-                  ),
-                  Wrap(
-                    spacing: 10,
-                    runSpacing: 10,
-                    children: <Widget>[
-                      SizedBox(
-                        height: 56,
-                        child: OutlinedButton.icon(
-                          key: const Key('checklists_refresh_button'),
-                          onPressed: _loading
-                              ? null
-                              : () => _loadRuns(showSpinner: true),
-                          icon: const Icon(Icons.refresh),
-                          label: const Text('Refresh'),
-                        ),
-                      ),
-                      if (canStartAdHoc)
-                        SizedBox(
-                          height: 56,
-                          child: FilledButton.icon(
-                            key: const Key('start_adhoc_run_button'),
-                            onPressed: _openStartAdHocDialog,
-                            icon: const Icon(Icons.add_task),
-                            label: const Text('Start Ad-Hoc Run'),
-                          ),
-                        ),
-                    ],
-                  ),
-                ],
-              ),
-              if (widget.allowDateNavigation) ...<Widget>[
-                const SizedBox(height: 16),
-                _buildDateSelector(theme),
-              ],
-              if (_isPriorDay) ...<Widget>[
-                const SizedBox(height: 12),
-                Card(
-                  key: const Key('checklists_prior_day_banner'),
-                  color: theme.colorScheme.secondaryContainer,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 12,
-                    ),
-                    child: Row(
-                      children: <Widget>[
-                        Icon(
-                          Icons.history,
-                          color: theme.colorScheme.onSecondaryContainer,
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Text(
-                            'Viewing prior business day ($_selectedDate) — '
-                            'read-only history.',
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              color: theme.colorScheme.onSecondaryContainer,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-              const SizedBox(height: 16),
-              if (_errorMessage != null) ...<Widget>[
-                Card(
-                  key: const Key('checklists_board_error'),
-                  color: theme.colorScheme.errorContainer,
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Text(
-                      _errorMessage!,
-                      style: TextStyle(
-                        color: theme.colorScheme.onErrorContainer,
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-              ],
-              if (_loading)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 48),
-                  child: Center(child: CircularProgressIndicator()),
-                )
-              else if (_runs.isEmpty)
-                Card(
-                  key: const Key('checklists_empty_state'),
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
-                        Text(
-                          'No Checklist Runs for '
-                          '${_selectedDate ?? 'today'}.',
-                          style: theme.textTheme.titleMedium,
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          _isPriorDay
-                              ? 'No Checklist Runs were recorded on this '
-                                  'business day.'
-                              : 'Scheduled Checklist Runs appear automatically '
-                                  'at their configured open time, or you can '
-                                  'start an ad-hoc Checklist Run anytime.',
-                          style: theme.textTheme.bodyMedium,
-                        ),
-                      ],
-                    ),
-                  ),
-                )
-              else
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: _runs
-                      .map(
-                        (run) => Padding(
-                          padding: const EdgeInsets.only(bottom: 12),
-                          child: _ChecklistRunCard(
-                            run: run,
-                            onTap: () => _openRunDetail(run),
-                          ),
-                        ),
-                      )
-                      .toList(growable: false),
-                ),
-            ],
-          ),
-        ),
+        child: content,
       ),
     );
   }

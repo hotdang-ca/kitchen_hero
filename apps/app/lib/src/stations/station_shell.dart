@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
+import 'package:kitchen_hero_app/src/checklists/checklists_board_view.dart';
 import 'package:kitchen_hero_app/src/media/media_upload_preview_card.dart';
 import 'package:kitchen_hero_app/src/realtime/connection_status_indicator.dart';
 import 'package:kitchen_hero_app/src/stations/station_acting_controller.dart';
@@ -222,6 +225,104 @@ class _StationShellState extends State<StationShell> {
         code == ApiErrorCodes.unauthenticated;
   }
 
+  Future<void> _promptPinForChecklistAction() async {
+    if (!mounted) return;
+    final selected = await showDialog<StationStaffMember>(
+      context: context,
+      builder: (dialogContext) {
+        final theme = Theme.of(dialogContext);
+        return AlertDialog(
+          key: const Key('station_pin_prompt_dialog'),
+          title: const Text('Verify Staff Member PIN'),
+          content: SizedBox(
+            width: 480,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  Text(
+                    'Select your avatar and enter your 4-digit PIN to start '
+                    'or update Checklist Runs at ${_station.name}.',
+                    style: theme.textTheme.bodyMedium,
+                  ),
+                  const SizedBox(height: 16),
+                  if (_roster.isEmpty)
+                    const Text(
+                      'No PIN-enabled Staff Members are available for this '
+                      'Station yet.',
+                    )
+                  else
+                    Wrap(
+                      spacing: 12,
+                      runSpacing: 12,
+                      children: _roster.map((member) {
+                        return SizedBox(
+                          width: 140,
+                          child: Card(
+                            clipBehavior: Clip.antiAlias,
+                            child: InkWell(
+                              key: Key('station_prompt_avatar_${member.id}'),
+                              onTap: () =>
+                                  Navigator.of(dialogContext).pop(member),
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                  minHeight: 112,
+                                ),
+                                child: Padding(
+                                  padding: const EdgeInsets.all(12),
+                                  child: Column(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: <Widget>[
+                                      CircleAvatar(
+                                        radius: 24,
+                                        backgroundColor:
+                                            theme.colorScheme.primaryContainer,
+                                        foregroundColor: theme
+                                            .colorScheme.onPrimaryContainer,
+                                        child: Text(
+                                          member.initials,
+                                          style: theme.textTheme.titleMedium
+                                              ?.copyWith(
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 8),
+                                      Text(
+                                        member.displayName,
+                                        textAlign: TextAlign.center,
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: theme.textTheme.titleSmall,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        );
+                      }).toList(growable: false),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Cancel'),
+            ),
+          ],
+        );
+      },
+    );
+    if (selected != null && mounted) {
+      _selectStaffMember(selected);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final viewIcon = switch (_station.defaultView) {
@@ -307,12 +408,6 @@ class _StationShellState extends State<StationShell> {
     final theme = Theme.of(context);
     final staffMember = actingSession.staffMember;
     final roleSummary = staffMember.roleSummary;
-    final viewDescription = switch (_station.defaultView) {
-      StationDefaultView.kitchen =>
-        'Shared Kitchen Station ready for Checklist Runs and prep logging.',
-      StationDefaultView.packaging =>
-        'Shared Packaging Station ready for Pack Lists, labels, and Handoffs.',
-    };
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -385,69 +480,16 @@ class _StationShellState extends State<StationShell> {
           ),
         ),
         Expanded(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 680),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: <Widget>[
-                    Card(
-                      child: Padding(
-                        padding: const EdgeInsets.all(28),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: <Widget>[
-                            Row(
-                              children: <Widget>[
-                                Icon(
-                                  viewIcon,
-                                  size: 36,
-                                  color: theme.colorScheme.primary,
-                                ),
-                                const SizedBox(width: 14),
-                                Expanded(
-                                  child: Text(
-                                    '${_station.defaultView.displayName} '
-                                    'Station Workspace',
-                                    style: theme.textTheme.headlineSmall,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 16),
-                            Text(
-                              viewDescription,
-                              style: theme.textTheme.bodyLarge,
-                            ),
-                            const Divider(height: 32),
-                            Text(
-                              'Actions recorded here are attributed to '
-                              '${staffMember.displayName} at ${_station.name}.',
-                              style: theme.textTheme.titleMedium,
-                            ),
-                            const SizedBox(height: 8),
-                            Text(
-                              'Idle auto-clear timeout: '
-                              '${_station.idleTimeoutSeconds}s',
-                              style: theme.textTheme.bodyMedium,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    MediaUploadPreviewCard(
-                      transport: widget.transport,
-                      authToken: widget.stationSession.deviceToken,
-                      actingStaffToken: actingSession.actingToken,
-                    ),
-                  ],
-                ),
-              ),
+          child: ChecklistsBoardView(
+            transport: widget.transport,
+            authToken: widget.stationSession.deviceToken,
+            actingStaffToken: actingSession.actingToken,
+            headerTitle: '${_station.defaultView.displayName} '
+                'Station Workspace',
+            footer: MediaUploadPreviewCard(
+              transport: widget.transport,
+              authToken: widget.stationSession.deviceToken,
+              actingStaffToken: actingSession.actingToken,
             ),
           ),
         ),
@@ -581,6 +623,18 @@ class _StationShellState extends State<StationShell> {
                       )
                       .toList(growable: false),
                 ),
+              const SizedBox(height: 28),
+              const Divider(),
+              const SizedBox(height: 16),
+              ChecklistsBoardView(
+                transport: widget.transport,
+                authToken: widget.stationSession.deviceToken,
+                headerTitle: "Today's Checklist Runs (Read-Only Preview)",
+                readOnly: true,
+                shrinkWrap: true,
+                onInteractionBlocked: () =>
+                    unawaited(_promptPinForChecklistAction()),
+              ),
             ],
           ),
         ),
