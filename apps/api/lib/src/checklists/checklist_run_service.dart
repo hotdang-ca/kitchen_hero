@@ -11,6 +11,20 @@ final RegExp _uuidPattern = RegExp(
   r'[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
 );
 
+const String _listRunsOrderBySql = '''
+  ORDER BY
+    CASE r.status
+      WHEN 'overdue' THEN 0
+      WHEN 'open' THEN 1
+      WHEN 'completed' THEN 2
+      ELSE 3
+    END ASC,
+    r.due_at ASC NULLS LAST,
+    r.opened_at ASC,
+    LOWER(r.title) ASC,
+    r.id ASC
+''';
+
 /// Result returned by [ChecklistRunService.runScheduledCatchUp].
 class ChecklistCatchUpResult {
   const ChecklistCatchUpResult({
@@ -206,17 +220,7 @@ class ChecklistRunService {
                 SELECT r.id
                 FROM checklist_runs r
                 WHERE r.scheduled_date = @scheduledDate::DATE
-                ORDER BY
-                  CASE r.status
-                    WHEN 'overdue' THEN 0
-                    WHEN 'open' THEN 1
-                    WHEN 'completed' THEN 2
-                    ELSE 3
-                  END ASC,
-                  r.due_at ASC NULLS LAST,
-                  r.opened_at ASC,
-                  LOWER(r.title) ASC,
-                  r.id ASC
+                $_listRunsOrderBySql
               '''),
               parameters: <String, Object?>{
                 'scheduledDate': requestedDate,
@@ -237,17 +241,7 @@ class ChecklistRunService {
                 FROM checklist_runs r
                 WHERE r.scheduled_date = @scheduledDate::DATE
                   AND r.assigned_roles && @roles::TEXT[]
-                ORDER BY
-                  CASE r.status
-                    WHEN 'overdue' THEN 0
-                    WHEN 'open' THEN 1
-                    WHEN 'completed' THEN 2
-                    ELSE 3
-                  END ASC,
-                  r.due_at ASC NULLS LAST,
-                  r.opened_at ASC,
-                  LOWER(r.title) ASC,
-                  r.id ASC
+                $_listRunsOrderBySql
               '''),
               parameters: <String, Object?>{
                 'scheduledDate': requestedDate,
@@ -271,17 +265,7 @@ class ChecklistRunService {
                     AND @viewRole = ANY(r.assigned_roles)
                   )
                 )
-              ORDER BY
-                CASE r.status
-                  WHEN 'overdue' THEN 0
-                  WHEN 'open' THEN 1
-                  WHEN 'completed' THEN 2
-                  ELSE 3
-                END ASC,
-                r.due_at ASC NULLS LAST,
-                r.opened_at ASC,
-                LOWER(r.title) ASC,
-                r.id ASC
+              $_listRunsOrderBySql
             '''),
             parameters: <String, Object?>{
               'scheduledDate': requestedDate,
@@ -506,65 +490,19 @@ class ChecklistRunService {
     final nowUtc = _clock().toUtc();
 
     final result = await _pool.runTx((session) async {
-      final runRows = await session.execute(
-        Sql.named('''
-          SELECT
-            r.id,
-            r.title,
-            r.assigned_roles,
-            r.status,
-            r.due_at,
-            r.completed_at,
-            TO_CHAR(r.scheduled_date, 'YYYY-MM-DD') AS scheduled_date_str,
-            TO_CHAR(
-              (@nowUtc::TIMESTAMPTZ AT TIME ZONE bs.bistro_timezone)::DATE,
-              'YYYY-MM-DD'
-            ) AS today_date_str
-          FROM checklist_runs r
-          CROSS JOIN bistro_settings bs
-          WHERE r.id = @runId
-            AND bs.id = 1
-          FOR UPDATE OF r
-        '''),
-        parameters: <String, Object?>{
-          'runId': TypedValue(Type.uuid, normalizedRunId),
-          'nowUtc': nowUtc,
-        },
+      final lockedRun = await _lockAndAuthorizeRunForMutation(
+        session: session,
+        runId: normalizedRunId,
+        nowUtc: nowUtc,
+        attribution: attribution,
+        forbiddenMessage:
+            'Your assigned Roles do not permit updating items on this '
+            'Checklist Run.',
       );
-
-      if (runRows.isEmpty) {
-        throw ChecklistException.notFound('Checklist Run not found.');
-      }
-
-      final runRow = runRows.first;
-      final runTitle = runRow[1]! as String;
-      final rawAssignedRoles = runRow[2]! as List<Object?>;
-      final assignedRoles = rawAssignedRoles
-          .map((raw) => StaffRole.tryFromWireValue(raw! as String))
-          .whereType<StaffRole>()
-          .toList(growable: false);
-      final currentStatus =
-          ChecklistRunStatus.fromWireValue(runRow[3]! as String);
-      final dueAtUtc = (runRow[4] as DateTime?)?.toUtc();
-      final currentCompletedAtUtc = (runRow[5] as DateTime?)?.toUtc();
-      final scheduledDateStr = runRow[6]! as String;
-      final todayDateStr = runRow[7]! as String;
-
-      final actingStaff = attribution.actingStaffMember;
-      final isPrivileged = actingStaff.hasAnyRole(
-        const <StaffRole>[StaffRole.admin, StaffRole.manager],
-      );
-      if (!isPrivileged && !actingStaff.hasAnyRole(assignedRoles)) {
-        throw ChecklistException.forbidden(
-          'Your assigned Roles do not permit updating items on this Checklist '
-          'Run.',
-        );
-      }
-
-      if (currentStatus.isCompleted &&
-          scheduledDateStr.compareTo(todayDateStr) < 0) {
-        throw ChecklistException.runLocked();
-      }
+      final runTitle = lockedRun.title;
+      final currentStatus = lockedRun.status;
+      final dueAtUtc = lockedRun.dueAtUtc;
+      final currentCompletedAtUtc = lockedRun.completedAtUtc;
 
       final itemRows = await session.execute(
         Sql.named('''
@@ -1037,61 +975,16 @@ class ChecklistRunService {
     final nowUtc = _clock().toUtc();
 
     final result = await _pool.runTx((session) async {
-      final runRows = await session.execute(
-        Sql.named('''
-          SELECT
-            r.id,
-            r.title,
-            r.assigned_roles,
-            r.status,
-            TO_CHAR(r.scheduled_date, 'YYYY-MM-DD') AS scheduled_date_str,
-            TO_CHAR(
-              (@nowUtc::TIMESTAMPTZ AT TIME ZONE bs.bistro_timezone)::DATE,
-              'YYYY-MM-DD'
-            ) AS today_date_str
-          FROM checklist_runs r
-          CROSS JOIN bistro_settings bs
-          WHERE r.id = @runId
-            AND bs.id = 1
-          FOR UPDATE OF r
-        '''),
-        parameters: <String, Object?>{
-          'runId': TypedValue(Type.uuid, normalizedRunId),
-          'nowUtc': nowUtc,
-        },
+      final lockedRun = await _lockAndAuthorizeRunForMutation(
+        session: session,
+        runId: normalizedRunId,
+        nowUtc: nowUtc,
+        attribution: attribution,
+        forbiddenMessage:
+            'Your assigned Roles do not permit attaching photos on this '
+            'Checklist Run.',
       );
-
-      if (runRows.isEmpty) {
-        throw ChecklistException.notFound('Checklist Run not found.');
-      }
-
-      final runRow = runRows.first;
-      final runTitle = runRow[1]! as String;
-      final rawAssignedRoles = runRow[2]! as List<Object?>;
-      final assignedRoles = rawAssignedRoles
-          .map((raw) => StaffRole.tryFromWireValue(raw! as String))
-          .whereType<StaffRole>()
-          .toList(growable: false);
-      final currentStatus =
-          ChecklistRunStatus.fromWireValue(runRow[3]! as String);
-      final scheduledDateStr = runRow[4]! as String;
-      final todayDateStr = runRow[5]! as String;
-
-      final actingStaff = attribution.actingStaffMember;
-      final isPrivileged = actingStaff.hasAnyRole(
-        const <StaffRole>[StaffRole.admin, StaffRole.manager],
-      );
-      if (!isPrivileged && !actingStaff.hasAnyRole(assignedRoles)) {
-        throw ChecklistException.forbidden(
-          'Your assigned Roles do not permit attaching photos on this '
-          'Checklist Run.',
-        );
-      }
-
-      if (currentStatus.isCompleted &&
-          scheduledDateStr.compareTo(todayDateStr) < 0) {
-        throw ChecklistException.runLocked();
-      }
+      final runTitle = lockedRun.title;
 
       final itemRows = await session.execute(
         Sql.named('''
@@ -1281,61 +1174,16 @@ class ChecklistRunService {
     final nowUtc = _clock().toUtc();
 
     final result = await _pool.runTx((session) async {
-      final runRows = await session.execute(
-        Sql.named('''
-          SELECT
-            r.id,
-            r.title,
-            r.assigned_roles,
-            r.status,
-            TO_CHAR(r.scheduled_date, 'YYYY-MM-DD') AS scheduled_date_str,
-            TO_CHAR(
-              (@nowUtc::TIMESTAMPTZ AT TIME ZONE bs.bistro_timezone)::DATE,
-              'YYYY-MM-DD'
-            ) AS today_date_str
-          FROM checklist_runs r
-          CROSS JOIN bistro_settings bs
-          WHERE r.id = @runId
-            AND bs.id = 1
-          FOR UPDATE OF r
-        '''),
-        parameters: <String, Object?>{
-          'runId': TypedValue(Type.uuid, normalizedRunId),
-          'nowUtc': nowUtc,
-        },
+      final lockedRun = await _lockAndAuthorizeRunForMutation(
+        session: session,
+        runId: normalizedRunId,
+        nowUtc: nowUtc,
+        attribution: attribution,
+        forbiddenMessage:
+            'Your assigned Roles do not permit removing photos on this '
+            'Checklist Run.',
       );
-
-      if (runRows.isEmpty) {
-        throw ChecklistException.notFound('Checklist Run not found.');
-      }
-
-      final runRow = runRows.first;
-      final runTitle = runRow[1]! as String;
-      final rawAssignedRoles = runRow[2]! as List<Object?>;
-      final assignedRoles = rawAssignedRoles
-          .map((raw) => StaffRole.tryFromWireValue(raw! as String))
-          .whereType<StaffRole>()
-          .toList(growable: false);
-      final currentStatus =
-          ChecklistRunStatus.fromWireValue(runRow[3]! as String);
-      final scheduledDateStr = runRow[4]! as String;
-      final todayDateStr = runRow[5]! as String;
-
-      final actingStaff = attribution.actingStaffMember;
-      final isPrivileged = actingStaff.hasAnyRole(
-        const <StaffRole>[StaffRole.admin, StaffRole.manager],
-      );
-      if (!isPrivileged && !actingStaff.hasAnyRole(assignedRoles)) {
-        throw ChecklistException.forbidden(
-          'Your assigned Roles do not permit removing photos on this '
-          'Checklist Run.',
-        );
-      }
-
-      if (currentStatus.isCompleted &&
-          scheduledDateStr.compareTo(todayDateStr) < 0) {
-        throw ChecklistException.runLocked();
-      }
+      final runTitle = lockedRun.title;
 
       final itemRows = await session.execute(
         Sql.named('''
@@ -2059,27 +1907,98 @@ class ChecklistRunService {
     };
   }
 
-  String _requireRunUuid(String runId) {
-    final trimmed = runId.trim();
-    if (!_uuidPattern.hasMatch(trimmed)) {
+  Future<
+      ({
+        String title,
+        ChecklistRunStatus status,
+        DateTime? dueAtUtc,
+        DateTime? completedAtUtc,
+      })> _lockAndAuthorizeRunForMutation({
+    required Session session,
+    required String runId,
+    required DateTime nowUtc,
+    required ActingStaffAttribution attribution,
+    required String forbiddenMessage,
+  }) async {
+    final runRows = await session.execute(
+      Sql.named('''
+        SELECT
+          r.id,
+          r.title,
+          r.assigned_roles,
+          r.status,
+          r.due_at,
+          r.completed_at,
+          TO_CHAR(r.scheduled_date, 'YYYY-MM-DD') AS scheduled_date_str,
+          TO_CHAR(
+            (@nowUtc::TIMESTAMPTZ AT TIME ZONE bs.bistro_timezone)::DATE,
+            'YYYY-MM-DD'
+          ) AS today_date_str
+        FROM checklist_runs r
+        CROSS JOIN bistro_settings bs
+        WHERE r.id = @runId
+          AND bs.id = 1
+        FOR UPDATE OF r
+      '''),
+      parameters: <String, Object?>{
+        'runId': TypedValue(Type.uuid, runId),
+        'nowUtc': nowUtc,
+      },
+    );
+
+    if (runRows.isEmpty) {
       throw ChecklistException.notFound('Checklist Run not found.');
     }
-    return trimmed;
+
+    final runRow = runRows.first;
+    final runTitle = runRow[1]! as String;
+    final rawAssignedRoles = runRow[2]! as List<Object?>;
+    final assignedRoles = rawAssignedRoles
+        .map((raw) => StaffRole.tryFromWireValue(raw! as String))
+        .whereType<StaffRole>()
+        .toList(growable: false);
+    final currentStatus =
+        ChecklistRunStatus.fromWireValue(runRow[3]! as String);
+    final dueAtUtc = (runRow[4] as DateTime?)?.toUtc();
+    final completedAtUtc = (runRow[5] as DateTime?)?.toUtc();
+    final scheduledDateStr = runRow[6]! as String;
+    final todayDateStr = runRow[7]! as String;
+
+    final actingStaff = attribution.actingStaffMember;
+    final isPrivileged = actingStaff.hasAnyRole(
+      const <StaffRole>[StaffRole.admin, StaffRole.manager],
+    );
+    if (!isPrivileged && !actingStaff.hasAnyRole(assignedRoles)) {
+      throw ChecklistException.forbidden(forbiddenMessage);
+    }
+
+    if (currentStatus.isCompleted &&
+        scheduledDateStr.compareTo(todayDateStr) < 0) {
+      throw ChecklistException.runLocked();
+    }
+
+    return (
+      title: runTitle,
+      status: currentStatus,
+      dueAtUtc: dueAtUtc,
+      completedAtUtc: completedAtUtc,
+    );
   }
 
-  String _requireItemUuid(String itemId) {
-    final trimmed = itemId.trim();
+  String _requireUuid(String value, String notFoundMessage) {
+    final trimmed = value.trim();
     if (!_uuidPattern.hasMatch(trimmed)) {
-      throw ChecklistException.notFound('Checklist Run item not found.');
+      throw ChecklistException.notFound(notFoundMessage);
     }
     return trimmed;
   }
 
-  String _requirePhotoUuid(String photoId) {
-    final trimmed = photoId.trim();
-    if (!_uuidPattern.hasMatch(trimmed)) {
-      throw ChecklistException.notFound('Checklist Run item photo not found.');
-    }
-    return trimmed;
-  }
+  String _requireRunUuid(String runId) =>
+      _requireUuid(runId, 'Checklist Run not found.');
+
+  String _requireItemUuid(String itemId) =>
+      _requireUuid(itemId, 'Checklist Run item not found.');
+
+  String _requirePhotoUuid(String photoId) =>
+      _requireUuid(photoId, 'Checklist Run item photo not found.');
 }

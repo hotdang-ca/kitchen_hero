@@ -328,6 +328,9 @@ void main() {
             Key('item_photo_remove_button_${attachedPhotos[0].id}'),
           );
           await tester.ensureVisible(removePhoto1Btn);
+          final removeBtnSize = tester.getSize(removePhoto1Btn);
+          expect(removeBtnSize.width, greaterThanOrEqualTo(56));
+          expect(removeBtnSize.height, greaterThanOrEqualTo(56));
           await tester.tap(removePhoto1Btn);
           await tester.pumpAndSettle();
 

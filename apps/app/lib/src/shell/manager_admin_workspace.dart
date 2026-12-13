@@ -86,7 +86,6 @@ class ManagerAdminWorkspace extends StatelessWidget {
                 ManagerChecklistsTab(
                   transport: transport,
                   accessToken: accessToken,
-                  staffMember: staffMember,
                 ),
                 ChecklistTemplatesTab(
                   transport: transport,

@@ -11,13 +11,11 @@ class ManagerChecklistsTab extends StatelessWidget {
   const ManagerChecklistsTab({
     required this.transport,
     required this.accessToken,
-    required this.staffMember,
     super.key,
   });
 
   final KitchenHeroTransport transport;
   final String accessToken;
-  final StaffMemberProfile staffMember;
 
   @override
   Widget build(BuildContext context) {

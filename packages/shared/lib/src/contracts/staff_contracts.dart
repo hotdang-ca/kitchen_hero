@@ -1,6 +1,29 @@
 import 'package:kitchen_hero_shared/src/contracts/auth_contracts.dart';
 import 'package:meta/meta.dart';
 
+/// Base REST path for Staff Admin collection endpoints.
+const String adminStaffPath = '/api/v1/admin/staff';
+
+/// REST path for fetching or updating a single Staff Member.
+String adminStaffMemberPath(String staffMemberId) =>
+    '$adminStaffPath/${Uri.encodeComponent(staffMemberId)}';
+
+/// REST path for resetting a Staff Member's Station PIN.
+String adminStaffMemberResetPinPath(String staffMemberId) =>
+    '${adminStaffMemberPath(staffMemberId)}/reset_pin';
+
+/// REST path for resetting a Staff Member's password.
+String adminStaffMemberResetPasswordPath(String staffMemberId) =>
+    '${adminStaffMemberPath(staffMemberId)}/reset_password';
+
+/// REST path for deactivating a Staff Member.
+String adminStaffMemberDeactivatePath(String staffMemberId) =>
+    '${adminStaffMemberPath(staffMemberId)}/deactivate';
+
+/// REST path for reactivating a previously deactivated Staff Member.
+String adminStaffMemberReactivatePath(String staffMemberId) =>
+    '${adminStaffMemberPath(staffMemberId)}/reactivate';
+
 /// Minimum length enforced for individually authenticated Staff Member
 /// passwords created or reset by an Admin.
 const int minStaffPasswordLength = 8;
