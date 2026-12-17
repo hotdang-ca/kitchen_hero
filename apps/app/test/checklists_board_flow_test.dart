@@ -173,6 +173,12 @@ void main() {
           await harness.pumpApp(tester);
           await tester.pumpAndSettle();
 
+          // Navigate to the Checklists tab in Manager/Admin workspace.
+          await tester.tap(
+            find.byKey(const Key('manager_admin_tab_checklists')),
+          );
+          await tester.pumpAndSettle();
+
           // Defaults to Today (2026-07-06) with all status chips & progress.
           expect(find.text('Checklist Runs'), findsOneWidget);
           expect(
@@ -408,11 +414,16 @@ void main() {
           await tester.tap(find.byKey(const Key('close_run_detail_button')));
           await tester.pumpAndSettle();
 
-          // Switch to Packaging section -> shows Packaging runs only.
+          // Switch to Packaging section -> opens on Packaging tab; tap
+          // Checklists sub-tab to verify Packaging-only runs.
           await tester.tap(find.text('Packaging'));
           await tester.pumpAndSettle();
 
           expect(find.text('Packaging Workspace'), findsOneWidget);
+          await tester.tap(
+            find.byKey(const Key('packaging_tab_checklists')),
+          );
+          await tester.pumpAndSettle();
           expect(find.text('Packaging Label Audit'), findsOneWidget);
           expect(find.text('Kitchen Line Check'), findsNothing);
         },

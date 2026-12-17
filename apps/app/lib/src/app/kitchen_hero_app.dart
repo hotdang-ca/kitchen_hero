@@ -114,6 +114,7 @@ class _KitchenHeroAppState extends State<KitchenHeroApp> {
           topics.addAll(const <EventTopic>[
             EventTopic.checklists,
             EventTopic.orders,
+            EventTopic.packaging,
           ]);
         case OperationalSection.packaging:
           topics.addAll(const <EventTopic>[
@@ -139,6 +140,7 @@ class _KitchenHeroAppState extends State<KitchenHeroApp> {
       StationDefaultView.kitchen => const <EventTopic>{
           EventTopic.checklists,
           EventTopic.orders,
+          EventTopic.packaging,
           EventTopic.alerts,
         },
       StationDefaultView.packaging => const <EventTopic>{

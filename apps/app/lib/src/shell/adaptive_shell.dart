@@ -1,7 +1,7 @@
-import 'package:kitchen_hero_app/src/checklists/checklists_board_view.dart';
 import 'package:kitchen_hero_app/src/media/media_upload_preview_card.dart';
 import 'package:kitchen_hero_app/src/realtime/connection_status_indicator.dart';
 import 'package:kitchen_hero_app/src/shell/manager_admin_workspace.dart';
+import 'package:kitchen_hero_app/src/shell/operational_tabbed_workspace.dart';
 import 'package:kitchen_hero_shared/kitchen_hero_shared.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -307,21 +307,15 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
       );
     }
     if (section == OperationalSection.kitchen) {
-      return ChecklistsBoardView(
-        key: const ValueKey<String>('kitchen_checklists_board'),
+      return KitchenWorkspace(
         transport: widget.transport,
-        authToken: widget.accessToken,
-        headerTitle: 'Kitchen Workspace',
-        sectionFilterRole: StaffRole.cook,
+        accessToken: widget.accessToken,
       );
     }
     if (section == OperationalSection.packaging) {
-      return ChecklistsBoardView(
-        key: const ValueKey<String>('packaging_checklists_board'),
+      return PackagingWorkspace(
         transport: widget.transport,
-        authToken: widget.accessToken,
-        headerTitle: 'Packaging Workspace',
-        sectionFilterRole: StaffRole.packager,
+        accessToken: widget.accessToken,
       );
     }
     return _OperationalPlaceholderView(

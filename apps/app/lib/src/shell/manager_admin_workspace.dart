@@ -1,3 +1,5 @@
+import 'package:kitchen_hero_app/src/catering/manager_orders_tab.dart';
+import 'package:kitchen_hero_app/src/catering/menu_catalog_tab.dart';
 import 'package:kitchen_hero_app/src/checklists/checklist_templates_tab.dart';
 import 'package:kitchen_hero_app/src/checklists/manager_checklists_tab.dart';
 import 'package:kitchen_hero_app/src/staff/staff_admin_tab.dart';
@@ -5,11 +7,11 @@ import 'package:kitchen_hero_app/src/stations/station_provisioning_view.dart';
 import 'package:kitchen_hero_shared/kitchen_hero_shared.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Four-tab `Manager/Admin` workspace inside `AdaptiveShell`.
+/// Six-tab `Manager/Admin` workspace inside `AdaptiveShell`.
 ///
-/// Each sub-tab (**Checklists**, **Templates**, **Staff**, **Stations**) is
-/// backed by its own isolated widget so feature tickets evolve their panes
-/// independently without shell wiring conflicts.
+/// Each sub-tab (**Orders**, **Catalog**, **Checklists**, **Templates**,
+/// **Staff**, **Stations**) is backed by its own isolated widget so feature
+/// tickets evolve their panes independently without shell wiring conflicts.
 class ManagerAdminWorkspace extends StatelessWidget {
   const ManagerAdminWorkspace({
     required this.transport,
@@ -29,7 +31,7 @@ class ManagerAdminWorkspace extends StatelessWidget {
     final stationsReadOnly = !staffMember.hasRole(StaffRole.admin);
 
     return DefaultTabController(
-      length: 4,
+      length: 6,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
@@ -60,6 +62,14 @@ class ManagerAdminWorkspace extends StatelessWidget {
                   tabAlignment: TabAlignment.start,
                   tabs: <Widget>[
                     Tab(
+                      key: Key('manager_admin_tab_orders'),
+                      text: 'Orders',
+                    ),
+                    Tab(
+                      key: Key('manager_admin_tab_catalog'),
+                      text: 'Catalog',
+                    ),
+                    Tab(
                       key: Key('manager_admin_tab_checklists'),
                       text: 'Checklists',
                     ),
@@ -83,6 +93,16 @@ class ManagerAdminWorkspace extends StatelessWidget {
           Expanded(
             child: TabBarView(
               children: <Widget>[
+                ManagerOrdersTab(
+                  transport: transport,
+                  accessToken: accessToken,
+                  staffMember: staffMember,
+                ),
+                MenuCatalogTab(
+                  transport: transport,
+                  accessToken: accessToken,
+                  staffMember: staffMember,
+                ),
                 ManagerChecklistsTab(
                   transport: transport,
                   accessToken: accessToken,

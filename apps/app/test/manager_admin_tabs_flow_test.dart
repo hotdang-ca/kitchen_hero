@@ -77,13 +77,13 @@ Future<StationSummary> _seedActiveStation(
 
 void main() {
   group(
-    'Manager/Admin 4-Tab Workspace & Stations RBAC '
+    'Manager/Admin 6-Tab Workspace & Stations RBAC '
     '(Seam 2: in-memory transport fake)',
     () {
       testWidgets(
-        'Admin navigates across Checklists, Templates, Staff, and Stations '
-        'tabs on Web, Tablet, and Mobile and sees full Station management '
-        'actions in the Stations tab',
+        'Admin navigates across Orders, Catalog, Checklists, Templates, '
+        'Staff, and Stations tabs on Web, Tablet, and Mobile and sees full '
+        'Station management actions in the Stations tab',
         (tester) async {
           final transport = InMemoryKitchenHeroTransport.healthy(
             readiness: _healthyReadiness(),
@@ -110,6 +110,14 @@ void main() {
           expect(find.text('Manager/Admin Workspace'), findsOneWidget);
           expect(find.byType(TabBar), findsOneWidget);
           expect(
+            find.byKey(const Key('manager_admin_tab_orders')),
+            findsOneWidget,
+          );
+          expect(
+            find.byKey(const Key('manager_admin_tab_catalog')),
+            findsOneWidget,
+          );
+          expect(
             find.byKey(const Key('manager_admin_tab_checklists')),
             findsOneWidget,
           );
@@ -126,7 +134,21 @@ void main() {
             findsOneWidget,
           );
 
-          // Starts on Checklists tab.
+          // Starts on Orders tab.
+          expect(find.text('Catering Orders'), findsOneWidget);
+
+          // Navigate to Catalog tab.
+          await tester.tap(
+            find.byKey(const Key('manager_admin_tab_catalog')),
+          );
+          await tester.pumpAndSettle();
+          expect(find.text('Menu Items & Pack Rules'), findsOneWidget);
+
+          // Navigate to Checklists tab.
+          await tester.tap(
+            find.byKey(const Key('manager_admin_tab_checklists')),
+          );
+          await tester.pumpAndSettle();
           expect(find.text('Checklist Runs'), findsOneWidget);
 
           // Navigate to Templates tab.
@@ -173,7 +195,7 @@ void main() {
       );
 
       testWidgets(
-        'Manager navigates all four Manager/Admin sub-tabs and sees a clean '
+        'Manager navigates all six Manager/Admin sub-tabs and sees a clean '
         'read-only Stations list with create, pairing-code, and revoke '
         'controls hidden',
         (tester) async {
@@ -208,9 +230,21 @@ void main() {
           await tester.pumpAndSettle();
 
           expect(find.text('Manager/Admin Workspace'), findsOneWidget);
+          expect(find.text('Catering Orders'), findsOneWidget);
+
+          // Navigate through Catalog, Checklists, Templates, and Staff tabs.
+          await tester.tap(
+            find.byKey(const Key('manager_admin_tab_catalog')),
+          );
+          await tester.pumpAndSettle();
+          expect(find.text('Menu Items & Pack Rules'), findsOneWidget);
+
+          await tester.tap(
+            find.byKey(const Key('manager_admin_tab_checklists')),
+          );
+          await tester.pumpAndSettle();
           expect(find.text('Checklist Runs'), findsOneWidget);
 
-          // Navigate to Templates and Staff tabs.
           await tester.tap(
             find.byKey(const Key('manager_admin_tab_templates')),
           );

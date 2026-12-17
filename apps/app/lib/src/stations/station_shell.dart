@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/services.dart';
+import 'package:kitchen_hero_app/src/catering/kitchen_catering_queue_view.dart';
+import 'package:kitchen_hero_app/src/catering/packaging_board_view.dart';
 import 'package:kitchen_hero_app/src/checklists/checklists_board_view.dart';
 import 'package:kitchen_hero_app/src/media/media_upload_preview_card.dart';
 import 'package:kitchen_hero_app/src/realtime/connection_status_indicator.dart';
@@ -29,8 +31,10 @@ class StationShell extends StatefulWidget {
   State<StationShell> createState() => _StationShellState();
 }
 
-class _StationShellState extends State<StationShell> {
+class _StationShellState extends State<StationShell>
+    with SingleTickerProviderStateMixin {
   late final StationActingController _actingController;
+  late final TabController _tabController;
 
   List<StationStaffMember> _roster = const <StationStaffMember>[];
   bool _isLoadingRoster = true;
@@ -49,8 +53,15 @@ class _StationShellState extends State<StationShell> {
     _actingController = StationActingController(
       idleTimeout: Duration(seconds: _station.idleTimeoutSeconds),
     );
+    _tabController = TabController(length: 2, vsync: this)
+      ..addListener(_handleTabChanged);
     HardwareKeyboard.instance.addHandler(_handleHardwareKeyEvent);
     _loadRoster();
+  }
+
+  void _handleTabChanged() {
+    if (!mounted || _tabController.indexIsChanging) return;
+    setState(() {});
   }
 
   @override
@@ -65,13 +76,20 @@ class _StationShellState extends State<StationShell> {
             widget.stationSession.station.id) {
       _actingController.clearActingSession();
       _resetPinEntryState();
+      _tabController.index = 0;
       _loadRoster();
+    } else if (oldWidget.stationSession.station.defaultView !=
+        widget.stationSession.station.defaultView) {
+      _tabController.index = 0;
     }
   }
 
   @override
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_handleHardwareKeyEvent);
+    _tabController
+      ..removeListener(_handleTabChanged)
+      ..dispose();
     _actingController.dispose();
     super.dispose();
   }
@@ -225,7 +243,7 @@ class _StationShellState extends State<StationShell> {
         code == ApiErrorCodes.unauthenticated;
   }
 
-  Future<void> _promptPinForChecklistAction() async {
+  Future<void> _promptPinForStationAction() async {
     if (!mounted) return;
     final selected = await showDialog<StationStaffMember>(
       context: context,
@@ -242,8 +260,8 @@ class _StationShellState extends State<StationShell> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: <Widget>[
                   Text(
-                    'Select your avatar and enter your 4-digit PIN to start '
-                    'or update Checklist Runs at ${_station.name}.',
+                    'Select your avatar and enter your 4-digit PIN to record '
+                    'work at ${_station.name}.',
                     style: theme.textTheme.bodyMedium,
                   ),
                   const SizedBox(height: 16),
@@ -479,22 +497,120 @@ class _StationShellState extends State<StationShell> {
             ),
           ),
         ),
+        Material(
+          color: theme.colorScheme.surface,
+          child: _buildStationTabBar(),
+        ),
         Expanded(
-          child: ChecklistsBoardView(
-            transport: widget.transport,
-            authToken: widget.stationSession.deviceToken,
-            actingStaffToken: actingSession.actingToken,
-            headerTitle: '${_station.defaultView.displayName} '
-                'Station Workspace',
-            footer: MediaUploadPreviewCard(
-              transport: widget.transport,
-              authToken: widget.stationSession.deviceToken,
-              actingStaffToken: actingSession.actingToken,
-            ),
+          child: TabBarView(
+            controller: _tabController,
+            children: _buildActingTabViews(actingSession),
           ),
         ),
       ],
     );
+  }
+
+  List<_StationTabDescriptor> _stationTabs() {
+    void onBlocked() => unawaited(_promptPinForStationAction());
+    final checklistsTab = _StationTabDescriptor(
+      key: switch (_station.defaultView) {
+        StationDefaultView.kitchen =>
+          const Key('station_kitchen_tab_checklists'),
+        StationDefaultView.packaging =>
+          const Key('station_packaging_tab_checklists'),
+      },
+      label: 'Checklists',
+      buildActing: (actingSession) => ChecklistsBoardView(
+        transport: widget.transport,
+        authToken: widget.stationSession.deviceToken,
+        actingStaffToken: actingSession.actingToken,
+        headerTitle: '${_station.defaultView.displayName} Station Workspace',
+        footer: MediaUploadPreviewCard(
+          transport: widget.transport,
+          authToken: widget.stationSession.deviceToken,
+          actingStaffToken: actingSession.actingToken,
+        ),
+      ),
+      buildNeutral: () => ChecklistsBoardView(
+        transport: widget.transport,
+        authToken: widget.stationSession.deviceToken,
+        headerTitle: "Today's Checklist Runs (Read-Only Preview)",
+        readOnly: true,
+        shrinkWrap: true,
+        onInteractionBlocked: onBlocked,
+      ),
+    );
+
+    return switch (_station.defaultView) {
+      StationDefaultView.kitchen => <_StationTabDescriptor>[
+          checklistsTab,
+          _StationTabDescriptor(
+            key: const Key('station_kitchen_tab_catering_queue'),
+            label: 'Catering Queue',
+            buildActing: (actingSession) => KitchenCateringQueueView(
+              transport: widget.transport,
+              authToken: widget.stationSession.deviceToken,
+              actingStaffToken: actingSession.actingToken,
+            ),
+            buildNeutral: () => KitchenCateringQueueView(
+              transport: widget.transport,
+              authToken: widget.stationSession.deviceToken,
+              readOnly: true,
+              shrinkWrap: true,
+              onInteractionBlocked: onBlocked,
+            ),
+          ),
+        ],
+      StationDefaultView.packaging => <_StationTabDescriptor>[
+          _StationTabDescriptor(
+            key: const Key('station_packaging_tab_packaging'),
+            label: 'Packaging',
+            buildActing: (actingSession) => PackagingBoardView(
+              transport: widget.transport,
+              authToken: widget.stationSession.deviceToken,
+              actingStaffToken: actingSession.actingToken,
+            ),
+            buildNeutral: () => PackagingBoardView(
+              transport: widget.transport,
+              authToken: widget.stationSession.deviceToken,
+              readOnly: true,
+              shrinkWrap: true,
+              onInteractionBlocked: onBlocked,
+            ),
+          ),
+          checklistsTab,
+        ],
+    };
+  }
+
+  Widget _buildStationTabBar() {
+    final tabs = _stationTabs();
+    return TabBar(
+      controller: _tabController,
+      isScrollable: true,
+      tabAlignment: TabAlignment.start,
+      tabs: tabs
+          .map(
+            (tab) => Tab(
+              key: tab.key,
+              height: 56,
+              text: tab.label,
+            ),
+          )
+          .toList(growable: false),
+    );
+  }
+
+  List<Widget> _buildActingTabViews(StationActingSession actingSession) {
+    return _stationTabs()
+        .map((tab) => tab.buildActing(actingSession))
+        .toList(growable: false);
+  }
+
+  Widget _buildNeutralTabPreview() {
+    final tabs = _stationTabs();
+    return tabs[_tabController.index].buildNeutral();
   }
 
   Widget _buildNeutralRosterView(BuildContext context, IconData viewIcon) {
@@ -625,22 +741,30 @@ class _StationShellState extends State<StationShell> {
                 ),
               const SizedBox(height: 28),
               const Divider(),
-              const SizedBox(height: 16),
-              ChecklistsBoardView(
-                transport: widget.transport,
-                authToken: widget.stationSession.deviceToken,
-                headerTitle: "Today's Checklist Runs (Read-Only Preview)",
-                readOnly: true,
-                shrinkWrap: true,
-                onInteractionBlocked: () =>
-                    unawaited(_promptPinForChecklistAction()),
-              ),
+              const SizedBox(height: 8),
+              _buildStationTabBar(),
+              const SizedBox(height: 12),
+              _buildNeutralTabPreview(),
             ],
           ),
         ),
       ),
     );
   }
+}
+
+class _StationTabDescriptor {
+  const _StationTabDescriptor({
+    required this.key,
+    required this.label,
+    required this.buildActing,
+    required this.buildNeutral,
+  });
+
+  final Key key;
+  final String label;
+  final Widget Function(StationActingSession actingSession) buildActing;
+  final Widget Function() buildNeutral;
 }
 
 class _StaffAvatarTile extends StatelessWidget {

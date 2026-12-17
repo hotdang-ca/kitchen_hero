@@ -364,6 +364,12 @@ void main() {
           await harness.pumpApp(tester, viewportSize: const Size(1280, 960));
           await tester.pumpAndSettle();
 
+          // Open the Checklists tab in Manager/Admin workspace.
+          await tester.tap(
+            find.byKey(const Key('manager_admin_tab_checklists')),
+          );
+          await tester.pumpAndSettle();
+
           // Navigate to yesterday (2026-07-05)
           await tester.tap(
             find.byKey(const Key('checklists_prev_date_button')),

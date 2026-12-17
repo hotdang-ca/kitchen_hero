@@ -68,6 +68,23 @@ abstract final class RealtimeEventTypes {
   static const String checklistItemUpdated = 'checklist.item_updated';
   static const String alertMeasurementOutOfRange =
       'alert.measurement_out_of_range';
+  static const String orderCreated = 'order.created';
+  static const String orderUpdated = 'order.updated';
+  static const String orderMidFlightEdited = 'order.mid_flight_edited';
+  static const String orderCancelled = 'order.cancelled';
+  static const String orderKitchenReadinessUpdated =
+      'order.kitchen_readiness_updated';
+  static const String orderPacked = 'order.packed';
+  static const String packItemUpdated = 'pack_item.updated';
+  static const String packItemAdded = 'pack_item.added';
+  static const String packItemRemovalAcknowledged =
+      'pack_item.removal_acknowledged';
+  static const String varianceCreated = 'variance.created';
+  static const String varianceResolved = 'variance.resolved';
+  static const String alertOrderMidFlightEdited =
+      'alert.order_mid_flight_edited';
+  static const String alertKitchenDelayEta = 'alert.kitchen_delay_eta';
+  static const String alertVarianceCreated = 'alert.variance_created';
 }
 
 /// Client-visible WebSocket connection lifecycle states rendered by the app

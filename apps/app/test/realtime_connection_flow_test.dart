@@ -43,6 +43,14 @@ const StaffMemberProfile _packagerStaff = StaffMemberProfile(
   isActive: true,
 );
 
+const StaffMemberProfile _cookStaff = StaffMemberProfile(
+  id: '55555555-5555-4555-8555-555555555555',
+  displayName: 'Morgan Cook',
+  email: 'cook@shellysbistro.local',
+  roles: <StaffRole>[StaffRole.cook],
+  isActive: true,
+);
+
 const StaffMemberProfile _samCook = StaffMemberProfile(
   id: '33333333-3333-4333-8333-333333333333',
   displayName: 'Sam Cook',
@@ -323,6 +331,7 @@ void main() {
             equals(const <EventTopic>{
               EventTopic.checklists,
               EventTopic.orders,
+              EventTopic.packaging,
               EventTopic.alerts,
             }),
           );
@@ -373,6 +382,7 @@ void main() {
             equals(const <EventTopic>{
               EventTopic.checklists,
               EventTopic.orders,
+              EventTopic.packaging,
               EventTopic.alerts,
             }),
           );
@@ -411,6 +421,42 @@ void main() {
               matching: find.text('Connected'),
             ),
             findsOneWidget,
+          );
+        },
+      );
+
+      testWidgets(
+        'subscribes individual Kitchen sessions to orders, packaging, and '
+        'alerts alongside checklists',
+        (tester) async {
+          final transport = InMemoryKitchenHeroTransport.healthy(
+            readiness: _healthyReadiness(),
+          )..registerStaffMember(
+              _cookStaff,
+              password: 'cook-password',
+            );
+
+          final cookStorage = await _createLoggedInStorage(
+            transport,
+            email: 'cook@shellysbistro.local',
+            password: 'cook-password',
+          );
+          final cookHarness = AppTestHarness(
+            transport: transport,
+            sessionStorage: cookStorage,
+          );
+          await cookHarness.pumpApp(tester);
+          await tester.pumpAndSettle();
+
+          expect(transport.activeRealtimeSockets, hasLength(1));
+          expect(
+            transport.activeRealtimeSockets.single.subscribedTopics,
+            equals(const <EventTopic>{
+              EventTopic.checklists,
+              EventTopic.orders,
+              EventTopic.packaging,
+              EventTopic.alerts,
+            }),
           );
         },
       );

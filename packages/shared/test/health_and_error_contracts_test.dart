@@ -155,5 +155,46 @@ void main() {
         expect(ApiErrorEnvelope.fromJson(envelope.toJson()), equals(envelope));
       }
     });
+
+    test('defines canonical Sprint 2 wire error codes and round-trips them',
+        () {
+      const expectedWireCodes = <String, String>{
+        'menuItemInactive': 'menu_item_inactive',
+        'invalidPackRule': 'invalid_pack_rule',
+        'invalidMediaType': 'invalid_media_type',
+        'deliveryAddressRequired': 'delivery_address_required',
+        'orderNotEditable': 'order_not_editable',
+        'orderReopenConfirmationRequired': 'order_reopen_confirmation_required',
+        'orderAlreadyCancelled': 'order_already_cancelled',
+        'packItemsUnresolved': 'pack_items_unresolved',
+        'removedItemsUnacknowledged': 'removed_items_unacknowledged',
+        'varianceReasonRequired': 'variance_reason_required',
+        'invalidContainerCount': 'invalid_container_count',
+      };
+
+      const actualWireCodes = <String, String>{
+        'menuItemInactive': ApiErrorCodes.menuItemInactive,
+        'invalidPackRule': ApiErrorCodes.invalidPackRule,
+        'invalidMediaType': ApiErrorCodes.invalidMediaType,
+        'deliveryAddressRequired': ApiErrorCodes.deliveryAddressRequired,
+        'orderNotEditable': ApiErrorCodes.orderNotEditable,
+        'orderReopenConfirmationRequired':
+            ApiErrorCodes.orderReopenConfirmationRequired,
+        'orderAlreadyCancelled': ApiErrorCodes.orderAlreadyCancelled,
+        'packItemsUnresolved': ApiErrorCodes.packItemsUnresolved,
+        'removedItemsUnacknowledged': ApiErrorCodes.removedItemsUnacknowledged,
+        'varianceReasonRequired': ApiErrorCodes.varianceReasonRequired,
+        'invalidContainerCount': ApiErrorCodes.invalidContainerCount,
+      };
+
+      expect(actualWireCodes, equals(expectedWireCodes));
+
+      for (final code in actualWireCodes.values) {
+        final envelope = ApiErrorEnvelope(
+          error: ApiError(code: code, message: 'Error for $code'),
+        );
+        expect(ApiErrorEnvelope.fromJson(envelope.toJson()), equals(envelope));
+      }
+    });
   });
 }

@@ -28,6 +28,19 @@ abstract final class ApiErrorCodes {
   static const String checklistRunLocked = 'checklist_run_locked';
   static const String photoRequired = 'photo_required';
   static const String photoLimitExceeded = 'photo_limit_exceeded';
+  static const String menuItemInactive = 'menu_item_inactive';
+  static const String invalidPackRule = 'invalid_pack_rule';
+  static const String invalidMediaType = 'invalid_media_type';
+  static const String deliveryAddressRequired = 'delivery_address_required';
+  static const String orderNotEditable = 'order_not_editable';
+  static const String orderReopenConfirmationRequired =
+      'order_reopen_confirmation_required';
+  static const String orderAlreadyCancelled = 'order_already_cancelled';
+  static const String packItemsUnresolved = 'pack_items_unresolved';
+  static const String removedItemsUnacknowledged =
+      'removed_items_unacknowledged';
+  static const String varianceReasonRequired = 'variance_reason_required';
+  static const String invalidContainerCount = 'invalid_container_count';
   static const String conflict = 'conflict';
   static const String serviceUnavailable = 'service_unavailable';
   static const String notFound = 'not_found';

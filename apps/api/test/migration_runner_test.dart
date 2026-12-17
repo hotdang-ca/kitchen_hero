@@ -90,23 +90,91 @@ void main() {
         final stored = await store.getSettings();
         expect(stored.bistroName, "Shelly's Indigenous Bistro");
         expect(stored.bistroTimezone, 'America/Winnipeg');
+        expect(stored.defaultColdLeadMinutes, 60);
+        expect(stored.defaultHotLeadMinutes, 30);
         expect(stored.createdAtUtc, equals(DateTime.utc(2026, 12, 6, 14, 30)));
         expect(stored.createdAtUtc.isUtc, isTrue);
         expect(stored.updatedAtUtc, equals(DateTime.utc(2026, 12, 6, 14, 30)));
         expect(stored.updatedAtUtc.isUtc, isTrue);
 
         // Re-configuring updates settings and advances updatedAtUtc while
-        // preserving createdAtUtc.
+        // preserving createdAtUtc and custom lead-time offsets.
         clock.advance(const Duration(minutes: 5));
         await store.ensureConfigured(
           bistroName: "Shelly's Indigenous Bistro",
           bistroTimezone: 'America/Toronto',
+          defaultColdLeadMinutes: 90,
+          defaultHotLeadMinutes: 45,
         );
 
         final updated = await store.getSettings();
         expect(updated.bistroTimezone, 'America/Toronto');
+        expect(updated.defaultColdLeadMinutes, 90);
+        expect(updated.defaultHotLeadMinutes, 45);
         expect(updated.createdAtUtc, equals(DateTime.utc(2026, 12, 6, 14, 30)));
         expect(updated.updatedAtUtc, equals(DateTime.utc(2026, 12, 6, 14, 35)));
+
+        // Re-configuring without explicit lead times preserves stored offsets.
+        clock.advance(const Duration(minutes: 5));
+        await store.ensureConfigured(
+          bistroName: "Shelly's Indigenous Bistro",
+          bistroTimezone: 'America/Winnipeg',
+        );
+
+        final preserved = await store.getSettings();
+        expect(preserved.bistroTimezone, 'America/Winnipeg');
+        expect(preserved.defaultColdLeadMinutes, 90);
+        expect(preserved.defaultHotLeadMinutes, 45);
+      },
+    );
+
+    test(
+      'enforces positive Cold and Hot lead-time offset minutes in store and '
+      'PostgreSQL constraints',
+      () async {
+        final runner = MigrationRunner(
+          migrationsDirectory: migrationsDir,
+          clock: clock.nowUtc,
+        );
+        await runner.run(pool);
+
+        final store = BistroSettingsStore(pool: pool, clock: clock.nowUtc);
+        await expectLater(
+          () => store.ensureConfigured(
+            bistroName: "Shelly's Indigenous Bistro",
+            bistroTimezone: 'America/Winnipeg',
+            defaultColdLeadMinutes: 0,
+          ),
+          throwsA(isA<ArgumentError>()),
+        );
+        await expectLater(
+          () => store.ensureConfigured(
+            bistroName: "Shelly's Indigenous Bistro",
+            bistroTimezone: 'America/Winnipeg',
+            defaultHotLeadMinutes: -10,
+          ),
+          throwsA(isA<ArgumentError>()),
+        );
+
+        await store.ensureConfigured(
+          bistroName: "Shelly's Indigenous Bistro",
+          bistroTimezone: 'America/Winnipeg',
+        );
+
+        await expectLater(
+          () => pool.execute(
+            'UPDATE bistro_settings SET default_cold_lead_minutes = 0 '
+            'WHERE id = 1',
+          ),
+          throwsA(isA<ServerException>()),
+        );
+        await expectLater(
+          () => pool.execute(
+            'UPDATE bistro_settings SET default_hot_lead_minutes = -5 '
+            'WHERE id = 1',
+          ),
+          throwsA(isA<ServerException>()),
+        );
       },
     );
 

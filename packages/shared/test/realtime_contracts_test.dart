@@ -238,5 +238,68 @@ void main() {
         );
       }
     });
+
+    test(
+        'defines canonical Sprint 2 catering, packaging, variance, and alert '
+        'wire event types and round-trips them inside RealtimeEventEnvelope',
+        () {
+      const expectedEventTypes = <String, String>{
+        'orderCreated': 'order.created',
+        'orderUpdated': 'order.updated',
+        'orderMidFlightEdited': 'order.mid_flight_edited',
+        'orderCancelled': 'order.cancelled',
+        'orderKitchenReadinessUpdated': 'order.kitchen_readiness_updated',
+        'orderPacked': 'order.packed',
+        'packItemUpdated': 'pack_item.updated',
+        'packItemAdded': 'pack_item.added',
+        'packItemRemovalAcknowledged': 'pack_item.removal_acknowledged',
+        'varianceCreated': 'variance.created',
+        'varianceResolved': 'variance.resolved',
+        'alertOrderMidFlightEdited': 'alert.order_mid_flight_edited',
+        'alertKitchenDelayEta': 'alert.kitchen_delay_eta',
+        'alertVarianceCreated': 'alert.variance_created',
+      };
+
+      const actualEventTypes = <String, String>{
+        'orderCreated': RealtimeEventTypes.orderCreated,
+        'orderUpdated': RealtimeEventTypes.orderUpdated,
+        'orderMidFlightEdited': RealtimeEventTypes.orderMidFlightEdited,
+        'orderCancelled': RealtimeEventTypes.orderCancelled,
+        'orderKitchenReadinessUpdated':
+            RealtimeEventTypes.orderKitchenReadinessUpdated,
+        'orderPacked': RealtimeEventTypes.orderPacked,
+        'packItemUpdated': RealtimeEventTypes.packItemUpdated,
+        'packItemAdded': RealtimeEventTypes.packItemAdded,
+        'packItemRemovalAcknowledged':
+            RealtimeEventTypes.packItemRemovalAcknowledged,
+        'varianceCreated': RealtimeEventTypes.varianceCreated,
+        'varianceResolved': RealtimeEventTypes.varianceResolved,
+        'alertOrderMidFlightEdited':
+            RealtimeEventTypes.alertOrderMidFlightEdited,
+        'alertKitchenDelayEta': RealtimeEventTypes.alertKitchenDelayEta,
+        'alertVarianceCreated': RealtimeEventTypes.alertVarianceCreated,
+      };
+
+      expect(actualEventTypes, equals(expectedEventTypes));
+
+      for (final entry in actualEventTypes.entries) {
+        final topic = entry.value.startsWith('alert.')
+            ? EventTopic.alerts
+            : entry.value.startsWith('order.')
+                ? EventTopic.orders
+                : EventTopic.packaging;
+        final envelope = RealtimeEventEnvelope(
+          id: 'evt-${entry.key}',
+          topic: topic,
+          eventType: entry.value,
+          timestampUtc: DateTime.utc(2026, 12, 17, 15),
+          payload: const <String, Object?>{'orderId': 'order-1'},
+        );
+        expect(
+          RealtimeEventEnvelope.fromJson(envelope.toJson()),
+          equals(envelope),
+        );
+      }
+    });
   });
 }
