@@ -4727,21 +4727,11 @@ class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
       }
     }
 
-    final updated = CateringOrderDetail(
-      order: CateringOrderSummary(
-        id: existing.order.id,
-        orderNumber: existing.order.orderNumber,
+    final updated = existing.copyWith(
+      order: existing.order.copyWith(
         status: nextStatus,
-        clientName: existing.order.clientName,
-        clientContactName: existing.order.clientContactName,
-        clientPhone: existing.order.clientPhone,
-        fulfillmentType: existing.order.fulfillmentType,
-        deliveryAddress: existing.order.deliveryAddress,
-        handoffAtUtc: existing.order.handoffAtUtc,
         handoffLocalDate: existing.order.handoffLocalDate ??
             _formatUtcDate(existing.order.handoffAtUtc),
-        coldReadyTargetAtUtc: existing.order.coldReadyTargetAtUtc,
-        hotReadyTargetAtUtc: existing.order.hotReadyTargetAtUtc,
         coldReadyAtUtc: coldReadyAt,
         coldReadyByStaffId: coldReadyByStaffId,
         coldReadyByStationId: coldReadyByStationId,
@@ -4752,29 +4742,10 @@ class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
         hotReadyByStationId: hotReadyByStationId,
         hotEtaAtUtc: hotEtaAt,
         hotDelayReason: hotDelayReason,
-        packedAtUtc: existing.order.packedAtUtc,
-        packedByStaffId: existing.order.packedByStaffId,
-        packedStationId: existing.order.packedStationId,
-        packedContainerCount: existing.order.packedContainerCount,
-        packedHotContainers: existing.order.packedHotContainers,
-        packedColdContainers: existing.order.packedColdContainers,
-        packedDryContainers: existing.order.packedDryContainers,
-        openVarianceCount: existing.order.openVarianceCount,
-        externalInvoiceRef: existing.order.externalInvoiceRef,
-        invoicePdfMediaId: existing.order.invoicePdfMediaId,
-        invoicePdfDownloadUrl: existing.order.invoicePdfDownloadUrl,
-        dietaryTags: existing.order.dietaryTags,
-        specialInstructions: existing.order.specialInstructions,
         lineCount: existing.lines.length,
         packItemCount: existing.packItems.length,
-        cancelledAtUtc: existing.order.cancelledAtUtc,
-        cancellationReason: existing.order.cancellationReason,
-        createdAtUtc: existing.order.createdAtUtc,
         updatedAtUtc: nowUtc,
       ),
-      lines: existing.lines,
-      packItems: existing.packItems,
-      variances: existing.variances,
     );
     _cateringOrdersById[orderId] = updated;
 
@@ -5049,52 +5020,16 @@ class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
     final openVarianceCount =
         nextVariances.where((v) => v.status == VarianceStatus.open).length;
 
-    final updated = CateringOrderDetail(
-      order: CateringOrderSummary(
-        id: existing.order.id,
-        orderNumber: existing.order.orderNumber,
+    final updated = existing.copyWith(
+      order: existing.order.copyWith(
         status: nextStatus,
-        clientName: existing.order.clientName,
-        clientContactName: existing.order.clientContactName,
-        clientPhone: existing.order.clientPhone,
-        fulfillmentType: existing.order.fulfillmentType,
-        deliveryAddress: existing.order.deliveryAddress,
-        handoffAtUtc: existing.order.handoffAtUtc,
         handoffLocalDate: existing.order.handoffLocalDate ??
             _formatUtcDate(existing.order.handoffAtUtc),
-        coldReadyTargetAtUtc: existing.order.coldReadyTargetAtUtc,
-        hotReadyTargetAtUtc: existing.order.hotReadyTargetAtUtc,
-        coldReadyAtUtc: existing.order.coldReadyAtUtc,
-        coldReadyByStaffId: existing.order.coldReadyByStaffId,
-        coldReadyByStationId: existing.order.coldReadyByStationId,
-        coldEtaAtUtc: existing.order.coldEtaAtUtc,
-        coldDelayReason: existing.order.coldDelayReason,
-        hotReadyAtUtc: existing.order.hotReadyAtUtc,
-        hotReadyByStaffId: existing.order.hotReadyByStaffId,
-        hotReadyByStationId: existing.order.hotReadyByStationId,
-        hotEtaAtUtc: existing.order.hotEtaAtUtc,
-        hotDelayReason: existing.order.hotDelayReason,
-        packedAtUtc: existing.order.packedAtUtc,
-        packedByStaffId: existing.order.packedByStaffId,
-        packedStationId: existing.order.packedStationId,
-        packedContainerCount: existing.order.packedContainerCount,
-        packedHotContainers: existing.order.packedHotContainers,
-        packedColdContainers: existing.order.packedColdContainers,
-        packedDryContainers: existing.order.packedDryContainers,
         openVarianceCount: openVarianceCount,
-        externalInvoiceRef: existing.order.externalInvoiceRef,
-        invoicePdfMediaId: existing.order.invoicePdfMediaId,
-        invoicePdfDownloadUrl: existing.order.invoicePdfDownloadUrl,
-        dietaryTags: existing.order.dietaryTags,
-        specialInstructions: existing.order.specialInstructions,
         lineCount: existing.lines.length,
         packItemCount: nextItems.length,
-        cancelledAtUtc: existing.order.cancelledAtUtc,
-        cancellationReason: existing.order.cancellationReason,
-        createdAtUtc: existing.order.createdAtUtc,
         updatedAtUtc: nowUtc,
       ),
-      lines: existing.lines,
       packItems: nextItems,
       variances: nextVariances,
     );
@@ -5232,53 +5167,13 @@ class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
     final openVarianceCount = nextVariances
         .where((item) => item.status == VarianceStatus.open)
         .length;
-    _cateringOrdersById[orderId] = CateringOrderDetail(
-      order: CateringOrderSummary(
-        id: existing.order.id,
-        orderNumber: existing.order.orderNumber,
-        status: existing.order.status,
-        clientName: existing.order.clientName,
-        clientContactName: existing.order.clientContactName,
-        clientPhone: existing.order.clientPhone,
-        fulfillmentType: existing.order.fulfillmentType,
-        deliveryAddress: existing.order.deliveryAddress,
-        handoffAtUtc: existing.order.handoffAtUtc,
+    _cateringOrdersById[orderId] = existing.copyWith(
+      order: existing.order.copyWith(
         handoffLocalDate: existing.order.handoffLocalDate ??
             _formatUtcDate(existing.order.handoffAtUtc),
-        coldReadyTargetAtUtc: existing.order.coldReadyTargetAtUtc,
-        hotReadyTargetAtUtc: existing.order.hotReadyTargetAtUtc,
-        coldReadyAtUtc: existing.order.coldReadyAtUtc,
-        coldReadyByStaffId: existing.order.coldReadyByStaffId,
-        coldReadyByStationId: existing.order.coldReadyByStationId,
-        coldEtaAtUtc: existing.order.coldEtaAtUtc,
-        coldDelayReason: existing.order.coldDelayReason,
-        hotReadyAtUtc: existing.order.hotReadyAtUtc,
-        hotReadyByStaffId: existing.order.hotReadyByStaffId,
-        hotReadyByStationId: existing.order.hotReadyByStationId,
-        hotEtaAtUtc: existing.order.hotEtaAtUtc,
-        hotDelayReason: existing.order.hotDelayReason,
-        packedAtUtc: existing.order.packedAtUtc,
-        packedByStaffId: existing.order.packedByStaffId,
-        packedStationId: existing.order.packedStationId,
-        packedContainerCount: existing.order.packedContainerCount,
-        packedHotContainers: existing.order.packedHotContainers,
-        packedColdContainers: existing.order.packedColdContainers,
-        packedDryContainers: existing.order.packedDryContainers,
         openVarianceCount: openVarianceCount,
-        externalInvoiceRef: existing.order.externalInvoiceRef,
-        invoicePdfMediaId: existing.order.invoicePdfMediaId,
-        invoicePdfDownloadUrl: existing.order.invoicePdfDownloadUrl,
-        dietaryTags: existing.order.dietaryTags,
-        specialInstructions: existing.order.specialInstructions,
-        lineCount: existing.lines.length,
-        packItemCount: existing.packItems.length,
-        cancelledAtUtc: existing.order.cancelledAtUtc,
-        cancellationReason: existing.order.cancellationReason,
-        createdAtUtc: existing.order.createdAtUtc,
         updatedAtUtc: nowUtc,
       ),
-      lines: existing.lines,
-      packItems: existing.packItems,
       variances: nextVariances,
     );
 
@@ -5380,31 +5275,11 @@ class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
     }
 
     final nowUtc = fakeNowUtc.add(Duration(minutes: ++_tokenSequence));
-    final updated = CateringOrderDetail(
-      order: CateringOrderSummary(
-        id: existing.order.id,
-        orderNumber: existing.order.orderNumber,
+    final updated = existing.copyWith(
+      order: existing.order.copyWith(
         status: CateringOrderStatus.packed,
-        clientName: existing.order.clientName,
-        clientContactName: existing.order.clientContactName,
-        clientPhone: existing.order.clientPhone,
-        fulfillmentType: existing.order.fulfillmentType,
-        deliveryAddress: existing.order.deliveryAddress,
-        handoffAtUtc: existing.order.handoffAtUtc,
         handoffLocalDate: existing.order.handoffLocalDate ??
             _formatUtcDate(existing.order.handoffAtUtc),
-        coldReadyTargetAtUtc: existing.order.coldReadyTargetAtUtc,
-        hotReadyTargetAtUtc: existing.order.hotReadyTargetAtUtc,
-        coldReadyAtUtc: existing.order.coldReadyAtUtc,
-        coldReadyByStaffId: existing.order.coldReadyByStaffId,
-        coldReadyByStationId: existing.order.coldReadyByStationId,
-        coldEtaAtUtc: existing.order.coldEtaAtUtc,
-        coldDelayReason: existing.order.coldDelayReason,
-        hotReadyAtUtc: existing.order.hotReadyAtUtc,
-        hotReadyByStaffId: existing.order.hotReadyByStaffId,
-        hotReadyByStationId: existing.order.hotReadyByStationId,
-        hotEtaAtUtc: existing.order.hotEtaAtUtc,
-        hotDelayReason: existing.order.hotDelayReason,
         packedAtUtc: nowUtc,
         packedByStaffId: actor.profile.id,
         packedStationId: actor.stationId,
@@ -5412,22 +5287,8 @@ class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
         packedHotContainers: request.hotContainers,
         packedColdContainers: request.coldContainers,
         packedDryContainers: request.dryContainers,
-        openVarianceCount: existing.order.openVarianceCount,
-        externalInvoiceRef: existing.order.externalInvoiceRef,
-        invoicePdfMediaId: existing.order.invoicePdfMediaId,
-        invoicePdfDownloadUrl: existing.order.invoicePdfDownloadUrl,
-        dietaryTags: existing.order.dietaryTags,
-        specialInstructions: existing.order.specialInstructions,
-        lineCount: existing.lines.length,
-        packItemCount: existing.packItems.length,
-        cancelledAtUtc: existing.order.cancelledAtUtc,
-        cancellationReason: existing.order.cancellationReason,
-        createdAtUtc: existing.order.createdAtUtc,
         updatedAtUtc: nowUtc,
       ),
-      lines: existing.lines,
-      packItems: existing.packItems,
-      variances: existing.variances,
     );
     _cateringOrdersById[orderId] = updated;
 
@@ -5529,5 +5390,32 @@ class AppTestHarness {
         imageCompressor: imageCompressor,
       ),
     );
+  }
+}
+
+/// Verifies that every interactive button and choice chip inside [scope]
+/// meets the shared counter tablet glove-ergonomics minimum height (`>= 56px`).
+void expectGloveFriendlyTargets(
+  WidgetTester tester,
+  Finder scope, {
+  double minHeight = 56,
+}) {
+  final targets = <Finder>[
+    find.descendant(of: scope, matching: find.byType(FilledButton)),
+    find.descendant(of: scope, matching: find.byType(OutlinedButton)),
+    find.descendant(of: scope, matching: find.byType(TextButton)),
+    find.descendant(of: scope, matching: find.byType(ChoiceChip)),
+  ];
+  for (final group in targets) {
+    final elements = group.evaluate().toList(growable: false);
+    for (var i = 0; i < elements.length; i++) {
+      final size = tester.getSize(group.at(i));
+      expect(
+        size.height,
+        greaterThanOrEqualTo(minHeight),
+        reason: 'Interactive control ${elements[i].widget} must be at least '
+            '${minHeight}px tall for glove-friendly tablet ergonomics.',
+      );
+    }
   }
 }

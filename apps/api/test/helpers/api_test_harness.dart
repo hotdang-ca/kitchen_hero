@@ -381,6 +381,17 @@ class ApiTestHarness {
 
     final rootHandler = const Pipeline()
         .addMiddleware(provider<ApiDependencies>((_) => dependencies))
+        .addMiddleware(
+          provider<UnexpectedErrorLogger>(
+            (_) => (context, error, stackTrace) {
+              stderr.writeln(
+                '[ApiTestHarness 500] '
+                '${context.request.method.value} ${context.request.uri.path}: '
+                '$error\n$stackTrace',
+              );
+            },
+          ),
+        )
         .addMiddleware(root_middleware.middleware)
         .addHandler(router.call);
 

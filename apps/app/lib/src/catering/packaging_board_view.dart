@@ -1,7 +1,9 @@
 import 'dart:async';
 
+import 'package:kitchen_hero_app/src/catering/add_ad_hoc_pack_item_dialog.dart';
 import 'package:kitchen_hero_app/src/checklists/checklist_time_formatting.dart';
 import 'package:kitchen_hero_app/src/realtime/realtime_connection_controller.dart';
+import 'package:kitchen_hero_app/src/widgets/tablet_controls.dart';
 import 'package:kitchen_hero_shared/kitchen_hero_shared.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -304,7 +306,7 @@ class _PackagingBoardViewState extends State<PackagingBoardView> {
 
     final request = await showDialog<CreateAdHocPackItemRequest>(
       context: context,
-      builder: (_) => const _AddAdHocPackItemDialog(),
+      builder: (_) => const AddAdHocPackItemDialog(),
     );
     if (request == null || !mounted) return;
 
@@ -585,14 +587,14 @@ class _PackagingBoardViewState extends State<PackagingBoardView> {
       crossAxisAlignment: WrapCrossAlignment.center,
       children: <Widget>[
         Text('Zone:', style: theme.textTheme.labelLarge),
-        _GloveFriendlyChoiceChip(
+        TabletChoiceChip(
           chipKey: const Key('packaging_filter_zone_all'),
           label: 'All Zones',
           selected: _selectedZone == null,
           onSelected: () => setState(() => _selectedZone = null),
         ),
         for (final zone in PackZone.values)
-          _GloveFriendlyChoiceChip(
+          TabletChoiceChip(
             chipKey: Key('packaging_filter_zone_${zone.wireValue}'),
             label: zone.displayName,
             selected: _selectedZone == zone,
@@ -600,14 +602,14 @@ class _PackagingBoardViewState extends State<PackagingBoardView> {
           ),
         const SizedBox(width: 12),
         Text('Horizon:', style: theme.textTheme.labelLarge),
-        _GloveFriendlyChoiceChip(
+        TabletChoiceChip(
           chipKey: const Key('packaging_filter_horizon_all'),
           label: 'All Horizons',
           selected: _selectedHorizon == null,
           onSelected: () => setState(() => _selectedHorizon = null),
         ),
         for (final horizon in PackPrepHorizon.values)
-          _GloveFriendlyChoiceChip(
+          TabletChoiceChip(
             chipKey: Key('packaging_filter_horizon_${horizon.wireValue}'),
             label: horizon.displayName,
             selected: _selectedHorizon == horizon,
@@ -1324,7 +1326,7 @@ class _LogVarianceDialogState extends State<_LogVarianceDialog> {
                 runSpacing: 8,
                 children: VarianceType.values
                     .map(
-                      (type) => _GloveFriendlyChoiceChip(
+                      (type) => TabletChoiceChip(
                         chipKey: Key('variance_type_${type.wireValue}'),
                         label: type.displayName,
                         selected: _type == type,
@@ -1367,11 +1369,7 @@ class _LogVarianceDialogState extends State<_LogVarianceDialog> {
         ),
       ),
       actions: <Widget>[
-        TextButton(
-          style: TextButton.styleFrom(minimumSize: const Size(100, 56)),
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
-        ),
+        const TabletDialogCancelButton(),
         FilledButton(
           key: const Key('variance_submit_button'),
           style: FilledButton.styleFrom(minimumSize: const Size(140, 56)),
@@ -1530,11 +1528,7 @@ class _MarkOrderPackedDialogState extends State<_MarkOrderPackedDialog> {
         ),
       ),
       actions: <Widget>[
-        TextButton(
-          style: TextButton.styleFrom(minimumSize: const Size(100, 56)),
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
-        ),
+        const TabletDialogCancelButton(),
         FilledButton(
           key: const Key('packed_confirm_button'),
           style: FilledButton.styleFrom(minimumSize: const Size(156, 56)),
@@ -1542,198 +1536,6 @@ class _MarkOrderPackedDialogState extends State<_MarkOrderPackedDialog> {
           child: const Text('Confirm Packed'),
         ),
       ],
-    );
-  }
-}
-
-class _AddAdHocPackItemDialog extends StatefulWidget {
-  const _AddAdHocPackItemDialog();
-
-  @override
-  State<_AddAdHocPackItemDialog> createState() =>
-      _AddAdHocPackItemDialogState();
-}
-
-class _AddAdHocPackItemDialogState extends State<_AddAdHocPackItemDialog> {
-  final TextEditingController _nameController = TextEditingController();
-  final TextEditingController _quantityController =
-      TextEditingController(text: '1');
-  final TextEditingController _unitController =
-      TextEditingController(text: 'pcs');
-  final TextEditingController _notesController = TextEditingController();
-  PackZone _zone = PackZone.dry;
-  PackPrepHorizon _horizon = PackPrepHorizon.dayOf;
-  String? _validationError;
-
-  @override
-  void dispose() {
-    _nameController.dispose();
-    _quantityController.dispose();
-    _unitController.dispose();
-    _notesController.dispose();
-    super.dispose();
-  }
-
-  void _submit() {
-    final qty = double.tryParse(_quantityController.text.trim());
-    if (qty == null) {
-      setState(() => _validationError = 'Enter a valid numeric quantity.');
-      return;
-    }
-    final request = CreateAdHocPackItemRequest(
-      componentName: _nameController.text.trim(),
-      quantity: qty,
-      unitLabel: _unitController.text.trim(),
-      zone: _zone,
-      prepHorizon: _horizon,
-      packNotes: _notesController.text.trim().isEmpty
-          ? null
-          : _notesController.text.trim(),
-    );
-    final error = validateCreateAdHocPackItemRequest(request);
-    if (error != null) {
-      setState(() => _validationError = error.message);
-      return;
-    }
-    Navigator.of(context).pop(request);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      key: const Key('packaging_adhoc_dialog'),
-      title: const Text('Add Ad-Hoc Pack Item'),
-      content: SizedBox(
-        width: 420,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              TextField(
-                key: const Key('packaging_adhoc_name_field'),
-                controller: _nameController,
-                decoration: const InputDecoration(
-                  labelText: 'Component Name',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: <Widget>[
-                  Expanded(
-                    child: TextField(
-                      key: const Key('packaging_adhoc_quantity_field'),
-                      controller: _quantityController,
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(
-                        labelText: 'Quantity',
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: TextField(
-                      key: const Key('packaging_adhoc_unit_field'),
-                      controller: _unitController,
-                      decoration: const InputDecoration(
-                        labelText: 'Unit Label',
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: PackZone.values
-                    .map(
-                      (z) => _GloveFriendlyChoiceChip(
-                        label: z.displayName,
-                        selected: _zone == z,
-                        onSelected: () => setState(() => _zone = z),
-                      ),
-                    )
-                    .toList(growable: false),
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: PackPrepHorizon.values
-                    .map(
-                      (h) => _GloveFriendlyChoiceChip(
-                        label: h.displayName,
-                        selected: _horizon == h,
-                        onSelected: () => setState(() => _horizon = h),
-                      ),
-                    )
-                    .toList(growable: false),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                key: const Key('packaging_adhoc_notes_field'),
-                controller: _notesController,
-                decoration: const InputDecoration(
-                  labelText: 'Pack Notes (optional)',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              if (_validationError != null) ...<Widget>[
-                const SizedBox(height: 8),
-                Text(
-                  _validationError!,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
-                ),
-              ],
-            ],
-          ),
-        ),
-      ),
-      actions: <Widget>[
-        TextButton(
-          style: TextButton.styleFrom(minimumSize: const Size(100, 56)),
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          key: const Key('packaging_adhoc_submit_button'),
-          style: FilledButton.styleFrom(minimumSize: const Size(140, 56)),
-          onPressed: _submit,
-          child: const Text('Add Item'),
-        ),
-      ],
-    );
-  }
-}
-
-class _GloveFriendlyChoiceChip extends StatelessWidget {
-  const _GloveFriendlyChoiceChip({
-    required this.label,
-    required this.selected,
-    required this.onSelected,
-    this.chipKey,
-  });
-
-  final Key? chipKey;
-  final String label;
-  final bool selected;
-  final VoidCallback onSelected;
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      height: 56,
-      child: ChoiceChip(
-        key: chipKey,
-        label: Text(label),
-        selected: selected,
-        onSelected: (_) => onSelected(),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-      ),
     );
   }
 }

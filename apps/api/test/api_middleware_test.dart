@@ -115,6 +115,46 @@ void main() {
     );
 
     test(
+      'invokes registered UnexpectedErrorLogger on 500 without leaking HTTP '
+      'response details',
+      () async {
+        Object? loggedError;
+        String? loggedPath;
+        final pipeline = const Pipeline()
+            .addMiddleware(
+              provider<UnexpectedErrorLogger>(
+                (_) => (context, error, stackTrace) {
+                  loggedError = error;
+                  loggedPath = context.request.uri.path;
+                },
+              ),
+            )
+            .addMiddleware(apiMiddleware)
+            .addHandler(
+              (_) => throw const FormatException('column actor.name missing'),
+            );
+
+        final server = await serve(pipeline, InternetAddress.loopbackIPv4, 0);
+        try {
+          final response = await http.get(
+            Uri(
+              scheme: 'http',
+              host: server.address.address,
+              port: server.port,
+              path: '/api/v1/catering/orders',
+            ),
+          );
+          expect(response.statusCode, HttpStatus.internalServerError);
+          expect(response.body, isNot(contains('actor.name')));
+          expect(loggedError, isA<FormatException>());
+          expect(loggedPath, '/api/v1/catering/orders');
+        } finally {
+          await server.close(force: true);
+        }
+      },
+    );
+
+    test(
       'rethrows Shelf HijackException untouched so WebSocket upgrades succeed',
       () async {
         final wrapped = apiMiddleware(

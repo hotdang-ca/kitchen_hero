@@ -1113,6 +1113,145 @@ class CateringOrderSummary {
     return cold.isBefore(hot) ? cold : hot;
   }
 
+  CateringOrderSummary copyWith({
+    CateringOrderStatus? status,
+    String? clientName,
+    Object? clientContactName = _unset,
+    Object? clientPhone = _unset,
+    FulfillmentType? fulfillmentType,
+    Object? deliveryAddress = _unset,
+    DateTime? handoffAtUtc,
+    Object? handoffLocalDate = _unset,
+    DateTime? coldReadyTargetAtUtc,
+    DateTime? hotReadyTargetAtUtc,
+    Object? coldReadyAtUtc = _unset,
+    Object? coldReadyByStaffId = _unset,
+    Object? coldReadyByStationId = _unset,
+    Object? coldEtaAtUtc = _unset,
+    Object? coldDelayReason = _unset,
+    Object? hotReadyAtUtc = _unset,
+    Object? hotReadyByStaffId = _unset,
+    Object? hotReadyByStationId = _unset,
+    Object? hotEtaAtUtc = _unset,
+    Object? hotDelayReason = _unset,
+    Object? packedAtUtc = _unset,
+    Object? packedByStaffId = _unset,
+    Object? packedStationId = _unset,
+    Object? packedContainerCount = _unset,
+    Object? packedHotContainers = _unset,
+    Object? packedColdContainers = _unset,
+    Object? packedDryContainers = _unset,
+    int? openVarianceCount,
+    Object? externalInvoiceRef = _unset,
+    Object? invoicePdfMediaId = _unset,
+    Object? invoicePdfDownloadUrl = _unset,
+    List<String>? dietaryTags,
+    Object? specialInstructions = _unset,
+    int? lineCount,
+    int? packItemCount,
+    Object? cancelledAtUtc = _unset,
+    Object? cancellationReason = _unset,
+    DateTime? updatedAtUtc,
+  }) {
+    return CateringOrderSummary(
+      id: id,
+      orderNumber: orderNumber,
+      status: status ?? this.status,
+      clientName: clientName ?? this.clientName,
+      clientContactName: identical(clientContactName, _unset)
+          ? this.clientContactName
+          : clientContactName as String?,
+      clientPhone: identical(clientPhone, _unset)
+          ? this.clientPhone
+          : clientPhone as String?,
+      fulfillmentType: fulfillmentType ?? this.fulfillmentType,
+      deliveryAddress: identical(deliveryAddress, _unset)
+          ? this.deliveryAddress
+          : deliveryAddress as String?,
+      handoffAtUtc: handoffAtUtc ?? this.handoffAtUtc,
+      handoffLocalDate: identical(handoffLocalDate, _unset)
+          ? this.handoffLocalDate
+          : handoffLocalDate as String?,
+      coldReadyTargetAtUtc: coldReadyTargetAtUtc ?? this.coldReadyTargetAtUtc,
+      hotReadyTargetAtUtc: hotReadyTargetAtUtc ?? this.hotReadyTargetAtUtc,
+      coldReadyAtUtc: identical(coldReadyAtUtc, _unset)
+          ? this.coldReadyAtUtc
+          : coldReadyAtUtc as DateTime?,
+      coldReadyByStaffId: identical(coldReadyByStaffId, _unset)
+          ? this.coldReadyByStaffId
+          : coldReadyByStaffId as String?,
+      coldReadyByStationId: identical(coldReadyByStationId, _unset)
+          ? this.coldReadyByStationId
+          : coldReadyByStationId as String?,
+      coldEtaAtUtc: identical(coldEtaAtUtc, _unset)
+          ? this.coldEtaAtUtc
+          : coldEtaAtUtc as DateTime?,
+      coldDelayReason: identical(coldDelayReason, _unset)
+          ? this.coldDelayReason
+          : coldDelayReason as String?,
+      hotReadyAtUtc: identical(hotReadyAtUtc, _unset)
+          ? this.hotReadyAtUtc
+          : hotReadyAtUtc as DateTime?,
+      hotReadyByStaffId: identical(hotReadyByStaffId, _unset)
+          ? this.hotReadyByStaffId
+          : hotReadyByStaffId as String?,
+      hotReadyByStationId: identical(hotReadyByStationId, _unset)
+          ? this.hotReadyByStationId
+          : hotReadyByStationId as String?,
+      hotEtaAtUtc: identical(hotEtaAtUtc, _unset)
+          ? this.hotEtaAtUtc
+          : hotEtaAtUtc as DateTime?,
+      hotDelayReason: identical(hotDelayReason, _unset)
+          ? this.hotDelayReason
+          : hotDelayReason as String?,
+      packedAtUtc: identical(packedAtUtc, _unset)
+          ? this.packedAtUtc
+          : packedAtUtc as DateTime?,
+      packedByStaffId: identical(packedByStaffId, _unset)
+          ? this.packedByStaffId
+          : packedByStaffId as String?,
+      packedStationId: identical(packedStationId, _unset)
+          ? this.packedStationId
+          : packedStationId as String?,
+      packedContainerCount: identical(packedContainerCount, _unset)
+          ? this.packedContainerCount
+          : packedContainerCount as int?,
+      packedHotContainers: identical(packedHotContainers, _unset)
+          ? this.packedHotContainers
+          : packedHotContainers as int?,
+      packedColdContainers: identical(packedColdContainers, _unset)
+          ? this.packedColdContainers
+          : packedColdContainers as int?,
+      packedDryContainers: identical(packedDryContainers, _unset)
+          ? this.packedDryContainers
+          : packedDryContainers as int?,
+      openVarianceCount: openVarianceCount ?? this.openVarianceCount,
+      externalInvoiceRef: identical(externalInvoiceRef, _unset)
+          ? this.externalInvoiceRef
+          : externalInvoiceRef as String?,
+      invoicePdfMediaId: identical(invoicePdfMediaId, _unset)
+          ? this.invoicePdfMediaId
+          : invoicePdfMediaId as String?,
+      invoicePdfDownloadUrl: identical(invoicePdfDownloadUrl, _unset)
+          ? this.invoicePdfDownloadUrl
+          : invoicePdfDownloadUrl as String?,
+      dietaryTags: dietaryTags ?? this.dietaryTags,
+      specialInstructions: identical(specialInstructions, _unset)
+          ? this.specialInstructions
+          : specialInstructions as String?,
+      lineCount: lineCount ?? this.lineCount,
+      packItemCount: packItemCount ?? this.packItemCount,
+      cancelledAtUtc: identical(cancelledAtUtc, _unset)
+          ? this.cancelledAtUtc
+          : cancelledAtUtc as DateTime?,
+      cancellationReason: identical(cancellationReason, _unset)
+          ? this.cancellationReason
+          : cancellationReason as String?,
+      createdAtUtc: createdAtUtc,
+      updatedAtUtc: updatedAtUtc ?? this.updatedAtUtc,
+    );
+  }
+
   Map<String, Object?> toJson() {
     return <String, Object?>{
       'id': id,
@@ -1314,6 +1453,20 @@ class CateringOrderDetail {
   final List<CateringOrderLine> lines;
   final List<PackItem> packItems;
   final List<CateringVariance> variances;
+
+  CateringOrderDetail copyWith({
+    CateringOrderSummary? order,
+    List<CateringOrderLine>? lines,
+    List<PackItem>? packItems,
+    List<CateringVariance>? variances,
+  }) {
+    return CateringOrderDetail(
+      order: order ?? this.order,
+      lines: lines ?? this.lines,
+      packItems: packItems ?? this.packItems,
+      variances: variances ?? this.variances,
+    );
+  }
 
   Map<String, Object?> toJson() {
     return <String, Object?>{
@@ -2100,6 +2253,8 @@ class MarkOrderPackedRequest {
         dryContainers,
       );
 }
+
+const Object _unset = Object();
 
 bool _listEquals<T>(List<T> a, List<T> b) {
   if (a.length != b.length) return false;

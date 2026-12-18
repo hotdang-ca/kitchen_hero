@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:dart_frog/dart_frog.dart';
 import 'package:kitchen_hero_api/src/auth/auth_middleware.dart';
 import 'package:kitchen_hero_api/src/catering/catering_order_exceptions.dart';
+import 'package:kitchen_hero_api/src/catering/catering_order_service.dart';
 import 'package:kitchen_hero_api/src/http/api_responses.dart';
 import 'package:kitchen_hero_api/src/server/api_dependencies.dart';
 import 'package:kitchen_hero_shared/kitchen_hero_shared.dart';

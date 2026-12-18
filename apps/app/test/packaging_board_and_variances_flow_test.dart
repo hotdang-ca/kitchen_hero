@@ -240,6 +240,11 @@ void main() {
           await harness.pumpApp(tester, viewportSize: const Size(1280, 1000));
           await tester.pumpAndSettle();
 
+          expectGloveFriendlyTargets(
+            tester,
+            find.byKey(const Key('packaging_board_view')),
+          );
+
           // Verify Active Today vs Advance Prep (Tomorrow+) split.
           expect(
             find.descendant(
@@ -599,6 +604,11 @@ void main() {
 
           await harness.pumpApp(tester, viewportSize: const Size(1280, 1000));
           await tester.pumpAndSettle();
+
+          expectGloveFriendlyTargets(
+            tester,
+            find.byKey(const Key('packaging_board_view')),
+          );
 
           // Neutral mode shows live order in read-only preview.
           expect(find.text('Prairie Clinic'), findsOneWidget);

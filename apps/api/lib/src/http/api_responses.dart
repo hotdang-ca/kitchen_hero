@@ -92,6 +92,15 @@ Response? rejectUnlessMethod(RequestContext context, HttpMethod allowed) {
   );
 }
 
+/// Callback invoked by [apiMiddleware] when an unexpected [Exception] is
+/// converted into a `500 internal_error` response (e.g., for server or Seam 1
+/// test diagnostic logging while keeping HTTP error payloads sanitized).
+typedef UnexpectedErrorLogger = void Function(
+  RequestContext context,
+  Object error,
+  StackTrace stackTrace,
+);
+
 Handler apiMiddleware(Handler handler) {
   return (RequestContext context) async {
     if (context.request.method == HttpMethod.options) {
@@ -112,7 +121,8 @@ Handler apiMiddleware(Handler handler) {
         code: ApiErrorCodes.serviceUnavailable,
         message: 'Bistro settings have not been initialized.',
       );
-    } on Exception {
+    } on Exception catch (error, stackTrace) {
+      _tryLogUnexpectedError(context, error, stackTrace);
       response = apiErrorResponse(
         statusCode: HttpStatus.internalServerError,
         code: ApiErrorCodes.internalError,
@@ -138,4 +148,17 @@ Handler apiMiddleware(Handler handler) {
       },
     );
   };
+}
+
+void _tryLogUnexpectedError(
+  RequestContext context,
+  Object error,
+  StackTrace stackTrace,
+) {
+  try {
+    final logger = context.read<UnexpectedErrorLogger>();
+    logger(context, error, stackTrace);
+  } on Object {
+    // No logger registered in this RequestContext; ignore.
+  }
 }
