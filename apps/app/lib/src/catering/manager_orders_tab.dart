@@ -392,6 +392,29 @@ class _ManagerOrdersTabState extends State<ManagerOrdersTab> {
                                     ),
                                     label: Text('Invoice PDF'),
                                   ),
+                                if (order.openVarianceCount > 0)
+                                  Chip(
+                                    key: Key(
+                                      'order_card_open_variances_${order.id}',
+                                    ),
+                                    avatar: Icon(
+                                      Icons.report_problem_outlined,
+                                      size: 16,
+                                      color: theme.colorScheme.onErrorContainer,
+                                    ),
+                                    backgroundColor:
+                                        theme.colorScheme.errorContainer,
+                                    labelStyle: TextStyle(
+                                      color: theme.colorScheme.onErrorContainer,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                    label: Text(
+                                      order.openVarianceCount == 1
+                                          ? '1 Open Variance'
+                                          : '${order.openVarianceCount} Open '
+                                              'Variances',
+                                    ),
+                                  ),
                                 for (final tag in order.dietaryTags)
                                   Chip(label: Text(tag)),
                               ],

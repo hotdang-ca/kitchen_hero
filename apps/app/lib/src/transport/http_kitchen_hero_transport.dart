@@ -860,6 +860,86 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
   }
 
   @override
+  Future<CateringOrderDetail> resolvePackItem({
+    required String token,
+    required String orderId,
+    required String packItemId,
+    required ResolvePackItemRequest request,
+    String? actingStaffToken,
+  }) async {
+    final json = await _sendJson(
+      method: 'PATCH',
+      path: cateringOrderPackItemPath(orderId, packItemId),
+      body: request.toJson(),
+      accessToken: token,
+      actingStaffToken: actingStaffToken,
+    );
+    return CateringOrderDetail.fromJson(json);
+  }
+
+  @override
+  Future<List<CateringVariance>> listOrderVariances({
+    required String accessToken,
+    required String orderId,
+  }) async {
+    final json = await _sendJson(
+      method: 'GET',
+      path: cateringOrderVariancesPath(orderId),
+      accessToken: accessToken,
+    );
+    final raw = json['variances'];
+    if (raw is! List<Object?>) {
+      throw const ApiException(
+        statusCode: 500,
+        error: ApiError(
+          code: ApiErrorCodes.invalidResponse,
+          message: 'Expected "variances" list in server response.',
+        ),
+      );
+    }
+    return raw
+        .map(
+          (item) => CateringVariance.fromJson(
+            Map<String, Object?>.from(item! as Map<Object?, Object?>),
+          ),
+        )
+        .toList(growable: false);
+  }
+
+  @override
+  Future<CateringVariance> updateOrderVariance({
+    required String accessToken,
+    required String orderId,
+    required String varianceId,
+    required UpdateVarianceRequest request,
+  }) async {
+    final json = await _sendJson(
+      method: 'PATCH',
+      path: cateringOrderVariancePath(orderId, varianceId),
+      body: request.toJson(),
+      accessToken: accessToken,
+    );
+    return CateringVariance.fromJson(json);
+  }
+
+  @override
+  Future<CateringOrderDetail> markOrderPacked({
+    required String token,
+    required String orderId,
+    required MarkOrderPackedRequest request,
+    String? actingStaffToken,
+  }) async {
+    final json = await _sendJson(
+      method: 'POST',
+      path: cateringOrderPackPath(orderId),
+      body: request.toJson(),
+      accessToken: token,
+      actingStaffToken: actingStaffToken,
+    );
+    return CateringOrderDetail.fromJson(json);
+  }
+
+  @override
   void dispose() {
     if (_ownsClient) {
       _httpClient.close();

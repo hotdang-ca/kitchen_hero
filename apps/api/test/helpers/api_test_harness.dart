@@ -42,6 +42,8 @@ import '../../routes/api/v1/catering/orders/[id]/index.dart'
     as catering_order_by_id_route;
 import '../../routes/api/v1/catering/orders/[id]/kitchen_readiness.dart'
     as catering_order_kitchen_readiness_route;
+import '../../routes/api/v1/catering/orders/[id]/pack.dart'
+    as catering_order_pack_route;
 import '../../routes/api/v1/catering/orders/[id]/pack_items/[item_id]/acknowledge_removal.dart'
     as catering_order_pack_item_acknowledge_removal_route;
 import '../../routes/api/v1/catering/orders/[id]/pack_items/[item_id]/index.dart'
@@ -50,6 +52,10 @@ import '../../routes/api/v1/catering/orders/[id]/pack_items/index.dart'
     as catering_order_pack_items_route;
 import '../../routes/api/v1/catering/orders/[id]/publish.dart'
     as catering_order_publish_route;
+import '../../routes/api/v1/catering/orders/[id]/variances/[variance_id]/index.dart'
+    as catering_order_variance_by_id_route;
+import '../../routes/api/v1/catering/orders/[id]/variances/index.dart'
+    as catering_order_variances_route;
 import '../../routes/api/v1/catering/orders/index.dart'
     as catering_orders_route;
 import '../../routes/api/v1/checklists/runs/[id]/events.dart'
@@ -246,6 +252,18 @@ class ApiTestHarness {
     'api/v1/catering/orders/[id]/publish.dart': (
       path: '/api/v1/catering/orders/<id>/publish',
       handler: catering_order_publish_route.onRequest,
+    ),
+    'api/v1/catering/orders/[id]/pack.dart': (
+      path: '/api/v1/catering/orders/<id>/pack',
+      handler: catering_order_pack_route.onRequest,
+    ),
+    'api/v1/catering/orders/[id]/variances/index.dart': (
+      path: '/api/v1/catering/orders/<id>/variances',
+      handler: catering_order_variances_route.onRequest,
+    ),
+    'api/v1/catering/orders/[id]/variances/[variance_id]/index.dart': (
+      path: '/api/v1/catering/orders/<id>/variances/<variance_id>',
+      handler: catering_order_variance_by_id_route.onRequest,
     ),
     'api/v1/catering/orders/[id]/cancel.dart': (
       path: '/api/v1/catering/orders/<id>/cancel',

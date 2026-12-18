@@ -75,7 +75,30 @@ class CateringOrderService {
         SELECT COUNT(*)::INT
         FROM pack_items p
         WHERE p.catering_order_id = o.id
-      ) AS pack_item_count
+      ) AS pack_item_count,
+      TO_CHAR(
+        (
+          o.handoff_at AT TIME ZONE (
+            SELECT bistro_timezone
+            FROM bistro_settings
+            WHERE id = 1
+          )
+        )::DATE,
+        'YYYY-MM-DD'
+      ) AS handoff_local_date,
+      o.packed_at,
+      o.packed_by_staff_id,
+      o.packed_station_id,
+      o.packed_container_count,
+      o.packed_hot_containers,
+      o.packed_cold_containers,
+      o.packed_dry_containers,
+      (
+        SELECT COUNT(*)::INT
+        FROM variances v
+        WHERE v.catering_order_id = o.id
+          AND v.status = 'open'
+      ) AS open_variance_count
     FROM catering_orders o
   ''';
 
@@ -880,6 +903,13 @@ class CateringOrderService {
               invoice_pdf_media_id = @invoicePdfMediaId,
               dietary_tags = @dietaryTags,
               special_instructions = @specialInstructions,
+              packed_at = CASE WHEN @reopenedFromPacked THEN NULL ELSE packed_at END,
+              packed_by_staff_id = CASE WHEN @reopenedFromPacked THEN NULL ELSE packed_by_staff_id END,
+              packed_station_id = CASE WHEN @reopenedFromPacked THEN NULL ELSE packed_station_id END,
+              packed_container_count = CASE WHEN @reopenedFromPacked THEN NULL ELSE packed_container_count END,
+              packed_hot_containers = CASE WHEN @reopenedFromPacked THEN NULL ELSE packed_hot_containers END,
+              packed_cold_containers = CASE WHEN @reopenedFromPacked THEN NULL ELSE packed_cold_containers END,
+              packed_dry_containers = CASE WHEN @reopenedFromPacked THEN NULL ELSE packed_dry_containers END,
               updated_by_staff_id = @actorId,
               updated_at = @nowUtc
           WHERE id = @orderId
@@ -899,6 +929,7 @@ class CateringOrderService {
           'invoicePdfMediaId': TypedValue<String>(Type.uuid, normalizedPdfId),
           'dietaryTags': TypedValue(Type.textArray, normalizedOrderTags),
           'specialInstructions': trimmedInstructions,
+          'reopenedFromPacked': reopenedFromPacked,
           'actorId': TypedValue(Type.uuid, actorStaffMemberId),
           'nowUtc': nowUtc,
         },
@@ -1753,6 +1784,664 @@ class CateringOrderService {
     return detail;
   }
 
+  /// Resolves a Pack Item as `packed`, `shorted`, `substituted`, or `waived`.
+  ///
+  /// Auto-transitions `scheduled` → `in_prep`, clears `needs_update` delta
+  /// flags once re-confirmed, creates an open Variance + Manager alert for
+  /// non-`packed` resolutions, and automatically closes any open Variance on
+  /// that item when re-resolved to `packed`.
+  Future<CateringOrderDetail> resolvePackItem({
+    required ActingStaffAttribution attribution,
+    required String orderId,
+    required String packItemId,
+    required ResolvePackItemRequest request,
+  }) async {
+    _authorizePackagingAction(attribution);
+    if (!_uuidPattern.hasMatch(orderId)) {
+      throw CateringOrderException.notFound();
+    }
+    if (!_uuidPattern.hasMatch(packItemId)) {
+      throw CateringOrderException.notFound('Pack Item not found.');
+    }
+
+    final validationError = validateResolvePackItemRequest(request);
+    if (validationError != null) {
+      throw CateringOrderException.validation(
+        validationError.message,
+        code: validationError.code,
+      );
+    }
+
+    final nowUtc = _clock().toUtc();
+    final trimmedReason = _normalizeOptionalString(request.reason);
+    final trimmedSubNote = _normalizeOptionalString(request.substitutionNote);
+
+    final result = await _pool.runTx((session) async {
+      final orderRows = await session.execute(
+        Sql.named('''
+          SELECT order_number, status, client_name
+          FROM catering_orders
+          WHERE id = @orderId
+          FOR UPDATE
+        '''),
+        parameters: <String, Object?>{
+          'orderId': TypedValue(Type.uuid, orderId),
+        },
+      );
+      if (orderRows.isEmpty) {
+        throw CateringOrderException.notFound();
+      }
+
+      final orderNumber = orderRows.single[0]! as String;
+      final currentOrderStatus =
+          CateringOrderStatus.fromWireValue(orderRows.single[1]! as String);
+      final clientName = orderRows.single[2]! as String;
+      if (currentOrderStatus != CateringOrderStatus.scheduled &&
+          currentOrderStatus != CateringOrderStatus.inPrep) {
+        throw CateringOrderException.orderNotEditable(
+          'Pack Items can only be resolved on scheduled or in_prep Catering '
+          'Orders.',
+        );
+      }
+
+      final itemRows = await session.execute(
+        Sql.named('''
+          SELECT component_name, status
+          FROM pack_items
+          WHERE id = @packItemId AND catering_order_id = @orderId
+          FOR UPDATE
+        '''),
+        parameters: <String, Object?>{
+          'packItemId': TypedValue(Type.uuid, packItemId),
+          'orderId': TypedValue(Type.uuid, orderId),
+        },
+      );
+      if (itemRows.isEmpty) {
+        throw CateringOrderException.notFound('Pack Item not found.');
+      }
+
+      final componentName = itemRows.single[0]! as String;
+      final previousItemStatus =
+          PackItemStatus.fromWireValue(itemRows.single[1]! as String);
+      if (previousItemStatus == PackItemStatus.removed) {
+        throw CateringOrderException.conflict(
+          'Removed Pack Items must be acknowledged rather than packed.',
+        );
+      }
+
+      final nextOrderStatus =
+          currentOrderStatus == CateringOrderStatus.scheduled
+              ? CateringOrderStatus.inPrep
+              : currentOrderStatus;
+
+      await session.execute(
+        Sql.named('''
+          UPDATE pack_items
+          SET status = @status,
+              previous_quantity = NULL,
+              delta_quantity = NULL,
+              previous_summary = NULL,
+              is_mid_flight_addition = FALSE,
+              updated_by_staff_id = @actorId,
+              updated_by_station_id = @stationId,
+              updated_at = @nowUtc
+          WHERE id = @packItemId AND catering_order_id = @orderId
+        '''),
+        parameters: <String, Object?>{
+          'packItemId': TypedValue(Type.uuid, packItemId),
+          'orderId': TypedValue(Type.uuid, orderId),
+          'status': request.status.wireValue,
+          'actorId': TypedValue(Type.uuid, attribution.actingStaffMemberId),
+          'stationId': TypedValue<String>(Type.uuid, attribution.stationId),
+          'nowUtc': nowUtc,
+        },
+      );
+
+      await session.execute(
+        Sql.named('''
+          UPDATE catering_orders
+          SET status = @nextStatus,
+              updated_by_staff_id = @actorId,
+              updated_at = @nowUtc
+          WHERE id = @orderId
+        '''),
+        parameters: <String, Object?>{
+          'orderId': TypedValue(Type.uuid, orderId),
+          'nextStatus': nextOrderStatus.wireValue,
+          'actorId': TypedValue(Type.uuid, attribution.actingStaffMemberId),
+          'nowUtc': nowUtc,
+        },
+      );
+
+      String? createdVarianceId;
+      final autoClosedVarianceIds = <String>[];
+
+      if (request.status == PackItemStatus.packed) {
+        final closedRows = await session.execute(
+          Sql.named('''
+            UPDATE variances
+            SET status = 'resolved',
+                resolved_by_staff_id = @actorId,
+                resolved_at = @nowUtc,
+                resolution_note = 'Auto-closed when Pack Item was re-resolved '
+                  'to packed.',
+                updated_at = @nowUtc
+            WHERE catering_order_id = @orderId
+              AND pack_item_id = @packItemId
+              AND status IN ('open', 'acknowledged')
+            RETURNING id
+          '''),
+          parameters: <String, Object?>{
+            'orderId': TypedValue(Type.uuid, orderId),
+            'packItemId': TypedValue(Type.uuid, packItemId),
+            'actorId': TypedValue(Type.uuid, attribution.actingStaffMemberId),
+            'nowUtc': nowUtc,
+          },
+        );
+        for (final row in closedRows) {
+          autoClosedVarianceIds.add(row[0]! as String);
+        }
+      } else {
+        final varianceType = VarianceType.fromPackItemStatus(request.status)!;
+        await session.execute(
+          Sql.named('''
+            UPDATE variances
+            SET status = 'resolved',
+                resolved_by_staff_id = @actorId,
+                resolved_at = @nowUtc,
+                resolution_note = 'Superseded by updated Pack Item resolution.',
+                updated_at = @nowUtc
+            WHERE catering_order_id = @orderId
+              AND pack_item_id = @packItemId
+              AND status IN ('open', 'acknowledged')
+          '''),
+          parameters: <String, Object?>{
+            'orderId': TypedValue(Type.uuid, orderId),
+            'packItemId': TypedValue(Type.uuid, packItemId),
+            'actorId': TypedValue(Type.uuid, attribution.actingStaffMemberId),
+            'nowUtc': nowUtc,
+          },
+        );
+        final inserted = await session.execute(
+          Sql.named('''
+            INSERT INTO variances (
+              catering_order_id,
+              pack_item_id,
+              variance_type,
+              reason,
+              substitution_note,
+              staff_member_id,
+              station_id,
+              status,
+              created_at,
+              updated_at
+            )
+            VALUES (
+              @orderId,
+              @packItemId,
+              @varianceType,
+              @reason,
+              @substitutionNote,
+              @actorId,
+              @stationId,
+              'open',
+              @nowUtc,
+              @nowUtc
+            )
+            RETURNING id
+          '''),
+          parameters: <String, Object?>{
+            'orderId': TypedValue(Type.uuid, orderId),
+            'packItemId': TypedValue(Type.uuid, packItemId),
+            'varianceType': varianceType.wireValue,
+            'reason': trimmedReason,
+            'substitutionNote': trimmedSubNote,
+            'actorId': TypedValue(Type.uuid, attribution.actingStaffMemberId),
+            'stationId': TypedValue<String>(Type.uuid, attribution.stationId),
+            'nowUtc': nowUtc,
+          },
+        );
+        createdVarianceId = inserted.single[0]! as String;
+      }
+
+      await _appendOrderEvent(
+        session,
+        orderId: orderId,
+        eventType: RealtimeEventTypes.packItemUpdated,
+        actorStaffMemberId: attribution.actingStaffMemberId,
+        stationId: attribution.stationId,
+        summary: request.status == PackItemStatus.packed
+            ? 'Marked "$componentName" packed on $orderNumber.'
+            : 'Marked "$componentName" ${request.status.wireValue} on '
+                '$orderNumber: $trimmedReason',
+        metadata: <String, Object?>{
+          'orderNumber': orderNumber,
+          'packItemId': packItemId,
+          'componentName': componentName,
+          'previousStatus': previousItemStatus.wireValue,
+          'status': request.status.wireValue,
+          if (trimmedReason != null) 'reason': trimmedReason,
+          if (trimmedSubNote != null) 'substitutionNote': trimmedSubNote,
+          if (createdVarianceId != null) 'varianceId': createdVarianceId,
+          if (autoClosedVarianceIds.isNotEmpty)
+            'autoClosedVarianceIds': autoClosedVarianceIds,
+        },
+        createdAtUtc: nowUtc,
+      );
+
+      final detail = (await _loadOrderDetail(session, orderId))!;
+      return (
+        detail: detail,
+        orderNumber: orderNumber,
+        clientName: clientName,
+        componentName: componentName,
+        createdVarianceId: createdVarianceId,
+        autoClosedVarianceIds: autoClosedVarianceIds,
+      );
+    });
+
+    final detail = result.detail;
+    final packPayload = <String, Object?>{
+      'orderId': detail.order.id,
+      'orderNumber': result.orderNumber,
+      'clientName': result.clientName,
+      'orderStatus': detail.order.status.wireValue,
+      'packItemId': packItemId,
+      'componentName': result.componentName,
+      'status': request.status.wireValue,
+      'actorStaffMemberId': attribution.actingStaffMemberId,
+      if (attribution.stationId != null) 'stationId': attribution.stationId,
+      'updatedAtUtc': nowUtc.toIso8601String(),
+    };
+    _eventBroadcaster
+      ..publish(
+        topic: EventTopic.packaging,
+        eventType: RealtimeEventTypes.packItemUpdated,
+        payload: packPayload,
+      )
+      ..publish(
+        topic: EventTopic.orders,
+        eventType: RealtimeEventTypes.packItemUpdated,
+        payload: packPayload,
+      );
+
+    if (result.createdVarianceId != null) {
+      final variancePayload = <String, Object?>{
+        'varianceId': result.createdVarianceId,
+        'orderId': detail.order.id,
+        'orderNumber': result.orderNumber,
+        'clientName': result.clientName,
+        'packItemId': packItemId,
+        'componentName': result.componentName,
+        'varianceType': request.status.wireValue,
+        'reason': trimmedReason,
+        if (trimmedSubNote != null) 'substitutionNote': trimmedSubNote,
+        'actorStaffMemberId': attribution.actingStaffMemberId,
+        if (attribution.stationId != null) 'stationId': attribution.stationId,
+        'createdAtUtc': nowUtc.toIso8601String(),
+      };
+      _eventBroadcaster
+        ..publish(
+          topic: EventTopic.packaging,
+          eventType: RealtimeEventTypes.varianceCreated,
+          payload: variancePayload,
+        )
+        ..publish(
+          topic: EventTopic.orders,
+          eventType: RealtimeEventTypes.varianceCreated,
+          payload: variancePayload,
+        )
+        ..publish(
+          topic: EventTopic.alerts,
+          eventType: RealtimeEventTypes.alertVarianceCreated,
+          payload: variancePayload,
+        );
+    }
+
+    for (final closedId in result.autoClosedVarianceIds) {
+      final closedPayload = <String, Object?>{
+        'varianceId': closedId,
+        'orderId': detail.order.id,
+        'orderNumber': result.orderNumber,
+        'packItemId': packItemId,
+        'status': VarianceStatus.resolved.wireValue,
+        'autoClosed': true,
+        'resolvedAtUtc': nowUtc.toIso8601String(),
+      };
+      _eventBroadcaster
+        ..publish(
+          topic: EventTopic.packaging,
+          eventType: RealtimeEventTypes.varianceResolved,
+          payload: closedPayload,
+        )
+        ..publish(
+          topic: EventTopic.orders,
+          eventType: RealtimeEventTypes.varianceResolved,
+          payload: closedPayload,
+        );
+    }
+
+    return detail;
+  }
+
+  /// Lists all Variances recorded on [orderId] (individual Manager or Admin
+  /// session enforced by route middleware).
+  Future<List<CateringVariance>> listOrderVariances({
+    required String orderId,
+  }) async {
+    if (!_uuidPattern.hasMatch(orderId)) {
+      throw CateringOrderException.notFound();
+    }
+
+    return _pool.run((session) async {
+      final exists = await session.execute(
+        Sql.named('SELECT 1 FROM catering_orders WHERE id = @orderId'),
+        parameters: <String, Object?>{
+          'orderId': TypedValue(Type.uuid, orderId),
+        },
+      );
+      if (exists.isEmpty) {
+        throw CateringOrderException.notFound();
+      }
+      return _loadVariances(session, orderId);
+    });
+  }
+
+  /// Acknowledges or resolves a Variance on [orderId] (individual Manager or
+  /// Admin session enforced by route middleware).
+  Future<CateringVariance> updateOrderVariance({
+    required String actorStaffMemberId,
+    required String orderId,
+    required String varianceId,
+    required UpdateVarianceRequest request,
+  }) async {
+    if (!_uuidPattern.hasMatch(orderId)) {
+      throw CateringOrderException.notFound();
+    }
+    if (!_uuidPattern.hasMatch(varianceId)) {
+      throw CateringOrderException.notFound('Variance not found.');
+    }
+
+    final validationError = validateUpdateVarianceRequest(request);
+    if (validationError != null) {
+      throw CateringOrderException.validation(
+        validationError.message,
+        code: validationError.code,
+      );
+    }
+
+    final nowUtc = _clock().toUtc();
+    final trimmedNote = _normalizeOptionalString(request.resolutionNote);
+
+    final result = await _pool.runTx((session) async {
+      final orderRows = await session.execute(
+        Sql.named('''
+          SELECT order_number
+          FROM catering_orders
+          WHERE id = @orderId
+          FOR UPDATE
+        '''),
+        parameters: <String, Object?>{
+          'orderId': TypedValue(Type.uuid, orderId),
+        },
+      );
+      if (orderRows.isEmpty) {
+        throw CateringOrderException.notFound();
+      }
+      final orderNumber = orderRows.single[0]! as String;
+
+      final existingRows = await session.execute(
+        Sql.named('''
+          SELECT id, pack_item_id, variance_type
+          FROM variances
+          WHERE id = @varianceId AND catering_order_id = @orderId
+          FOR UPDATE
+        '''),
+        parameters: <String, Object?>{
+          'varianceId': TypedValue(Type.uuid, varianceId),
+          'orderId': TypedValue(Type.uuid, orderId),
+        },
+      );
+      if (existingRows.isEmpty) {
+        throw CateringOrderException.notFound('Variance not found.');
+      }
+
+      final packItemId = existingRows.single[1]! as String;
+      final varianceType = existingRows.single[2]! as String;
+
+      final resolvedAtUtc =
+          request.status == VarianceStatus.resolved ? nowUtc : null;
+
+      await session.execute(
+        Sql.named('''
+          UPDATE variances
+          SET status = @status,
+              resolved_by_staff_id = @actorId,
+              resolved_at = @resolvedAtUtc,
+              resolution_note = @resolutionNote,
+              updated_at = @nowUtc
+          WHERE id = @varianceId AND catering_order_id = @orderId
+        '''),
+        parameters: <String, Object?>{
+          'varianceId': TypedValue(Type.uuid, varianceId),
+          'orderId': TypedValue(Type.uuid, orderId),
+          'status': request.status.wireValue,
+          'actorId': TypedValue(Type.uuid, actorStaffMemberId),
+          'resolvedAtUtc': resolvedAtUtc,
+          'resolutionNote': trimmedNote,
+          'nowUtc': nowUtc,
+        },
+      );
+
+      await _appendOrderEvent(
+        session,
+        orderId: orderId,
+        eventType: RealtimeEventTypes.varianceResolved,
+        actorStaffMemberId: actorStaffMemberId,
+        summary: 'Marked $varianceType Variance ${request.status.wireValue} on '
+            '$orderNumber.',
+        metadata: <String, Object?>{
+          'orderNumber': orderNumber,
+          'varianceId': varianceId,
+          'packItemId': packItemId,
+          'status': request.status.wireValue,
+          if (trimmedNote != null) 'resolutionNote': trimmedNote,
+        },
+        createdAtUtc: nowUtc,
+      );
+
+      final variances = await _loadVariances(
+        session,
+        orderId,
+        varianceId: varianceId,
+      );
+      return (variance: variances.single, orderNumber: orderNumber);
+    });
+
+    final variance = result.variance;
+    final payload = <String, Object?>{
+      'varianceId': variance.id,
+      'orderId': orderId,
+      'orderNumber': result.orderNumber,
+      'packItemId': variance.packItemId,
+      'status': variance.status.wireValue,
+      'resolvedByStaffId': actorStaffMemberId,
+      if (trimmedNote != null) 'resolutionNote': trimmedNote,
+      'resolvedAtUtc': nowUtc.toIso8601String(),
+    };
+    _eventBroadcaster
+      ..publish(
+        topic: EventTopic.orders,
+        eventType: RealtimeEventTypes.varianceResolved,
+        payload: payload,
+      )
+      ..publish(
+        topic: EventTopic.packaging,
+        eventType: RealtimeEventTypes.varianceResolved,
+        payload: payload,
+      );
+
+    return variance;
+  }
+
+  /// Transitions a `scheduled` or `in_prep` Catering Order to `packed` once
+  /// all Pack Items are resolved and all `removed` items are acknowledged.
+  Future<CateringOrderDetail> markOrderPacked({
+    required ActingStaffAttribution attribution,
+    required String orderId,
+    required MarkOrderPackedRequest request,
+  }) async {
+    _authorizePackagingAction(attribution);
+    if (!_uuidPattern.hasMatch(orderId)) {
+      throw CateringOrderException.notFound();
+    }
+
+    final validationError = validateMarkOrderPackedRequest(request);
+    if (validationError != null) {
+      throw CateringOrderException.validation(
+        validationError.message,
+        code: validationError.code,
+      );
+    }
+
+    final nowUtc = _clock().toUtc();
+
+    final detail = await _pool.runTx((session) async {
+      final orderRows = await session.execute(
+        Sql.named('''
+          SELECT order_number, status
+          FROM catering_orders
+          WHERE id = @orderId
+          FOR UPDATE
+        '''),
+        parameters: <String, Object?>{
+          'orderId': TypedValue(Type.uuid, orderId),
+        },
+      );
+      if (orderRows.isEmpty) {
+        throw CateringOrderException.notFound();
+      }
+
+      final orderNumber = orderRows.single[0]! as String;
+      final currentStatus =
+          CateringOrderStatus.fromWireValue(orderRows.single[1]! as String);
+      if (currentStatus != CateringOrderStatus.scheduled &&
+          currentStatus != CateringOrderStatus.inPrep) {
+        throw CateringOrderException.orderNotEditable(
+          'Only scheduled or in_prep Catering Orders can be marked packed.',
+        );
+      }
+
+      final packItems = await _loadPackItems(session, orderId);
+      final unresolvedCount = packItems
+          .where(
+            (item) =>
+                item.status == PackItemStatus.pending ||
+                item.status == PackItemStatus.needsUpdate,
+          )
+          .length;
+      if (unresolvedCount > 0) {
+        throw CateringOrderException.packItemsUnresolved(unresolvedCount);
+      }
+
+      final unacknowledgedRemovedCount = packItems
+          .where(
+            (item) =>
+                item.status == PackItemStatus.removed &&
+                !item.removedAcknowledged,
+          )
+          .length;
+      if (unacknowledgedRemovedCount > 0) {
+        throw CateringOrderException.removedItemsUnacknowledged(
+          unacknowledgedRemovedCount,
+        );
+      }
+
+      await session.execute(
+        Sql.named('''
+          UPDATE catering_orders
+          SET status = 'packed',
+              packed_at = @nowUtc,
+              packed_by_staff_id = @actorId,
+              packed_station_id = @stationId,
+              packed_container_count = @containerCount,
+              packed_hot_containers = @hotContainers,
+              packed_cold_containers = @coldContainers,
+              packed_dry_containers = @dryContainers,
+              updated_by_staff_id = @actorId,
+              updated_at = @nowUtc
+          WHERE id = @orderId
+        '''),
+        parameters: <String, Object?>{
+          'orderId': TypedValue(Type.uuid, orderId),
+          'nowUtc': nowUtc,
+          'actorId': TypedValue(Type.uuid, attribution.actingStaffMemberId),
+          'stationId': TypedValue<String>(Type.uuid, attribution.stationId),
+          'containerCount': request.containerCount,
+          'hotContainers': request.hotContainers,
+          'coldContainers': request.coldContainers,
+          'dryContainers': request.dryContainers,
+        },
+      );
+
+      await _appendOrderEvent(
+        session,
+        orderId: orderId,
+        eventType: RealtimeEventTypes.orderPacked,
+        actorStaffMemberId: attribution.actingStaffMemberId,
+        stationId: attribution.stationId,
+        summary: 'Marked Catering Order $orderNumber Packed '
+            '(${request.containerCount} container(s)).',
+        metadata: <String, Object?>{
+          'orderNumber': orderNumber,
+          'previousStatus': currentStatus.wireValue,
+          'status': CateringOrderStatus.packed.wireValue,
+          'containerCount': request.containerCount,
+          if (request.hotContainers != null)
+            'hotContainers': request.hotContainers,
+          if (request.coldContainers != null)
+            'coldContainers': request.coldContainers,
+          if (request.dryContainers != null)
+            'dryContainers': request.dryContainers,
+        },
+        createdAtUtc: nowUtc,
+      );
+
+      return (await _loadOrderDetail(session, orderId))!;
+    });
+
+    final payload = <String, Object?>{
+      'orderId': detail.order.id,
+      'orderNumber': detail.order.orderNumber,
+      'clientName': detail.order.clientName,
+      'status': detail.order.status.wireValue,
+      'packedContainerCount': request.containerCount,
+      if (request.hotContainers != null)
+        'packedHotContainers': request.hotContainers,
+      if (request.coldContainers != null)
+        'packedColdContainers': request.coldContainers,
+      if (request.dryContainers != null)
+        'packedDryContainers': request.dryContainers,
+      'packedByStaffId': attribution.actingStaffMemberId,
+      if (attribution.stationId != null)
+        'packedStationId': attribution.stationId,
+      'packedAtUtc': nowUtc.toIso8601String(),
+    };
+    _eventBroadcaster
+      ..publish(
+        topic: EventTopic.orders,
+        eventType: RealtimeEventTypes.orderPacked,
+        payload: payload,
+      )
+      ..publish(
+        topic: EventTopic.packaging,
+        eventType: RealtimeEventTypes.orderPacked,
+        payload: payload,
+      );
+
+    return detail;
+  }
+
   void _authorizeKitchenAction(ActingStaffAttribution attribution) {
     if (!attribution.actingStaffMember.hasAnyRole(
       const <StaffRole>{
@@ -2281,12 +2970,78 @@ class CateringOrderService {
         .toList(growable: false);
 
     final packItems = await _loadPackItems(session, orderId);
+    final variances = await _loadVariances(session, orderId);
 
     return CateringOrderDetail(
       order: summary,
       lines: lines,
       packItems: packItems,
+      variances: variances,
     );
+  }
+
+  Future<List<CateringVariance>> _loadVariances(
+    Session session,
+    String orderId, {
+    String? varianceId,
+  }) async {
+    final whereExtra = varianceId == null ? '' : 'AND v.id = @varianceId';
+    final rows = await session.execute(
+      Sql.named('''
+        SELECT
+          v.id,
+          v.catering_order_id,
+          v.pack_item_id,
+          p.component_name,
+          v.variance_type,
+          v.reason,
+          v.substitution_note,
+          v.staff_member_id,
+          actor.display_name,
+          v.station_id,
+          v.status,
+          v.resolved_by_staff_id,
+          resolver.display_name,
+          v.resolved_at,
+          v.resolution_note,
+          v.created_at,
+          v.updated_at
+        FROM variances v
+        LEFT JOIN pack_items p ON p.id = v.pack_item_id
+        LEFT JOIN staff_members actor ON actor.id = v.staff_member_id
+        LEFT JOIN staff_members resolver ON resolver.id = v.resolved_by_staff_id
+        WHERE v.catering_order_id = @orderId
+          $whereExtra
+        ORDER BY v.created_at ASC, v.id ASC
+      '''),
+      parameters: <String, Object?>{
+        'orderId': TypedValue(Type.uuid, orderId),
+        if (varianceId != null) 'varianceId': TypedValue(Type.uuid, varianceId),
+      },
+    );
+    return rows
+        .map(
+          (row) => CateringVariance(
+            id: row[0]! as String,
+            cateringOrderId: row[1]! as String,
+            packItemId: row[2]! as String,
+            packItemComponentName: row[3] as String?,
+            varianceType: VarianceType.fromWireValue(row[4]! as String),
+            reason: row[5]! as String,
+            substitutionNote: row[6] as String?,
+            staffMemberId: row[7] as String?,
+            staffMemberName: row[8] as String?,
+            stationId: row[9] as String?,
+            status: VarianceStatus.fromWireValue(row[10]! as String),
+            resolvedByStaffId: row[11] as String?,
+            resolvedByStaffName: row[12] as String?,
+            resolvedAtUtc: (row[13] as DateTime?)?.toUtc(),
+            resolutionNote: row[14] as String?,
+            createdAtUtc: (row[15]! as DateTime).toUtc(),
+            updatedAtUtc: (row[16]! as DateTime).toUtc(),
+          ),
+        )
+        .toList(growable: false);
   }
 
   Future<List<PackItem>> _loadPackItems(
@@ -2401,6 +3156,15 @@ class CateringOrderService {
       updatedAtUtc: (row[28]! as DateTime).toUtc(),
       lineCount: row[29]! as int,
       packItemCount: row[30]! as int,
+      handoffLocalDate: row[31] as String?,
+      packedAtUtc: (row[32] as DateTime?)?.toUtc(),
+      packedByStaffId: row[33] as String?,
+      packedStationId: row[34] as String?,
+      packedContainerCount: row[35] as int?,
+      packedHotContainers: row[36] as int?,
+      packedColdContainers: row[37] as int?,
+      packedDryContainers: row[38] as int?,
+      openVarianceCount: row[39]! as int,
     );
   }
 }

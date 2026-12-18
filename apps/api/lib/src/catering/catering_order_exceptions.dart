@@ -69,11 +69,38 @@ class CateringOrderException implements ApiHttpException {
     );
   }
 
-  factory CateringOrderException.conflict(String message) {
+  factory CateringOrderException.conflict(
+    String message, {
+    String code = ApiErrorCodes.conflict,
+    Map<String, Object?>? details,
+  }) {
     return CateringOrderException(
       statusCode: HttpStatus.conflict,
-      code: ApiErrorCodes.conflict,
+      code: code,
       message: message,
+      details: details,
+    );
+  }
+
+  factory CateringOrderException.packItemsUnresolved(int unresolvedCount) {
+    return CateringOrderException(
+      statusCode: HttpStatus.conflict,
+      code: ApiErrorCodes.packItemsUnresolved,
+      message: 'Cannot mark Catering Order as packed while $unresolvedCount '
+          'Pack Item(s) remain pending or need update.',
+      details: <String, Object?>{'unresolvedCount': unresolvedCount},
+    );
+  }
+
+  factory CateringOrderException.removedItemsUnacknowledged(
+    int unacknowledgedCount,
+  ) {
+    return CateringOrderException(
+      statusCode: HttpStatus.conflict,
+      code: ApiErrorCodes.removedItemsUnacknowledged,
+      message: 'Cannot mark Catering Order as packed while '
+          '$unacknowledgedCount removed Pack Item(s) remain unacknowledged.',
+      details: <String, Object?>{'unacknowledgedCount': unacknowledgedCount},
     );
   }
 

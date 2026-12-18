@@ -476,5 +476,169 @@ void main() {
       );
       expect(CateringOrderSummary.fromJson(summary.toJson()), summary);
     });
+
+    test(
+        'Variance, Pack Item resolution, and Packed completion contracts '
+        'validate and round-trip JSON', () {
+      expect(
+        cateringOrderVariancesPath('ord-1'),
+        '/api/v1/catering/orders/ord-1/variances',
+      );
+      expect(
+        cateringOrderVariancePath('ord-1', 'var-2'),
+        '/api/v1/catering/orders/ord-1/variances/var-2',
+      );
+      expect(
+        cateringOrderPackPath('ord-1'),
+        '/api/v1/catering/orders/ord-1/pack',
+      );
+
+      for (final type in VarianceType.values) {
+        expect(VarianceType.fromWireValue(type.wireValue), type);
+      }
+      expect(VarianceType.tryFromWireValue('unknown'), isNull);
+
+      for (final status in VarianceStatus.values) {
+        expect(VarianceStatus.fromWireValue(status.wireValue), status);
+      }
+      expect(VarianceStatus.tryFromWireValue('closed'), isNull);
+
+      const packedReq = ResolvePackItemRequest(status: PackItemStatus.packed);
+      expect(validateResolvePackItemRequest(packedReq), isNull);
+      expect(
+        ResolvePackItemRequest.fromJson(packedReq.toJson()),
+        packedReq,
+      );
+
+      const shortedMissingReason = ResolvePackItemRequest(
+        status: PackItemStatus.shorted,
+        reason: '   ',
+      );
+      expect(
+        validateResolvePackItemRequest(shortedMissingReason)?.code,
+        ApiErrorCodes.varianceReasonRequired,
+      );
+
+      const substitutedReq = ResolvePackItemRequest(
+        status: PackItemStatus.substituted,
+        reason: 'Out of bamboo tongs',
+        substitutionNote: 'Packed stainless tongs instead',
+      );
+      expect(validateResolvePackItemRequest(substitutedReq), isNull);
+      expect(
+        ResolvePackItemRequest.fromJson(substitutedReq.toJson()),
+        substitutedReq,
+      );
+
+      const invalidResolveStatus = ResolvePackItemRequest(
+        status: PackItemStatus.pending,
+      );
+      expect(
+        validateResolvePackItemRequest(invalidResolveStatus)?.code,
+        ApiErrorCodes.validationError,
+      );
+
+      const ackVariance = UpdateVarianceRequest(
+        status: VarianceStatus.acknowledged,
+        resolutionNote: 'Client notified',
+      );
+      expect(validateUpdateVarianceRequest(ackVariance), isNull);
+      expect(
+        UpdateVarianceRequest.fromJson(ackVariance.toJson()),
+        ackVariance,
+      );
+
+      const invalidOpenUpdate = UpdateVarianceRequest(
+        status: VarianceStatus.open,
+      );
+      expect(
+        validateUpdateVarianceRequest(invalidOpenUpdate)?.code,
+        ApiErrorCodes.validationError,
+      );
+
+      const validPacked = MarkOrderPackedRequest(
+        containerCount: 4,
+        hotContainers: 2,
+        coldContainers: 1,
+        dryContainers: 1,
+      );
+      expect(validateMarkOrderPackedRequest(validPacked), isNull);
+      expect(
+        MarkOrderPackedRequest.fromJson(validPacked.toJson()),
+        validPacked,
+      );
+
+      const zeroContainers = MarkOrderPackedRequest(containerCount: 0);
+      expect(
+        validateMarkOrderPackedRequest(zeroContainers)?.code,
+        ApiErrorCodes.invalidContainerCount,
+      );
+
+      const negativeZone = MarkOrderPackedRequest(
+        containerCount: 2,
+        hotContainers: -1,
+      );
+      expect(
+        validateMarkOrderPackedRequest(negativeZone)?.code,
+        ApiErrorCodes.invalidContainerCount,
+      );
+
+      final variance = CateringVariance(
+        id: 'var-1',
+        cateringOrderId: 'ord-1',
+        packItemId: 'item-1',
+        packItemComponentName: 'Serving Tongs',
+        varianceType: VarianceType.shorted,
+        reason: 'Only 1 pair available',
+        staffMemberId: 'staff-1',
+        staffMemberName: 'Jordan Packager',
+        stationId: 'station-1',
+        status: VarianceStatus.resolved,
+        resolvedByStaffId: 'mgr-1',
+        resolvedByStaffName: 'Morgan Manager',
+        resolvedAtUtc: DateTime.utc(2026, 12, 18, 17, 10),
+        resolutionNote: 'Confirmed with client',
+        createdAtUtc: DateTime.utc(2026, 12, 18, 17),
+        updatedAtUtc: DateTime.utc(2026, 12, 18, 17, 10),
+      );
+      expect(CateringVariance.fromJson(variance.toJson()), variance);
+
+      final packedSummary = CateringOrderSummary(
+        id: 'ord-1',
+        orderNumber: 'CO-1050',
+        status: CateringOrderStatus.packed,
+        clientName: 'Red River Health',
+        fulfillmentType: FulfillmentType.delivery,
+        deliveryAddress: '100 Main St',
+        handoffAtUtc: DateTime.utc(2026, 12, 18, 18),
+        handoffLocalDate: '2026-12-18',
+        coldReadyTargetAtUtc: DateTime.utc(2026, 12, 18, 17),
+        hotReadyTargetAtUtc: DateTime.utc(2026, 12, 18, 17, 30),
+        packedAtUtc: DateTime.utc(2026, 12, 18, 17, 40),
+        packedByStaffId: 'staff-1',
+        packedStationId: 'station-1',
+        packedContainerCount: 4,
+        packedHotContainers: 2,
+        packedColdContainers: 1,
+        packedDryContainers: 1,
+        openVarianceCount: 1,
+        lineCount: 1,
+        packItemCount: 3,
+        createdAtUtc: DateTime.utc(2026, 12, 18, 12),
+        updatedAtUtc: DateTime.utc(2026, 12, 18, 17, 40),
+      );
+      expect(
+        CateringOrderSummary.fromJson(packedSummary.toJson()),
+        packedSummary,
+      );
+
+      final detail = CateringOrderDetail(
+        order: packedSummary,
+        lines: const <CateringOrderLine>[],
+        packItems: const <PackItem>[],
+        variances: <CateringVariance>[variance],
+      );
+      expect(CateringOrderDetail.fromJson(detail.toJson()), detail);
+    });
   });
 }

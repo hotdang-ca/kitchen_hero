@@ -38,6 +38,18 @@ String cateringOrderPackItemAcknowledgeRemovalPath(
 String cateringOrderKitchenReadinessPath(String orderId) =>
     '${cateringOrderPath(orderId)}/kitchen_readiness';
 
+/// REST path for listing Variances on a Catering Order.
+String cateringOrderVariancesPath(String orderId) =>
+    '${cateringOrderPath(orderId)}/variances';
+
+/// REST path for updating a single Variance on a Catering Order.
+String cateringOrderVariancePath(String orderId, String varianceId) =>
+    '${cateringOrderVariancesPath(orderId)}/${Uri.encodeComponent(varianceId)}';
+
+/// REST path for marking a Catering Order as `packed` with container counts.
+String cateringOrderPackPath(String orderId) =>
+    '${cateringOrderPath(orderId)}/pack';
+
 /// Lifecycle state for a Catering Order across Sprint 2 (packaging) and
 /// Sprint 3 (handoff and delivery).
 enum CateringOrderStatus {
@@ -274,6 +286,88 @@ enum CateringOrderDateWindow {
   }
 }
 
+/// Deviation type recorded when a Pack Item is resolved as non-`packed`.
+enum VarianceType {
+  shorted(wireValue: 'shorted', displayName: 'Shorted'),
+  substituted(wireValue: 'substituted', displayName: 'Substituted'),
+  waived(wireValue: 'waived', displayName: 'Waived');
+
+  const VarianceType({
+    required this.wireValue,
+    required this.displayName,
+  });
+
+  final String wireValue;
+  final String displayName;
+
+  PackItemStatus toPackItemStatus() => switch (this) {
+        VarianceType.shorted => PackItemStatus.shorted,
+        VarianceType.substituted => PackItemStatus.substituted,
+        VarianceType.waived => PackItemStatus.waived,
+      };
+
+  static VarianceType? fromPackItemStatus(PackItemStatus status) =>
+      switch (status) {
+        PackItemStatus.shorted => VarianceType.shorted,
+        PackItemStatus.substituted => VarianceType.substituted,
+        PackItemStatus.waived => VarianceType.waived,
+        _ => null,
+      };
+
+  static VarianceType? tryFromWireValue(String value) {
+    final normalized = value.trim().toLowerCase();
+    for (final type in VarianceType.values) {
+      if (type.wireValue == normalized) {
+        return type;
+      }
+    }
+    return null;
+  }
+
+  static VarianceType fromWireValue(String value) {
+    final parsed = tryFromWireValue(value);
+    if (parsed == null) {
+      throw FormatException('Unknown VarianceType wire value: $value');
+    }
+    return parsed;
+  }
+}
+
+/// Lifecycle state of a logged Variance reviewed by Managers/Admins.
+enum VarianceStatus {
+  open(wireValue: 'open', displayName: 'Open'),
+  acknowledged(wireValue: 'acknowledged', displayName: 'Acknowledged'),
+  resolved(wireValue: 'resolved', displayName: 'Resolved');
+
+  const VarianceStatus({
+    required this.wireValue,
+    required this.displayName,
+  });
+
+  final String wireValue;
+  final String displayName;
+
+  bool get isOpen => this == VarianceStatus.open;
+
+  static VarianceStatus? tryFromWireValue(String value) {
+    final normalized = value.trim().toLowerCase();
+    for (final status in VarianceStatus.values) {
+      if (status.wireValue == normalized) {
+        return status;
+      }
+    }
+    return null;
+  }
+
+  static VarianceStatus fromWireValue(String value) {
+    final parsed = tryFromWireValue(value);
+    if (parsed == null) {
+      throw FormatException('Unknown VarianceStatus wire value: $value');
+    }
+    return parsed;
+  }
+}
+
 /// Computes default `coldReadyTargetAtUtc` and `hotReadyTargetAtUtc` from
 /// [handoffAtUtc] minus the maximum applicable lead time across [lineLeadTimes]
 /// (falling back to [bistroDefaultColdLeadMinutes] and
@@ -390,6 +484,67 @@ enum CateringOrderDateWindow {
     return (
       code: ApiErrorCodes.validationError,
       message: 'Field "etaAtUtc" is required when logging a Delay ETA.',
+    );
+  }
+  return null;
+}
+
+/// Validates a [ResolvePackItemRequest] identically on API and Flutter clients.
+({String code, String message})? validateResolvePackItemRequest(
+  ResolvePackItemRequest request,
+) {
+  final isValidStatus = request.status == PackItemStatus.packed ||
+      request.status == PackItemStatus.shorted ||
+      request.status == PackItemStatus.substituted ||
+      request.status == PackItemStatus.waived;
+  if (!isValidStatus) {
+    return (
+      code: ApiErrorCodes.validationError,
+      message: 'Pack Item resolution status must be one of: "packed", '
+          '"shorted", "substituted", "waived".',
+    );
+  }
+  if (request.status != PackItemStatus.packed &&
+      (request.reason == null || request.reason!.trim().isEmpty)) {
+    return (
+      code: ApiErrorCodes.varianceReasonRequired,
+      message: 'A non-empty reason is required when resolving a Pack Item as '
+          '"${request.status.wireValue}".',
+    );
+  }
+  return null;
+}
+
+/// Validates an [UpdateVarianceRequest] identically on API and Flutter clients.
+({String code, String message})? validateUpdateVarianceRequest(
+  UpdateVarianceRequest request,
+) {
+  if (request.status != VarianceStatus.acknowledged &&
+      request.status != VarianceStatus.resolved) {
+    return (
+      code: ApiErrorCodes.validationError,
+      message: 'Variance status update must be "acknowledged" or "resolved".',
+    );
+  }
+  return null;
+}
+
+/// Validates a [MarkOrderPackedRequest] identically on API and Flutter clients.
+({String code, String message})? validateMarkOrderPackedRequest(
+  MarkOrderPackedRequest request,
+) {
+  if (request.containerCount < 1) {
+    return (
+      code: ApiErrorCodes.invalidContainerCount,
+      message: 'Total container count must be at least 1.',
+    );
+  }
+  if ((request.hotContainers != null && request.hotContainers! < 0) ||
+      (request.coldContainers != null && request.coldContainers! < 0) ||
+      (request.dryContainers != null && request.dryContainers! < 0)) {
+    return (
+      code: ApiErrorCodes.invalidContainerCount,
+      message: 'Zone container counts must be zero or greater.',
     );
   }
   return null;
@@ -823,6 +978,15 @@ class CateringOrderSummary {
     this.hotReadyByStationId,
     this.hotEtaAtUtc,
     this.hotDelayReason,
+    this.handoffLocalDate,
+    this.packedAtUtc,
+    this.packedByStaffId,
+    this.packedStationId,
+    this.packedContainerCount,
+    this.packedHotContainers,
+    this.packedColdContainers,
+    this.packedDryContainers,
+    this.openVarianceCount = 0,
     this.cancelledAtUtc,
     this.cancellationReason,
   });
@@ -841,6 +1005,7 @@ class CateringOrderSummary {
       ),
       deliveryAddress: json['deliveryAddress'] as String?,
       handoffAtUtc: DateTime.parse(json['handoffAtUtc']! as String).toUtc(),
+      handoffLocalDate: json['handoffLocalDate'] as String?,
       coldReadyTargetAtUtc:
           DateTime.parse(json['coldReadyTargetAtUtc']! as String).toUtc(),
       hotReadyTargetAtUtc:
@@ -863,6 +1028,16 @@ class CateringOrderSummary {
           ? null
           : DateTime.parse(json['hotEtaAtUtc']! as String).toUtc(),
       hotDelayReason: json['hotDelayReason'] as String?,
+      packedAtUtc: json['packedAtUtc'] == null
+          ? null
+          : DateTime.parse(json['packedAtUtc']! as String).toUtc(),
+      packedByStaffId: json['packedByStaffId'] as String?,
+      packedStationId: json['packedStationId'] as String?,
+      packedContainerCount: json['packedContainerCount'] as int?,
+      packedHotContainers: json['packedHotContainers'] as int?,
+      packedColdContainers: json['packedColdContainers'] as int?,
+      packedDryContainers: json['packedDryContainers'] as int?,
+      openVarianceCount: json['openVarianceCount'] as int? ?? 0,
       externalInvoiceRef: json['externalInvoiceRef'] as String?,
       invoicePdfMediaId: json['invoicePdfMediaId'] as String?,
       invoicePdfDownloadUrl: json['invoicePdfDownloadUrl'] as String?,
@@ -888,6 +1063,7 @@ class CateringOrderSummary {
   final FulfillmentType fulfillmentType;
   final String? deliveryAddress;
   final DateTime handoffAtUtc;
+  final String? handoffLocalDate;
   final DateTime coldReadyTargetAtUtc;
   final DateTime hotReadyTargetAtUtc;
   final DateTime? coldReadyAtUtc;
@@ -900,6 +1076,14 @@ class CateringOrderSummary {
   final String? hotReadyByStationId;
   final DateTime? hotEtaAtUtc;
   final String? hotDelayReason;
+  final DateTime? packedAtUtc;
+  final String? packedByStaffId;
+  final String? packedStationId;
+  final int? packedContainerCount;
+  final int? packedHotContainers;
+  final int? packedColdContainers;
+  final int? packedDryContainers;
+  final int openVarianceCount;
   final String? externalInvoiceRef;
   final String? invoicePdfMediaId;
   final String? invoicePdfDownloadUrl;
@@ -940,6 +1124,7 @@ class CateringOrderSummary {
       'fulfillmentType': fulfillmentType.wireValue,
       if (deliveryAddress != null) 'deliveryAddress': deliveryAddress,
       'handoffAtUtc': handoffAtUtc.toUtc().toIso8601String(),
+      if (handoffLocalDate != null) 'handoffLocalDate': handoffLocalDate,
       'coldReadyTargetAtUtc': coldReadyTargetAtUtc.toUtc().toIso8601String(),
       'hotReadyTargetAtUtc': hotReadyTargetAtUtc.toUtc().toIso8601String(),
       if (coldReadyAtUtc != null)
@@ -958,6 +1143,19 @@ class CateringOrderSummary {
       if (hotEtaAtUtc != null)
         'hotEtaAtUtc': hotEtaAtUtc!.toUtc().toIso8601String(),
       if (hotDelayReason != null) 'hotDelayReason': hotDelayReason,
+      if (packedAtUtc != null)
+        'packedAtUtc': packedAtUtc!.toUtc().toIso8601String(),
+      if (packedByStaffId != null) 'packedByStaffId': packedByStaffId,
+      if (packedStationId != null) 'packedStationId': packedStationId,
+      if (packedContainerCount != null)
+        'packedContainerCount': packedContainerCount,
+      if (packedHotContainers != null)
+        'packedHotContainers': packedHotContainers,
+      if (packedColdContainers != null)
+        'packedColdContainers': packedColdContainers,
+      if (packedDryContainers != null)
+        'packedDryContainers': packedDryContainers,
+      'openVarianceCount': openVarianceCount,
       if (externalInvoiceRef != null) 'externalInvoiceRef': externalInvoiceRef,
       if (invoicePdfMediaId != null) 'invoicePdfMediaId': invoicePdfMediaId,
       if (invoicePdfDownloadUrl != null)
@@ -988,6 +1186,7 @@ class CateringOrderSummary {
         other.fulfillmentType == fulfillmentType &&
         other.deliveryAddress == deliveryAddress &&
         other.handoffAtUtc.toUtc() == handoffAtUtc.toUtc() &&
+        other.handoffLocalDate == handoffLocalDate &&
         other.coldReadyTargetAtUtc.toUtc() == coldReadyTargetAtUtc.toUtc() &&
         other.hotReadyTargetAtUtc.toUtc() == hotReadyTargetAtUtc.toUtc() &&
         other.coldReadyAtUtc?.toUtc() == coldReadyAtUtc?.toUtc() &&
@@ -1000,6 +1199,14 @@ class CateringOrderSummary {
         other.hotReadyByStationId == hotReadyByStationId &&
         other.hotEtaAtUtc?.toUtc() == hotEtaAtUtc?.toUtc() &&
         other.hotDelayReason == hotDelayReason &&
+        other.packedAtUtc?.toUtc() == packedAtUtc?.toUtc() &&
+        other.packedByStaffId == packedByStaffId &&
+        other.packedStationId == packedStationId &&
+        other.packedContainerCount == packedContainerCount &&
+        other.packedHotContainers == packedHotContainers &&
+        other.packedColdContainers == packedColdContainers &&
+        other.packedDryContainers == packedDryContainers &&
+        other.openVarianceCount == openVarianceCount &&
         other.externalInvoiceRef == externalInvoiceRef &&
         other.invoicePdfMediaId == invoicePdfMediaId &&
         other.invoicePdfDownloadUrl == invoicePdfDownloadUrl &&
@@ -1024,6 +1231,7 @@ class CateringOrderSummary {
         fulfillmentType,
         deliveryAddress,
         handoffAtUtc.toUtc(),
+        handoffLocalDate,
         coldReadyTargetAtUtc.toUtc(),
         hotReadyTargetAtUtc.toUtc(),
         coldReadyAtUtc?.toUtc(),
@@ -1036,6 +1244,14 @@ class CateringOrderSummary {
         hotReadyByStationId,
         hotEtaAtUtc?.toUtc(),
         hotDelayReason,
+        packedAtUtc?.toUtc(),
+        packedByStaffId,
+        packedStationId,
+        packedContainerCount,
+        packedHotContainers,
+        packedColdContainers,
+        packedDryContainers,
+        openVarianceCount,
         externalInvoiceRef,
         invoicePdfMediaId,
         invoicePdfDownloadUrl,
@@ -1050,19 +1266,22 @@ class CateringOrderSummary {
       ]);
 }
 
-/// Full Catering Order detail including ordered Menu Item lines and generated
-/// Pack List items.
+/// Full Catering Order detail including ordered Menu Item lines, generated
+/// Pack List items, and logged Variances.
 @immutable
 class CateringOrderDetail {
   const CateringOrderDetail({
     required this.order,
     required this.lines,
     required this.packItems,
+    this.variances = const <CateringVariance>[],
   });
 
   factory CateringOrderDetail.fromJson(Map<String, Object?> json) {
     final rawLines = json['lines']! as List<Object?>;
     final rawPackItems = json['packItems']! as List<Object?>;
+    final rawVariances =
+        json['variances'] as List<Object?>? ?? const <Object?>[];
     return CateringOrderDetail(
       order: CateringOrderSummary.fromJson(
         Map<String, Object?>.from(json['order']! as Map<Object?, Object?>),
@@ -1081,12 +1300,20 @@ class CateringOrderDetail {
             ),
           )
           .toList(growable: false),
+      variances: rawVariances
+          .map(
+            (item) => CateringVariance.fromJson(
+              Map<String, Object?>.from(item! as Map<Object?, Object?>),
+            ),
+          )
+          .toList(growable: false),
     );
   }
 
   final CateringOrderSummary order;
   final List<CateringOrderLine> lines;
   final List<PackItem> packItems;
+  final List<CateringVariance> variances;
 
   Map<String, Object?> toJson() {
     return <String, Object?>{
@@ -1094,6 +1321,9 @@ class CateringOrderDetail {
       'lines': lines.map((line) => line.toJson()).toList(growable: false),
       'packItems':
           packItems.map((item) => item.toJson()).toList(growable: false),
+      'variances': variances
+          .map((variance) => variance.toJson())
+          .toList(growable: false),
     };
   }
 
@@ -1103,7 +1333,8 @@ class CateringOrderDetail {
     return other is CateringOrderDetail &&
         other.order == order &&
         _listEquals(other.lines, lines) &&
-        _listEquals(other.packItems, packItems);
+        _listEquals(other.packItems, packItems) &&
+        _listEquals(other.variances, variances);
   }
 
   @override
@@ -1111,6 +1342,7 @@ class CateringOrderDetail {
         order,
         Object.hashAll(lines),
         Object.hashAll(packItems),
+        Object.hashAll(variances),
       );
 }
 
@@ -1599,6 +1831,273 @@ class UpdateKitchenReadinessRequest {
         action,
         etaAtUtc?.toUtc(),
         delayReason,
+      );
+}
+
+/// Persisted Variance recorded on a Catering Order's Pack Item.
+@immutable
+class CateringVariance {
+  const CateringVariance({
+    required this.id,
+    required this.cateringOrderId,
+    required this.packItemId,
+    required this.varianceType,
+    required this.reason,
+    required this.status,
+    required this.createdAtUtc,
+    required this.updatedAtUtc,
+    this.packItemComponentName,
+    this.substitutionNote,
+    this.staffMemberId,
+    this.staffMemberName,
+    this.stationId,
+    this.resolvedByStaffId,
+    this.resolvedByStaffName,
+    this.resolvedAtUtc,
+    this.resolutionNote,
+  });
+
+  factory CateringVariance.fromJson(Map<String, Object?> json) {
+    return CateringVariance(
+      id: json['id']! as String,
+      cateringOrderId: json['cateringOrderId']! as String,
+      packItemId: json['packItemId']! as String,
+      packItemComponentName: json['packItemComponentName'] as String?,
+      varianceType: VarianceType.fromWireValue(json['varianceType']! as String),
+      reason: json['reason']! as String,
+      substitutionNote: json['substitutionNote'] as String?,
+      staffMemberId: json['staffMemberId'] as String?,
+      staffMemberName: json['staffMemberName'] as String?,
+      stationId: json['stationId'] as String?,
+      status: VarianceStatus.fromWireValue(json['status']! as String),
+      resolvedByStaffId: json['resolvedByStaffId'] as String?,
+      resolvedByStaffName: json['resolvedByStaffName'] as String?,
+      resolvedAtUtc: json['resolvedAtUtc'] == null
+          ? null
+          : DateTime.parse(json['resolvedAtUtc']! as String).toUtc(),
+      resolutionNote: json['resolutionNote'] as String?,
+      createdAtUtc: DateTime.parse(json['createdAtUtc']! as String).toUtc(),
+      updatedAtUtc: DateTime.parse(json['updatedAtUtc']! as String).toUtc(),
+    );
+  }
+
+  final String id;
+  final String cateringOrderId;
+  final String packItemId;
+  final String? packItemComponentName;
+  final VarianceType varianceType;
+  final String reason;
+  final String? substitutionNote;
+  final String? staffMemberId;
+  final String? staffMemberName;
+  final String? stationId;
+  final VarianceStatus status;
+  final String? resolvedByStaffId;
+  final String? resolvedByStaffName;
+  final DateTime? resolvedAtUtc;
+  final String? resolutionNote;
+  final DateTime createdAtUtc;
+  final DateTime updatedAtUtc;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'id': id,
+      'cateringOrderId': cateringOrderId,
+      'packItemId': packItemId,
+      if (packItemComponentName != null)
+        'packItemComponentName': packItemComponentName,
+      'varianceType': varianceType.wireValue,
+      'reason': reason,
+      if (substitutionNote != null) 'substitutionNote': substitutionNote,
+      if (staffMemberId != null) 'staffMemberId': staffMemberId,
+      if (staffMemberName != null) 'staffMemberName': staffMemberName,
+      if (stationId != null) 'stationId': stationId,
+      'status': status.wireValue,
+      if (resolvedByStaffId != null) 'resolvedByStaffId': resolvedByStaffId,
+      if (resolvedByStaffName != null)
+        'resolvedByStaffName': resolvedByStaffName,
+      if (resolvedAtUtc != null)
+        'resolvedAtUtc': resolvedAtUtc!.toUtc().toIso8601String(),
+      if (resolutionNote != null) 'resolutionNote': resolutionNote,
+      'createdAtUtc': createdAtUtc.toUtc().toIso8601String(),
+      'updatedAtUtc': updatedAtUtc.toUtc().toIso8601String(),
+    };
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is CateringVariance &&
+        other.id == id &&
+        other.cateringOrderId == cateringOrderId &&
+        other.packItemId == packItemId &&
+        other.packItemComponentName == packItemComponentName &&
+        other.varianceType == varianceType &&
+        other.reason == reason &&
+        other.substitutionNote == substitutionNote &&
+        other.staffMemberId == staffMemberId &&
+        other.staffMemberName == staffMemberName &&
+        other.stationId == stationId &&
+        other.status == status &&
+        other.resolvedByStaffId == resolvedByStaffId &&
+        other.resolvedByStaffName == resolvedByStaffName &&
+        other.resolvedAtUtc?.toUtc() == resolvedAtUtc?.toUtc() &&
+        other.resolutionNote == resolutionNote &&
+        other.createdAtUtc.toUtc() == createdAtUtc.toUtc() &&
+        other.updatedAtUtc.toUtc() == updatedAtUtc.toUtc();
+  }
+
+  @override
+  int get hashCode => Object.hashAll(<Object?>[
+        id,
+        cateringOrderId,
+        packItemId,
+        packItemComponentName,
+        varianceType,
+        reason,
+        substitutionNote,
+        staffMemberId,
+        staffMemberName,
+        stationId,
+        status,
+        resolvedByStaffId,
+        resolvedByStaffName,
+        resolvedAtUtc?.toUtc(),
+        resolutionNote,
+        createdAtUtc.toUtc(),
+        updatedAtUtc.toUtc(),
+      ]);
+}
+
+/// Request payload for `PATCH /api/v1/catering/orders/:id/pack_items/:item_id`.
+@immutable
+class ResolvePackItemRequest {
+  const ResolvePackItemRequest({
+    required this.status,
+    this.reason,
+    this.substitutionNote,
+  });
+
+  factory ResolvePackItemRequest.fromJson(Map<String, Object?> json) {
+    return ResolvePackItemRequest(
+      status: PackItemStatus.fromWireValue(json['status']! as String),
+      reason: json['reason'] as String?,
+      substitutionNote: json['substitutionNote'] as String?,
+    );
+  }
+
+  final PackItemStatus status;
+  final String? reason;
+  final String? substitutionNote;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'status': status.wireValue,
+      if (reason != null) 'reason': reason,
+      if (substitutionNote != null) 'substitutionNote': substitutionNote,
+    };
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is ResolvePackItemRequest &&
+        other.status == status &&
+        other.reason == reason &&
+        other.substitutionNote == substitutionNote;
+  }
+
+  @override
+  int get hashCode => Object.hash(status, reason, substitutionNote);
+}
+
+/// Request payload for
+/// `PATCH /api/v1/catering/orders/:id/variances/:variance_id`.
+@immutable
+class UpdateVarianceRequest {
+  const UpdateVarianceRequest({
+    required this.status,
+    this.resolutionNote,
+  });
+
+  factory UpdateVarianceRequest.fromJson(Map<String, Object?> json) {
+    return UpdateVarianceRequest(
+      status: VarianceStatus.fromWireValue(json['status']! as String),
+      resolutionNote: json['resolutionNote'] as String?,
+    );
+  }
+
+  final VarianceStatus status;
+  final String? resolutionNote;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'status': status.wireValue,
+      if (resolutionNote != null) 'resolutionNote': resolutionNote,
+    };
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is UpdateVarianceRequest &&
+        other.status == status &&
+        other.resolutionNote == resolutionNote;
+  }
+
+  @override
+  int get hashCode => Object.hash(status, resolutionNote);
+}
+
+/// Request payload for `POST /api/v1/catering/orders/:id/pack`.
+@immutable
+class MarkOrderPackedRequest {
+  const MarkOrderPackedRequest({
+    required this.containerCount,
+    this.hotContainers,
+    this.coldContainers,
+    this.dryContainers,
+  });
+
+  factory MarkOrderPackedRequest.fromJson(Map<String, Object?> json) {
+    return MarkOrderPackedRequest(
+      containerCount: json['containerCount']! as int,
+      hotContainers: json['hotContainers'] as int?,
+      coldContainers: json['coldContainers'] as int?,
+      dryContainers: json['dryContainers'] as int?,
+    );
+  }
+
+  final int containerCount;
+  final int? hotContainers;
+  final int? coldContainers;
+  final int? dryContainers;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'containerCount': containerCount,
+      if (hotContainers != null) 'hotContainers': hotContainers,
+      if (coldContainers != null) 'coldContainers': coldContainers,
+      if (dryContainers != null) 'dryContainers': dryContainers,
+    };
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is MarkOrderPackedRequest &&
+        other.containerCount == containerCount &&
+        other.hotContainers == hotContainers &&
+        other.coldContainers == coldContainers &&
+        other.dryContainers == dryContainers;
+  }
+
+  @override
+  int get hashCode => Object.hash(
+        containerCount,
+        hotContainers,
+        coldContainers,
+        dryContainers,
       );
 }
 

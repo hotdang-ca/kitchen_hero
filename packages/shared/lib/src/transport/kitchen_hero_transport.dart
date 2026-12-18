@@ -393,5 +393,42 @@ abstract interface class KitchenHeroTransport {
     String? actingStaffToken,
   });
 
+  /// Resolves a single Pack Item as `packed`, `shorted`, `substituted`, or
+  /// `waived` (creating an open Variance for non-`packed` resolutions). Paired
+  /// Station callers must pass [actingStaffToken] (`X-Acting-Staff-Token`).
+  Future<CateringOrderDetail> resolvePackItem({
+    required String token,
+    required String orderId,
+    required String packItemId,
+    required ResolvePackItemRequest request,
+    String? actingStaffToken,
+  });
+
+  /// Lists all Variances recorded on a Catering Order (individual Manager or
+  /// Admin session required).
+  Future<List<CateringVariance>> listOrderVariances({
+    required String accessToken,
+    required String orderId,
+  });
+
+  /// Acknowledges or resolves a Variance on a Catering Order (individual
+  /// Manager or Admin session required).
+  Future<CateringVariance> updateOrderVariance({
+    required String accessToken,
+    required String orderId,
+    required String varianceId,
+    required UpdateVarianceRequest request,
+  });
+
+  /// Marks a `scheduled` or `in_prep` Catering Order as `packed` with required
+  /// total container count (`>= 1`) and optional Hot/Cold/Dry breakdown. Paired
+  /// Station callers must pass [actingStaffToken] (`X-Acting-Staff-Token`).
+  Future<CateringOrderDetail> markOrderPacked({
+    required String token,
+    required String orderId,
+    required MarkOrderPackedRequest request,
+    String? actingStaffToken,
+  });
+
   void dispose();
 }

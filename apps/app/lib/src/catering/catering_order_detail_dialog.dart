@@ -191,6 +191,42 @@ class _CateringOrderDetailDialogState extends State<CateringOrderDetailDialog> {
     );
   }
 
+  Future<void> _handleUpdateVariance(
+    CateringVariance variance,
+    VarianceStatus nextStatus,
+  ) async {
+    final note = await showDialog<String?>(
+      context: context,
+      builder: (_) => _VarianceResolutionNoteDialog(
+        varianceType: variance.varianceType,
+        nextStatus: nextStatus,
+        componentName: variance.packItemComponentName ?? 'Pack Item',
+      ),
+    );
+    if (note == null || !mounted) return;
+
+    await _runBusyAction(
+      () async {
+        await widget.transport.updateOrderVariance(
+          accessToken: widget.accessToken,
+          orderId: _detail.order.id,
+          varianceId: variance.id,
+          request: UpdateVarianceRequest(
+            status: nextStatus,
+            resolutionNote: note.trim().isEmpty ? null : note.trim(),
+          ),
+        );
+        final refreshed = await widget.transport.fetchCateringOrder(
+          token: widget.accessToken,
+          orderId: _detail.order.id,
+        );
+        if (!mounted) return;
+        _detail = refreshed;
+      },
+      fallbackError: 'Unable to update Variance right now.',
+    );
+  }
+
   Future<void> _handleCancelOrder() async {
     final reason = await showDialog<String>(
       context: context,
@@ -502,6 +538,115 @@ class _CateringOrderDetailDialogState extends State<CateringOrderDetailDialog> {
                                   : () => _handleAcknowledgeRemoval(item.id),
                               icon: const Icon(Icons.check_circle_outline),
                               label: const Text('Acknowledge Removal'),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
+              const Divider(height: 24),
+              Text(
+                'Variances (${_detail.variances.length})',
+                key: const Key('order_detail_variances_heading'),
+                style: theme.textTheme.titleMedium,
+              ),
+              const SizedBox(height: 8),
+              if (_detail.variances.isEmpty)
+                const Text('No Variances recorded on this Catering Order.')
+              else
+                for (final variance in _detail.variances)
+                  Card(
+                    key: Key('detail_variance_${variance.id}'),
+                    margin: const EdgeInsets.only(bottom: 8),
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: <Widget>[
+                              Text(
+                                variance.packItemComponentName ?? 'Pack Item',
+                                style: theme.textTheme.titleSmall?.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              Chip(
+                                label: Text(variance.varianceType.displayName),
+                                backgroundColor:
+                                    theme.colorScheme.errorContainer,
+                                labelStyle: TextStyle(
+                                  color: theme.colorScheme.onErrorContainer,
+                                ),
+                                visualDensity: VisualDensity.compact,
+                              ),
+                              Chip(
+                                key: Key(
+                                  'detail_variance_status_${variance.id}',
+                                ),
+                                label: Text(variance.status.displayName),
+                                visualDensity: VisualDensity.compact,
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          Text('Reason: ${variance.reason}'),
+                          if (variance.substitutionNote != null &&
+                              variance.substitutionNote!.isNotEmpty)
+                            Text(
+                              'Substitution: ${variance.substitutionNote}',
+                            ),
+                          if (variance.staffMemberName != null)
+                            Text(
+                              'Logged by: ${variance.staffMemberName}',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                          if (variance.resolutionNote != null &&
+                              variance.resolutionNote!.isNotEmpty) ...<Widget>[
+                            const SizedBox(height: 4),
+                            Text(
+                              'Resolution Note: ${variance.resolutionNote}',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                          if (variance.status !=
+                              VarianceStatus.resolved) ...<Widget>[
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: <Widget>[
+                                if (variance.status == VarianceStatus.open)
+                                  OutlinedButton(
+                                    key: Key(
+                                      'variance_acknowledge_${variance.id}',
+                                    ),
+                                    onPressed: _isBusy
+                                        ? null
+                                        : () => _handleUpdateVariance(
+                                              variance,
+                                              VarianceStatus.acknowledged,
+                                            ),
+                                    child: const Text('Acknowledge'),
+                                  ),
+                                FilledButton(
+                                  key: Key('variance_resolve_${variance.id}'),
+                                  onPressed: _isBusy
+                                      ? null
+                                      : () => _handleUpdateVariance(
+                                            variance,
+                                            VarianceStatus.resolved,
+                                          ),
+                                  child: const Text('Resolve'),
+                                ),
+                              ],
                             ),
                           ],
                         ],
@@ -820,6 +965,70 @@ class _AddAdHocPackItemDialogState extends State<_AddAdHocPackItemDialog> {
           key: const Key('confirm_add_adhoc_button'),
           onPressed: _submit,
           child: const Text('Add Item'),
+        ),
+      ],
+    );
+  }
+}
+
+class _VarianceResolutionNoteDialog extends StatefulWidget {
+  const _VarianceResolutionNoteDialog({
+    required this.varianceType,
+    required this.nextStatus,
+    required this.componentName,
+  });
+
+  final VarianceType varianceType;
+  final VarianceStatus nextStatus;
+  final String componentName;
+
+  @override
+  State<_VarianceResolutionNoteDialog> createState() =>
+      _VarianceResolutionNoteDialogState();
+}
+
+class _VarianceResolutionNoteDialogState
+    extends State<_VarianceResolutionNoteDialog> {
+  final TextEditingController _noteController = TextEditingController();
+
+  @override
+  void dispose() {
+    _noteController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final actionLabel = widget.nextStatus == VarianceStatus.acknowledged
+        ? 'Acknowledge'
+        : 'Resolve';
+    return AlertDialog(
+      key: const Key('variance_resolution_dialog'),
+      title: Text(
+        '$actionLabel ${widget.varianceType.displayName} Variance — '
+        '${widget.componentName}',
+      ),
+      content: SizedBox(
+        width: 420,
+        child: TextField(
+          key: const Key('variance_resolution_note_field'),
+          controller: _noteController,
+          maxLines: 3,
+          decoration: const InputDecoration(
+            labelText: 'Resolution Note (optional)',
+            border: OutlineInputBorder(),
+          ),
+        ),
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          key: const Key('variance_resolution_confirm_button'),
+          onPressed: () => Navigator.of(context).pop(_noteController.text),
+          child: Text(actionLabel),
         ),
       ],
     );

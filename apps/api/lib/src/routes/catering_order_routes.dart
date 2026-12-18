@@ -107,9 +107,47 @@ Future<Response> handleCateringOrderPackItemById(
   String orderId,
   String packItemId,
 ) async {
-  final rejected = rejectUnlessMethod(context, HttpMethod.delete);
-  if (rejected != null) return rejected;
+  return switch (context.request.method) {
+    HttpMethod.patch => _handleResolvePackItem(context, orderId, packItemId),
+    HttpMethod.delete =>
+      _handleRemoveAdHocPackItem(context, orderId, packItemId),
+    _ => apiErrorResponse(
+        statusCode: HttpStatus.methodNotAllowed,
+        code: ApiErrorCodes.methodNotAllowed,
+        message: 'Method ${context.request.method.value} is not allowed.',
+      ),
+  };
+}
 
+Future<Response> _handleResolvePackItem(
+  RequestContext context,
+  String orderId,
+  String packItemId,
+) async {
+  return withActingStaff(
+    context,
+    (authenticatedContext, attribution) async {
+      final body = await readJsonObjectBody(authenticatedContext);
+      if (body.error != null) return body.error!;
+
+      final request = _parseResolvePackItemRequest(body.json!);
+      final dependencies = authenticatedContext.read<ApiDependencies>();
+      final updated = await dependencies.cateringOrderService.resolvePackItem(
+        attribution: attribution,
+        orderId: orderId,
+        packItemId: packItemId,
+        request: request,
+      );
+      return Response.json(body: updated.toJson());
+    },
+  );
+}
+
+Future<Response> _handleRemoveAdHocPackItem(
+  RequestContext context,
+  String orderId,
+  String packItemId,
+) async {
   return withActingStaff(
     context,
     (authenticatedContext, attribution) async {
@@ -119,6 +157,85 @@ Future<Response> handleCateringOrderPackItemById(
         attribution: attribution,
         orderId: orderId,
         packItemId: packItemId,
+      );
+      return Response.json(body: updated.toJson());
+    },
+  );
+}
+
+Future<Response> handleCateringOrderVariancesCollection(
+  RequestContext context,
+  String orderId,
+) async {
+  final rejected = rejectUnlessMethod(context, HttpMethod.get);
+  if (rejected != null) return rejected;
+
+  return withIndividualRole(
+    context,
+    const <StaffRole>{StaffRole.admin, StaffRole.manager},
+    (authenticatedContext, _) async {
+      final dependencies = authenticatedContext.read<ApiDependencies>();
+      final variances =
+          await dependencies.cateringOrderService.listOrderVariances(
+        orderId: orderId,
+      );
+      return Response.json(
+        body: <String, Object?>{
+          'variances': variances.map((v) => v.toJson()).toList(growable: false),
+        },
+      );
+    },
+  );
+}
+
+Future<Response> handleCateringOrderVarianceById(
+  RequestContext context,
+  String orderId,
+  String varianceId,
+) async {
+  final rejected = rejectUnlessMethod(context, HttpMethod.patch);
+  if (rejected != null) return rejected;
+
+  return withIndividualRole(
+    context,
+    const <StaffRole>{StaffRole.admin, StaffRole.manager},
+    (authenticatedContext, principal) async {
+      final body = await readJsonObjectBody(authenticatedContext);
+      if (body.error != null) return body.error!;
+
+      final request = _parseUpdateVarianceRequest(body.json!);
+      final dependencies = authenticatedContext.read<ApiDependencies>();
+      final updated =
+          await dependencies.cateringOrderService.updateOrderVariance(
+        actorStaffMemberId: principal.staffMember.id,
+        orderId: orderId,
+        varianceId: varianceId,
+        request: request,
+      );
+      return Response.json(body: updated.toJson());
+    },
+  );
+}
+
+Future<Response> handleMarkCateringOrderPacked(
+  RequestContext context,
+  String orderId,
+) async {
+  final rejected = rejectUnlessMethod(context, HttpMethod.post);
+  if (rejected != null) return rejected;
+
+  return withActingStaff(
+    context,
+    (authenticatedContext, attribution) async {
+      final body = await readJsonObjectBody(authenticatedContext);
+      if (body.error != null) return body.error!;
+
+      final request = _parseMarkOrderPackedRequest(body.json!);
+      final dependencies = authenticatedContext.read<ApiDependencies>();
+      final updated = await dependencies.cateringOrderService.markOrderPacked(
+        attribution: attribution,
+        orderId: orderId,
+        request: request,
       );
       return Response.json(body: updated.toJson());
     },
@@ -590,6 +707,94 @@ UpdateKitchenReadinessRequest _parseUpdateKitchenReadinessRequest(
     action: action,
     etaAtUtc: etaAtUtc,
     delayReason: rawDelayReason as String?,
+  );
+}
+
+ResolvePackItemRequest _parseResolvePackItemRequest(Map<String, Object?> json) {
+  final rawStatus = json['status'];
+  if (rawStatus is! String) {
+    throw CateringOrderException.validation('Field "status" must be a string.');
+  }
+  final status = PackItemStatus.tryFromWireValue(rawStatus);
+  if (status == null) {
+    throw CateringOrderException.validation(
+      'Field "status" must be one of: "packed", "shorted", "substituted", '
+      '"waived".',
+    );
+  }
+
+  final rawReason = json['reason'];
+  if (rawReason != null && rawReason is! String) {
+    throw CateringOrderException.validation(
+      'Field "reason" must be a string or null.',
+    );
+  }
+
+  final rawSubNote = json['substitutionNote'];
+  if (rawSubNote != null && rawSubNote is! String) {
+    throw CateringOrderException.validation(
+      'Field "substitutionNote" must be a string or null.',
+    );
+  }
+
+  return ResolvePackItemRequest(
+    status: status,
+    reason: rawReason as String?,
+    substitutionNote: rawSubNote as String?,
+  );
+}
+
+UpdateVarianceRequest _parseUpdateVarianceRequest(Map<String, Object?> json) {
+  final rawStatus = json['status'];
+  if (rawStatus is! String) {
+    throw CateringOrderException.validation('Field "status" must be a string.');
+  }
+  final status = VarianceStatus.tryFromWireValue(rawStatus);
+  if (status == null) {
+    throw CateringOrderException.validation(
+      'Field "status" must be "acknowledged" or "resolved".',
+    );
+  }
+
+  final rawNote = json['resolutionNote'];
+  if (rawNote != null && rawNote is! String) {
+    throw CateringOrderException.validation(
+      'Field "resolutionNote" must be a string or null.',
+    );
+  }
+
+  return UpdateVarianceRequest(
+    status: status,
+    resolutionNote: rawNote as String?,
+  );
+}
+
+MarkOrderPackedRequest _parseMarkOrderPackedRequest(Map<String, Object?> json) {
+  final rawCount = json['containerCount'];
+  if (rawCount is! int) {
+    throw CateringOrderException.validation(
+      'Field "containerCount" must be an integer.',
+      code: ApiErrorCodes.invalidContainerCount,
+    );
+  }
+
+  int? parseOptionalInt(String field) {
+    final raw = json[field];
+    if (raw == null) return null;
+    if (raw is! int) {
+      throw CateringOrderException.validation(
+        'Field "$field" must be an integer or null.',
+        code: ApiErrorCodes.invalidContainerCount,
+      );
+    }
+    return raw;
+  }
+
+  return MarkOrderPackedRequest(
+    containerCount: rawCount,
+    hotContainers: parseOptionalInt('hotContainers'),
+    coldContainers: parseOptionalInt('coldContainers'),
+    dryContainers: parseOptionalInt('dryContainers'),
   );
 }
 

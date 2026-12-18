@@ -3820,6 +3820,7 @@ class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
         fulfillmentType: request.fulfillmentType,
         deliveryAddress: _trimOrNull(request.deliveryAddress),
         handoffAtUtc: request.handoffAtUtc.toUtc(),
+        handoffLocalDate: _formatUtcDate(request.handoffAtUtc),
         coldReadyTargetAtUtc: request.coldReadyTargetAtUtc?.toUtc() ??
             defaultTargets.coldReadyTargetAtUtc,
         hotReadyTargetAtUtc: request.hotReadyTargetAtUtc?.toUtc() ??
@@ -4299,10 +4300,22 @@ class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
             ? request.deliveryAddress?.trim()
             : request.deliveryAddress,
         handoffAtUtc: request.handoffAtUtc.toUtc(),
+        handoffLocalDate: _formatUtcDate(request.handoffAtUtc),
         coldReadyTargetAtUtc: request.coldReadyTargetAtUtc?.toUtc() ??
             defaultTargets.coldReadyTargetAtUtc,
         hotReadyTargetAtUtc: request.hotReadyTargetAtUtc?.toUtc() ??
             defaultTargets.hotReadyTargetAtUtc,
+        coldReadyAtUtc: existing.order.coldReadyAtUtc,
+        coldReadyByStaffId: existing.order.coldReadyByStaffId,
+        coldReadyByStationId: existing.order.coldReadyByStationId,
+        coldEtaAtUtc: existing.order.coldEtaAtUtc,
+        coldDelayReason: existing.order.coldDelayReason,
+        hotReadyAtUtc: existing.order.hotReadyAtUtc,
+        hotReadyByStaffId: existing.order.hotReadyByStaffId,
+        hotReadyByStationId: existing.order.hotReadyByStationId,
+        hotEtaAtUtc: existing.order.hotEtaAtUtc,
+        hotDelayReason: existing.order.hotDelayReason,
+        openVarianceCount: existing.order.openVarianceCount,
         externalInvoiceRef: request.externalInvoiceRef,
         invoicePdfMediaId: request.invoicePdfMediaId,
         invoicePdfDownloadUrl: request.invoicePdfMediaId == null
@@ -4317,8 +4330,32 @@ class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
       ),
       lines: List<CateringOrderLine>.unmodifiable(lines),
       packItems: nextPackItems,
+      variances: existing.variances,
     );
     _cateringOrdersById[orderId] = updated;
+    if (existing.order.status != CateringOrderStatus.draft) {
+      final payload = <String, Object?>{
+        'orderId': updated.order.id,
+        'orderNumber': updated.order.orderNumber,
+        'clientName': updated.order.clientName,
+        'status': updated.order.status.wireValue,
+      };
+      broadcastTopicEvent(
+        topic: EventTopic.orders,
+        eventType: RealtimeEventTypes.orderMidFlightEdited,
+        payload: payload,
+      );
+      broadcastTopicEvent(
+        topic: EventTopic.packaging,
+        eventType: RealtimeEventTypes.orderMidFlightEdited,
+        payload: payload,
+      );
+      broadcastTopicEvent(
+        topic: EventTopic.alerts,
+        eventType: RealtimeEventTypes.alertOrderMidFlightEdited,
+        payload: payload,
+      );
+    }
     return updated;
   }
 
@@ -4500,6 +4537,7 @@ class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
       order: existing.order,
       lines: existing.lines,
       packItems: nextItems,
+      variances: existing.variances,
     );
     _cateringOrdersById[orderId] = updated;
     return updated;
@@ -4700,6 +4738,8 @@ class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
         fulfillmentType: existing.order.fulfillmentType,
         deliveryAddress: existing.order.deliveryAddress,
         handoffAtUtc: existing.order.handoffAtUtc,
+        handoffLocalDate: existing.order.handoffLocalDate ??
+            _formatUtcDate(existing.order.handoffAtUtc),
         coldReadyTargetAtUtc: existing.order.coldReadyTargetAtUtc,
         hotReadyTargetAtUtc: existing.order.hotReadyTargetAtUtc,
         coldReadyAtUtc: coldReadyAt,
@@ -4712,6 +4752,14 @@ class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
         hotReadyByStationId: hotReadyByStationId,
         hotEtaAtUtc: hotEtaAt,
         hotDelayReason: hotDelayReason,
+        packedAtUtc: existing.order.packedAtUtc,
+        packedByStaffId: existing.order.packedByStaffId,
+        packedStationId: existing.order.packedStationId,
+        packedContainerCount: existing.order.packedContainerCount,
+        packedHotContainers: existing.order.packedHotContainers,
+        packedColdContainers: existing.order.packedColdContainers,
+        packedDryContainers: existing.order.packedDryContainers,
+        openVarianceCount: existing.order.openVarianceCount,
         externalInvoiceRef: existing.order.externalInvoiceRef,
         invoicePdfMediaId: existing.order.invoicePdfMediaId,
         invoicePdfDownloadUrl: existing.order.invoicePdfDownloadUrl,
@@ -4726,6 +4774,7 @@ class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
       ),
       lines: existing.lines,
       packItems: existing.packItems,
+      variances: existing.variances,
     );
     _cateringOrdersById[orderId] = updated;
 
@@ -4760,6 +4809,643 @@ class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
       );
     }
 
+    return updated;
+  }
+
+  ({StaffMemberProfile profile, String? stationId}) _authorizePackagingActor({
+    required String token,
+    String? actingStaffToken,
+  }) {
+    StaffMemberProfile profile;
+    String? stationId;
+    if (token.startsWith(stationDeviceTokenPrefix)) {
+      final station = _requireStationDeviceToken(token);
+      if (actingStaffToken == null || actingStaffToken.trim().isEmpty) {
+        throw const ApiException(
+          statusCode: 403,
+          error: ApiError(
+            code: ApiErrorCodes.actingStaffRequired,
+            message: 'Station mutations require verified Staff Member PIN '
+                'attribution.',
+          ),
+        );
+      }
+      final actingRecord = _actingTokens[actingStaffToken];
+      if (actingRecord == null || actingRecord.stationId != station.id) {
+        throw const ApiException(
+          statusCode: 403,
+          error: ApiError(
+            code: ApiErrorCodes.actingStaffStationMismatch,
+            message: 'Acting Staff Member token is invalid for this Station.',
+          ),
+        );
+      }
+      profile = _accountsById[actingRecord.staffMemberId]!.profile;
+      stationId = station.id;
+    } else {
+      final record = _accessTokens[token];
+      final account =
+          record == null ? null : _accountsById[record.staffMemberId];
+      if (account == null || !account.profile.isActive) {
+        throw const ApiException(
+          statusCode: 401,
+          error: ApiError(
+            code: ApiErrorCodes.unauthenticated,
+            message: 'Invalid or expired access token.',
+          ),
+        );
+      }
+      profile = account.profile;
+    }
+
+    if (!profile.hasAnyRole(
+      const <StaffRole>{
+        StaffRole.admin,
+        StaffRole.manager,
+        StaffRole.packager,
+      },
+    )) {
+      throw const ApiException(
+        statusCode: 403,
+        error: ApiError(
+          code: ApiErrorCodes.forbidden,
+          message: 'Only Packager, Manager, or Admin Staff Members may '
+              'perform Packaging actions.',
+        ),
+      );
+    }
+    return (profile: profile, stationId: stationId);
+  }
+
+  @override
+  Future<CateringOrderDetail> resolvePackItem({
+    required String token,
+    required String orderId,
+    required String packItemId,
+    required ResolvePackItemRequest request,
+    String? actingStaffToken,
+  }) async {
+    final actor = _authorizePackagingActor(
+      token: token,
+      actingStaffToken: actingStaffToken,
+    );
+    final validationError = validateResolvePackItemRequest(request);
+    if (validationError != null) {
+      throw ApiException(
+        statusCode: 400,
+        error: ApiError(
+          code: validationError.code,
+          message: validationError.message,
+        ),
+      );
+    }
+
+    final existing = _cateringOrdersById[orderId];
+    if (existing == null) {
+      throw const ApiException(
+        statusCode: 404,
+        error: ApiError(
+          code: ApiErrorCodes.notFound,
+          message: 'Catering Order not found.',
+        ),
+      );
+    }
+    if (existing.order.status != CateringOrderStatus.scheduled &&
+        existing.order.status != CateringOrderStatus.inPrep) {
+      throw const ApiException(
+        statusCode: 409,
+        error: ApiError(
+          code: ApiErrorCodes.orderNotEditable,
+          message: 'Pack Items can only be resolved on scheduled or in_prep '
+              'Catering Orders.',
+        ),
+      );
+    }
+
+    final targetIndex =
+        existing.packItems.indexWhere((item) => item.id == packItemId);
+    if (targetIndex < 0) {
+      throw const ApiException(
+        statusCode: 404,
+        error: ApiError(
+          code: ApiErrorCodes.notFound,
+          message: 'Pack Item not found.',
+        ),
+      );
+    }
+    final targetItem = existing.packItems[targetIndex];
+    if (targetItem.status == PackItemStatus.removed) {
+      throw const ApiException(
+        statusCode: 409,
+        error: ApiError(
+          code: ApiErrorCodes.conflict,
+          message: 'Removed Pack Items must be acknowledged rather than '
+              'packed.',
+        ),
+      );
+    }
+
+    final nowUtc = fakeNowUtc.add(Duration(minutes: ++_tokenSequence));
+    final nextItems = List<PackItem>.of(existing.packItems);
+    nextItems[targetIndex] = PackItem(
+      id: targetItem.id,
+      sortOrder: targetItem.sortOrder,
+      sourceKey: targetItem.sourceKey,
+      componentName: targetItem.componentName,
+      zone: targetItem.zone,
+      prepHorizon: targetItem.prepHorizon,
+      quantity: targetItem.quantity,
+      unitLabel: targetItem.unitLabel,
+      labelTemplate: targetItem.labelTemplate,
+      packNotes: targetItem.packNotes,
+      dietaryTags: targetItem.dietaryTags,
+      lineSpecialInstructions: targetItem.lineSpecialInstructions,
+      status: request.status,
+      isAdHoc: targetItem.isAdHoc,
+      updatedByStaffId: actor.profile.id,
+      updatedByStationId: actor.stationId,
+      createdAtUtc: targetItem.createdAtUtc,
+      updatedAtUtc: nowUtc,
+    );
+
+    final nextVariances = List<CateringVariance>.of(existing.variances);
+    CateringVariance? createdVariance;
+    if (request.status == PackItemStatus.packed) {
+      for (var i = 0; i < nextVariances.length; i++) {
+        final v = nextVariances[i];
+        if (v.packItemId == packItemId &&
+            (v.status == VarianceStatus.open ||
+                v.status == VarianceStatus.acknowledged)) {
+          nextVariances[i] = CateringVariance(
+            id: v.id,
+            cateringOrderId: v.cateringOrderId,
+            packItemId: v.packItemId,
+            packItemComponentName: v.packItemComponentName,
+            varianceType: v.varianceType,
+            reason: v.reason,
+            substitutionNote: v.substitutionNote,
+            staffMemberId: v.staffMemberId,
+            staffMemberName: v.staffMemberName,
+            stationId: v.stationId,
+            status: VarianceStatus.resolved,
+            resolvedByStaffId: actor.profile.id,
+            resolvedByStaffName: actor.profile.displayName,
+            resolvedAtUtc: nowUtc,
+            resolutionNote:
+                'Auto-closed when Pack Item was re-resolved to packed.',
+            createdAtUtc: v.createdAtUtc,
+            updatedAtUtc: nowUtc,
+          );
+        }
+      }
+    } else {
+      for (var i = 0; i < nextVariances.length; i++) {
+        final v = nextVariances[i];
+        if (v.packItemId == packItemId &&
+            (v.status == VarianceStatus.open ||
+                v.status == VarianceStatus.acknowledged)) {
+          nextVariances[i] = CateringVariance(
+            id: v.id,
+            cateringOrderId: v.cateringOrderId,
+            packItemId: v.packItemId,
+            packItemComponentName: v.packItemComponentName,
+            varianceType: v.varianceType,
+            reason: v.reason,
+            substitutionNote: v.substitutionNote,
+            staffMemberId: v.staffMemberId,
+            staffMemberName: v.staffMemberName,
+            stationId: v.stationId,
+            status: VarianceStatus.resolved,
+            resolvedByStaffId: actor.profile.id,
+            resolvedByStaffName: actor.profile.displayName,
+            resolvedAtUtc: nowUtc,
+            resolutionNote: 'Superseded by updated Pack Item resolution.',
+            createdAtUtc: v.createdAtUtc,
+            updatedAtUtc: nowUtc,
+          );
+        }
+      }
+      createdVariance = CateringVariance(
+        id: 'variance-${++_tokenSequence}',
+        cateringOrderId: orderId,
+        packItemId: packItemId,
+        packItemComponentName: targetItem.componentName,
+        varianceType: VarianceType.fromPackItemStatus(request.status)!,
+        reason: request.reason!.trim(),
+        substitutionNote: _trimOrNull(request.substitutionNote),
+        staffMemberId: actor.profile.id,
+        staffMemberName: actor.profile.displayName,
+        stationId: actor.stationId,
+        status: VarianceStatus.open,
+        createdAtUtc: nowUtc,
+        updatedAtUtc: nowUtc,
+      );
+      nextVariances.add(createdVariance);
+    }
+
+    final nextStatus = existing.order.status == CateringOrderStatus.scheduled
+        ? CateringOrderStatus.inPrep
+        : existing.order.status;
+    final openVarianceCount =
+        nextVariances.where((v) => v.status == VarianceStatus.open).length;
+
+    final updated = CateringOrderDetail(
+      order: CateringOrderSummary(
+        id: existing.order.id,
+        orderNumber: existing.order.orderNumber,
+        status: nextStatus,
+        clientName: existing.order.clientName,
+        clientContactName: existing.order.clientContactName,
+        clientPhone: existing.order.clientPhone,
+        fulfillmentType: existing.order.fulfillmentType,
+        deliveryAddress: existing.order.deliveryAddress,
+        handoffAtUtc: existing.order.handoffAtUtc,
+        handoffLocalDate: existing.order.handoffLocalDate ??
+            _formatUtcDate(existing.order.handoffAtUtc),
+        coldReadyTargetAtUtc: existing.order.coldReadyTargetAtUtc,
+        hotReadyTargetAtUtc: existing.order.hotReadyTargetAtUtc,
+        coldReadyAtUtc: existing.order.coldReadyAtUtc,
+        coldReadyByStaffId: existing.order.coldReadyByStaffId,
+        coldReadyByStationId: existing.order.coldReadyByStationId,
+        coldEtaAtUtc: existing.order.coldEtaAtUtc,
+        coldDelayReason: existing.order.coldDelayReason,
+        hotReadyAtUtc: existing.order.hotReadyAtUtc,
+        hotReadyByStaffId: existing.order.hotReadyByStaffId,
+        hotReadyByStationId: existing.order.hotReadyByStationId,
+        hotEtaAtUtc: existing.order.hotEtaAtUtc,
+        hotDelayReason: existing.order.hotDelayReason,
+        packedAtUtc: existing.order.packedAtUtc,
+        packedByStaffId: existing.order.packedByStaffId,
+        packedStationId: existing.order.packedStationId,
+        packedContainerCount: existing.order.packedContainerCount,
+        packedHotContainers: existing.order.packedHotContainers,
+        packedColdContainers: existing.order.packedColdContainers,
+        packedDryContainers: existing.order.packedDryContainers,
+        openVarianceCount: openVarianceCount,
+        externalInvoiceRef: existing.order.externalInvoiceRef,
+        invoicePdfMediaId: existing.order.invoicePdfMediaId,
+        invoicePdfDownloadUrl: existing.order.invoicePdfDownloadUrl,
+        dietaryTags: existing.order.dietaryTags,
+        specialInstructions: existing.order.specialInstructions,
+        lineCount: existing.lines.length,
+        packItemCount: nextItems.length,
+        cancelledAtUtc: existing.order.cancelledAtUtc,
+        cancellationReason: existing.order.cancellationReason,
+        createdAtUtc: existing.order.createdAtUtc,
+        updatedAtUtc: nowUtc,
+      ),
+      lines: existing.lines,
+      packItems: nextItems,
+      variances: nextVariances,
+    );
+    _cateringOrdersById[orderId] = updated;
+
+    final payload = <String, Object?>{
+      'orderId': orderId,
+      'packItemId': packItemId,
+      'status': request.status.wireValue,
+    };
+    broadcastTopicEvent(
+      topic: EventTopic.packaging,
+      eventType: RealtimeEventTypes.packItemUpdated,
+      payload: payload,
+    );
+    broadcastTopicEvent(
+      topic: EventTopic.orders,
+      eventType: RealtimeEventTypes.packItemUpdated,
+      payload: payload,
+    );
+    if (createdVariance != null) {
+      final vPayload = <String, Object?>{
+        'orderId': orderId,
+        'varianceId': createdVariance.id,
+        'packItemId': packItemId,
+        'varianceType': createdVariance.varianceType.wireValue,
+        'reason': createdVariance.reason,
+      };
+      broadcastTopicEvent(
+        topic: EventTopic.packaging,
+        eventType: RealtimeEventTypes.varianceCreated,
+        payload: vPayload,
+      );
+      broadcastTopicEvent(
+        topic: EventTopic.orders,
+        eventType: RealtimeEventTypes.varianceCreated,
+        payload: vPayload,
+      );
+      broadcastTopicEvent(
+        topic: EventTopic.alerts,
+        eventType: RealtimeEventTypes.alertVarianceCreated,
+        payload: vPayload,
+      );
+    }
+
+    return updated;
+  }
+
+  @override
+  Future<List<CateringVariance>> listOrderVariances({
+    required String accessToken,
+    required String orderId,
+  }) async {
+    _requireIndividualRoleAccessToken(
+      accessToken,
+      const <StaffRole>{StaffRole.admin, StaffRole.manager},
+    );
+    final existing = _cateringOrdersById[orderId];
+    if (existing == null) {
+      throw const ApiException(
+        statusCode: 404,
+        error: ApiError(
+          code: ApiErrorCodes.notFound,
+          message: 'Catering Order not found.',
+        ),
+      );
+    }
+    return List<CateringVariance>.unmodifiable(existing.variances);
+  }
+
+  @override
+  Future<CateringVariance> updateOrderVariance({
+    required String accessToken,
+    required String orderId,
+    required String varianceId,
+    required UpdateVarianceRequest request,
+  }) async {
+    final account = _requireIndividualRoleAccessToken(
+      accessToken,
+      const <StaffRole>{StaffRole.admin, StaffRole.manager},
+    );
+    final validationError = validateUpdateVarianceRequest(request);
+    if (validationError != null) {
+      throw ApiException(
+        statusCode: 400,
+        error: ApiError(
+          code: validationError.code,
+          message: validationError.message,
+        ),
+      );
+    }
+    final existing = _cateringOrdersById[orderId];
+    if (existing == null) {
+      throw const ApiException(
+        statusCode: 404,
+        error: ApiError(
+          code: ApiErrorCodes.notFound,
+          message: 'Catering Order not found.',
+        ),
+      );
+    }
+    final idx = existing.variances.indexWhere((v) => v.id == varianceId);
+    if (idx < 0) {
+      throw const ApiException(
+        statusCode: 404,
+        error: ApiError(
+          code: ApiErrorCodes.notFound,
+          message: 'Variance not found.',
+        ),
+      );
+    }
+    final nowUtc = fakeNowUtc.add(Duration(minutes: ++_tokenSequence));
+    final v = existing.variances[idx];
+    final updatedVariance = CateringVariance(
+      id: v.id,
+      cateringOrderId: v.cateringOrderId,
+      packItemId: v.packItemId,
+      packItemComponentName: v.packItemComponentName,
+      varianceType: v.varianceType,
+      reason: v.reason,
+      substitutionNote: v.substitutionNote,
+      staffMemberId: v.staffMemberId,
+      staffMemberName: v.staffMemberName,
+      stationId: v.stationId,
+      status: request.status,
+      resolvedByStaffId: account.profile.id,
+      resolvedByStaffName: account.profile.displayName,
+      resolvedAtUtc: request.status == VarianceStatus.resolved ? nowUtc : null,
+      resolutionNote: _trimOrNull(request.resolutionNote),
+      createdAtUtc: v.createdAtUtc,
+      updatedAtUtc: nowUtc,
+    );
+    final nextVariances = List<CateringVariance>.of(existing.variances);
+    nextVariances[idx] = updatedVariance;
+    final openVarianceCount = nextVariances
+        .where((item) => item.status == VarianceStatus.open)
+        .length;
+    _cateringOrdersById[orderId] = CateringOrderDetail(
+      order: CateringOrderSummary(
+        id: existing.order.id,
+        orderNumber: existing.order.orderNumber,
+        status: existing.order.status,
+        clientName: existing.order.clientName,
+        clientContactName: existing.order.clientContactName,
+        clientPhone: existing.order.clientPhone,
+        fulfillmentType: existing.order.fulfillmentType,
+        deliveryAddress: existing.order.deliveryAddress,
+        handoffAtUtc: existing.order.handoffAtUtc,
+        handoffLocalDate: existing.order.handoffLocalDate ??
+            _formatUtcDate(existing.order.handoffAtUtc),
+        coldReadyTargetAtUtc: existing.order.coldReadyTargetAtUtc,
+        hotReadyTargetAtUtc: existing.order.hotReadyTargetAtUtc,
+        coldReadyAtUtc: existing.order.coldReadyAtUtc,
+        coldReadyByStaffId: existing.order.coldReadyByStaffId,
+        coldReadyByStationId: existing.order.coldReadyByStationId,
+        coldEtaAtUtc: existing.order.coldEtaAtUtc,
+        coldDelayReason: existing.order.coldDelayReason,
+        hotReadyAtUtc: existing.order.hotReadyAtUtc,
+        hotReadyByStaffId: existing.order.hotReadyByStaffId,
+        hotReadyByStationId: existing.order.hotReadyByStationId,
+        hotEtaAtUtc: existing.order.hotEtaAtUtc,
+        hotDelayReason: existing.order.hotDelayReason,
+        packedAtUtc: existing.order.packedAtUtc,
+        packedByStaffId: existing.order.packedByStaffId,
+        packedStationId: existing.order.packedStationId,
+        packedContainerCount: existing.order.packedContainerCount,
+        packedHotContainers: existing.order.packedHotContainers,
+        packedColdContainers: existing.order.packedColdContainers,
+        packedDryContainers: existing.order.packedDryContainers,
+        openVarianceCount: openVarianceCount,
+        externalInvoiceRef: existing.order.externalInvoiceRef,
+        invoicePdfMediaId: existing.order.invoicePdfMediaId,
+        invoicePdfDownloadUrl: existing.order.invoicePdfDownloadUrl,
+        dietaryTags: existing.order.dietaryTags,
+        specialInstructions: existing.order.specialInstructions,
+        lineCount: existing.lines.length,
+        packItemCount: existing.packItems.length,
+        cancelledAtUtc: existing.order.cancelledAtUtc,
+        cancellationReason: existing.order.cancellationReason,
+        createdAtUtc: existing.order.createdAtUtc,
+        updatedAtUtc: nowUtc,
+      ),
+      lines: existing.lines,
+      packItems: existing.packItems,
+      variances: nextVariances,
+    );
+
+    final payload = <String, Object?>{
+      'orderId': orderId,
+      'varianceId': varianceId,
+      'status': request.status.wireValue,
+    };
+    broadcastTopicEvent(
+      topic: EventTopic.orders,
+      eventType: RealtimeEventTypes.varianceResolved,
+      payload: payload,
+    );
+    broadcastTopicEvent(
+      topic: EventTopic.packaging,
+      eventType: RealtimeEventTypes.varianceResolved,
+      payload: payload,
+    );
+    return updatedVariance;
+  }
+
+  @override
+  Future<CateringOrderDetail> markOrderPacked({
+    required String token,
+    required String orderId,
+    required MarkOrderPackedRequest request,
+    String? actingStaffToken,
+  }) async {
+    final actor = _authorizePackagingActor(
+      token: token,
+      actingStaffToken: actingStaffToken,
+    );
+    final validationError = validateMarkOrderPackedRequest(request);
+    if (validationError != null) {
+      throw ApiException(
+        statusCode: 400,
+        error: ApiError(
+          code: validationError.code,
+          message: validationError.message,
+        ),
+      );
+    }
+
+    final existing = _cateringOrdersById[orderId];
+    if (existing == null) {
+      throw const ApiException(
+        statusCode: 404,
+        error: ApiError(
+          code: ApiErrorCodes.notFound,
+          message: 'Catering Order not found.',
+        ),
+      );
+    }
+    if (existing.order.status != CateringOrderStatus.scheduled &&
+        existing.order.status != CateringOrderStatus.inPrep) {
+      throw const ApiException(
+        statusCode: 409,
+        error: ApiError(
+          code: ApiErrorCodes.orderNotEditable,
+          message: 'Only scheduled or in_prep Catering Orders can be marked '
+              'packed.',
+        ),
+      );
+    }
+
+    final unresolvedCount = existing.packItems
+        .where(
+          (item) =>
+              item.status == PackItemStatus.pending ||
+              item.status == PackItemStatus.needsUpdate,
+        )
+        .length;
+    if (unresolvedCount > 0) {
+      throw ApiException(
+        statusCode: 409,
+        error: ApiError(
+          code: ApiErrorCodes.packItemsUnresolved,
+          message: 'Cannot mark Catering Order as packed while '
+              '$unresolvedCount Pack Item(s) remain pending or need update.',
+        ),
+      );
+    }
+    final unackedCount = existing.packItems
+        .where(
+          (item) =>
+              item.status == PackItemStatus.removed &&
+              !item.removedAcknowledged,
+        )
+        .length;
+    if (unackedCount > 0) {
+      throw ApiException(
+        statusCode: 409,
+        error: ApiError(
+          code: ApiErrorCodes.removedItemsUnacknowledged,
+          message: 'Cannot mark Catering Order as packed while $unackedCount '
+              'removed Pack Item(s) remain unacknowledged.',
+        ),
+      );
+    }
+
+    final nowUtc = fakeNowUtc.add(Duration(minutes: ++_tokenSequence));
+    final updated = CateringOrderDetail(
+      order: CateringOrderSummary(
+        id: existing.order.id,
+        orderNumber: existing.order.orderNumber,
+        status: CateringOrderStatus.packed,
+        clientName: existing.order.clientName,
+        clientContactName: existing.order.clientContactName,
+        clientPhone: existing.order.clientPhone,
+        fulfillmentType: existing.order.fulfillmentType,
+        deliveryAddress: existing.order.deliveryAddress,
+        handoffAtUtc: existing.order.handoffAtUtc,
+        handoffLocalDate: existing.order.handoffLocalDate ??
+            _formatUtcDate(existing.order.handoffAtUtc),
+        coldReadyTargetAtUtc: existing.order.coldReadyTargetAtUtc,
+        hotReadyTargetAtUtc: existing.order.hotReadyTargetAtUtc,
+        coldReadyAtUtc: existing.order.coldReadyAtUtc,
+        coldReadyByStaffId: existing.order.coldReadyByStaffId,
+        coldReadyByStationId: existing.order.coldReadyByStationId,
+        coldEtaAtUtc: existing.order.coldEtaAtUtc,
+        coldDelayReason: existing.order.coldDelayReason,
+        hotReadyAtUtc: existing.order.hotReadyAtUtc,
+        hotReadyByStaffId: existing.order.hotReadyByStaffId,
+        hotReadyByStationId: existing.order.hotReadyByStationId,
+        hotEtaAtUtc: existing.order.hotEtaAtUtc,
+        hotDelayReason: existing.order.hotDelayReason,
+        packedAtUtc: nowUtc,
+        packedByStaffId: actor.profile.id,
+        packedStationId: actor.stationId,
+        packedContainerCount: request.containerCount,
+        packedHotContainers: request.hotContainers,
+        packedColdContainers: request.coldContainers,
+        packedDryContainers: request.dryContainers,
+        openVarianceCount: existing.order.openVarianceCount,
+        externalInvoiceRef: existing.order.externalInvoiceRef,
+        invoicePdfMediaId: existing.order.invoicePdfMediaId,
+        invoicePdfDownloadUrl: existing.order.invoicePdfDownloadUrl,
+        dietaryTags: existing.order.dietaryTags,
+        specialInstructions: existing.order.specialInstructions,
+        lineCount: existing.lines.length,
+        packItemCount: existing.packItems.length,
+        cancelledAtUtc: existing.order.cancelledAtUtc,
+        cancellationReason: existing.order.cancellationReason,
+        createdAtUtc: existing.order.createdAtUtc,
+        updatedAtUtc: nowUtc,
+      ),
+      lines: existing.lines,
+      packItems: existing.packItems,
+      variances: existing.variances,
+    );
+    _cateringOrdersById[orderId] = updated;
+
+    final payload = <String, Object?>{
+      'orderId': orderId,
+      'orderNumber': updated.order.orderNumber,
+      'packedContainerCount': request.containerCount,
+    };
+    broadcastTopicEvent(
+      topic: EventTopic.orders,
+      eventType: RealtimeEventTypes.orderPacked,
+      payload: payload,
+    );
+    broadcastTopicEvent(
+      topic: EventTopic.packaging,
+      eventType: RealtimeEventTypes.orderPacked,
+      payload: payload,
+    );
     return updated;
   }
 
