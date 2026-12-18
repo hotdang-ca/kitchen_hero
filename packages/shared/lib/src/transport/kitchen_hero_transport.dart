@@ -3,6 +3,7 @@ import 'package:kitchen_hero_shared/src/contracts/checklist_run_contracts.dart';
 import 'package:kitchen_hero_shared/src/contracts/checklist_template_contracts.dart';
 import 'package:kitchen_hero_shared/src/contracts/health_contracts.dart';
 import 'package:kitchen_hero_shared/src/contracts/media_contracts.dart';
+import 'package:kitchen_hero_shared/src/contracts/menu_catalog_contracts.dart';
 import 'package:kitchen_hero_shared/src/contracts/realtime_contracts.dart';
 import 'package:kitchen_hero_shared/src/contracts/staff_contracts.dart';
 import 'package:kitchen_hero_shared/src/contracts/station_contracts.dart';
@@ -256,6 +257,49 @@ abstract interface class KitchenHeroTransport {
     required String itemId,
     required String photoId,
     String? actingStaffToken,
+  });
+
+  /// Lists catering Menu Items and their attached Pack Rules (individual
+  /// Admin or Manager session required).
+  Future<List<MenuItem>> listMenuItems({
+    required String accessToken,
+    bool includeInactive = false,
+  });
+
+  /// Fetches a single catering Menu Item by ID (individual Admin or Manager
+  /// session required).
+  Future<MenuItem> fetchMenuItem({
+    required String accessToken,
+    required String menuItemId,
+  });
+
+  /// Creates a new catering Menu Item with attached Pack Rules (individual
+  /// Admin session required).
+  Future<MenuItem> createMenuItem({
+    required String accessToken,
+    required CreateMenuItemRequest request,
+  });
+
+  /// Updates a catering Menu Item and replaces/reorders its Pack Rules
+  /// transactionally (individual Admin session required).
+  Future<MenuItem> updateMenuItem({
+    required String accessToken,
+    required String menuItemId,
+    required UpdateMenuItemRequest request,
+  });
+
+  /// Deactivates (archives) a catering Menu Item (individual Admin session
+  /// required).
+  Future<MenuItem> deactivateMenuItem({
+    required String accessToken,
+    required String menuItemId,
+  });
+
+  /// Reactivates an archived catering Menu Item (individual Admin session
+  /// required).
+  Future<MenuItem> reactivateMenuItem({
+    required String accessToken,
+    required String menuItemId,
   });
 
   void dispose();

@@ -5,6 +5,7 @@ import 'package:kitchen_hero_api/src/auth/auth_service.dart';
 import 'package:kitchen_hero_api/src/auth/jwt_token_service.dart';
 import 'package:kitchen_hero_api/src/auth/opaque_token_generator.dart';
 import 'package:kitchen_hero_api/src/auth/password_hasher.dart';
+import 'package:kitchen_hero_api/src/catering/menu_catalog_service.dart';
 import 'package:kitchen_hero_api/src/checklists/checklist_run_scheduler.dart';
 import 'package:kitchen_hero_api/src/checklists/checklist_run_service.dart';
 import 'package:kitchen_hero_api/src/checklists/checklist_template_service.dart';
@@ -38,6 +39,7 @@ class ApiDependencies {
     required this.checklistTemplateService,
     required this.checklistRunService,
     required this.checklistRunScheduler,
+    required this.menuCatalogService,
     required this.objectStorage,
     required this.mediaService,
     required this.healthService,
@@ -59,6 +61,7 @@ class ApiDependencies {
   final ChecklistTemplateService checklistTemplateService;
   final ChecklistRunService checklistRunService;
   final ChecklistRunScheduler checklistRunScheduler;
+  final MenuCatalogService menuCatalogService;
   final ObjectStorageClient objectStorage;
   final MediaService mediaService;
   final HealthService healthService;
@@ -144,6 +147,10 @@ class ApiDependencies {
           checklistRunService.generateScheduledRunForTemplateIfEligible,
       clock: resolvedClock,
     );
+    final menuCatalogService = MenuCatalogService(
+      pool: pool,
+      clock: resolvedClock,
+    );
     final objectStorage = ObjectStorageClient.fromConfig(config.objectStorage);
     final mediaService = MediaService(
       pool: pool,
@@ -192,6 +199,7 @@ class ApiDependencies {
       checklistTemplateService: checklistTemplateService,
       checklistRunService: checklistRunService,
       checklistRunScheduler: checklistRunScheduler,
+      menuCatalogService: menuCatalogService,
       objectStorage: objectStorage,
       mediaService: mediaService,
       healthService: healthService,

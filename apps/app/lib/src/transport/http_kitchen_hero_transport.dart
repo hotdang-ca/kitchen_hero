@@ -617,6 +617,89 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
   }
 
   @override
+  Future<List<MenuItem>> listMenuItems({
+    required String accessToken,
+    bool includeInactive = false,
+  }) async {
+    final path =
+        includeInactive ? '$menuItemsPath?includeInactive=true' : menuItemsPath;
+    final json = await _sendJson(
+      method: 'GET',
+      path: path,
+      accessToken: accessToken,
+    );
+    return MenuItemListResponse.fromJson(json).menuItems;
+  }
+
+  @override
+  Future<MenuItem> fetchMenuItem({
+    required String accessToken,
+    required String menuItemId,
+  }) async {
+    final json = await _sendJson(
+      method: 'GET',
+      path: menuItemPath(menuItemId),
+      accessToken: accessToken,
+    );
+    return MenuItem.fromJson(json);
+  }
+
+  @override
+  Future<MenuItem> createMenuItem({
+    required String accessToken,
+    required CreateMenuItemRequest request,
+  }) async {
+    final json = await _sendJson(
+      method: 'POST',
+      path: menuItemsPath,
+      body: request.toJson(),
+      accessToken: accessToken,
+    );
+    return MenuItem.fromJson(json);
+  }
+
+  @override
+  Future<MenuItem> updateMenuItem({
+    required String accessToken,
+    required String menuItemId,
+    required UpdateMenuItemRequest request,
+  }) async {
+    final json = await _sendJson(
+      method: 'PUT',
+      path: menuItemPath(menuItemId),
+      body: request.toJson(),
+      accessToken: accessToken,
+    );
+    return MenuItem.fromJson(json);
+  }
+
+  @override
+  Future<MenuItem> deactivateMenuItem({
+    required String accessToken,
+    required String menuItemId,
+  }) async {
+    final json = await _sendJson(
+      method: 'POST',
+      path: menuItemDeactivatePath(menuItemId),
+      accessToken: accessToken,
+    );
+    return MenuItem.fromJson(json);
+  }
+
+  @override
+  Future<MenuItem> reactivateMenuItem({
+    required String accessToken,
+    required String menuItemId,
+  }) async {
+    final json = await _sendJson(
+      method: 'POST',
+      path: menuItemReactivatePath(menuItemId),
+      accessToken: accessToken,
+    );
+    return MenuItem.fromJson(json);
+  }
+
+  @override
   void dispose() {
     if (_ownsClient) {
       _httpClient.close();

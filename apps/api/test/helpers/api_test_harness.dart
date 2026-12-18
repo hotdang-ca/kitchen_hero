@@ -28,6 +28,14 @@ import '../../routes/api/v1/auth/login.dart' as auth_login_route;
 import '../../routes/api/v1/auth/logout.dart' as auth_logout_route;
 import '../../routes/api/v1/auth/me.dart' as auth_me_route;
 import '../../routes/api/v1/auth/refresh.dart' as auth_refresh_route;
+import '../../routes/api/v1/catering/menu_items/[id]/deactivate.dart'
+    as catering_menu_item_deactivate_route;
+import '../../routes/api/v1/catering/menu_items/[id]/index.dart'
+    as catering_menu_item_by_id_route;
+import '../../routes/api/v1/catering/menu_items/[id]/reactivate.dart'
+    as catering_menu_item_reactivate_route;
+import '../../routes/api/v1/catering/menu_items/index.dart'
+    as catering_menu_items_route;
 import '../../routes/api/v1/checklists/runs/[id]/events.dart'
     as checklist_run_events_route;
 import '../../routes/api/v1/checklists/runs/[id]/index.dart'
@@ -194,6 +202,22 @@ class ApiTestHarness {
     'api/v1/auth/refresh.dart': (
       path: '/api/v1/auth/refresh',
       handler: auth_refresh_route.onRequest,
+    ),
+    'api/v1/catering/menu_items/index.dart': (
+      path: '/api/v1/catering/menu_items',
+      handler: catering_menu_items_route.onRequest,
+    ),
+    'api/v1/catering/menu_items/[id]/index.dart': (
+      path: '/api/v1/catering/menu_items/<id>',
+      handler: catering_menu_item_by_id_route.onRequest,
+    ),
+    'api/v1/catering/menu_items/[id]/deactivate.dart': (
+      path: '/api/v1/catering/menu_items/<id>/deactivate',
+      handler: catering_menu_item_deactivate_route.onRequest,
+    ),
+    'api/v1/catering/menu_items/[id]/reactivate.dart': (
+      path: '/api/v1/catering/menu_items/<id>/reactivate',
+      handler: catering_menu_item_reactivate_route.onRequest,
     ),
     'api/v1/checklists/runs/index.dart': (
       path: '/api/v1/checklists/runs',

@@ -274,6 +274,7 @@ class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
   final Map<String, _FakeMediaRecord> _mediaById = <String, _FakeMediaRecord>{};
   final Map<String, ChecklistTemplate> _templatesById =
       <String, ChecklistTemplate>{};
+  final Map<String, MenuItem> _menuItemsById = <String, MenuItem>{};
   final Map<String, ChecklistRunDetail> _runsById =
       <String, ChecklistRunDetail>{};
   final Map<String, List<ChecklistItemEvent>> _runEventsByRunId =
@@ -287,6 +288,8 @@ class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
   int _mediaSequence = 0;
   int _templateSequence = 0;
   int _templateItemSequence = 0;
+  int _menuItemSequence = 0;
+  int _packRuleSequence = 0;
   int _runSequence = 0;
   int _runItemSequence = 0;
   int _eventSequence = 0;
@@ -3362,6 +3365,232 @@ class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
     } else {
       await fetchCurrentIdentity(accessToken: token);
     }
+  }
+
+  @override
+  Future<List<MenuItem>> listMenuItems({
+    required String accessToken,
+    bool includeInactive = false,
+  }) async {
+    _requireIndividualRoleAccessToken(
+      accessToken,
+      const <StaffRole>{StaffRole.admin, StaffRole.manager},
+    );
+    final items = _menuItemsById.values
+        .where((item) => includeInactive || item.isActive)
+        .toList()
+      ..sort((a, b) {
+        if (a.isActive != b.isActive) return a.isActive ? -1 : 1;
+        final nameCmp = a.name.toLowerCase().compareTo(b.name.toLowerCase());
+        return nameCmp != 0 ? nameCmp : a.id.compareTo(b.id);
+      });
+    return items;
+  }
+
+  @override
+  Future<MenuItem> fetchMenuItem({
+    required String accessToken,
+    required String menuItemId,
+  }) async {
+    _requireIndividualRoleAccessToken(
+      accessToken,
+      const <StaffRole>{StaffRole.admin, StaffRole.manager},
+    );
+    final item = _menuItemsById[menuItemId];
+    if (item == null) {
+      throw const ApiException(
+        statusCode: 404,
+        error: ApiError(
+          code: ApiErrorCodes.notFound,
+          message: 'Menu Item not found.',
+        ),
+      );
+    }
+    return item;
+  }
+
+  @override
+  Future<MenuItem> createMenuItem({
+    required String accessToken,
+    required CreateMenuItemRequest request,
+  }) async {
+    _requireAdminAccessToken(accessToken);
+    _validateMenuItemOrThrow(
+      name: request.name,
+      packRules: request.packRules,
+      defaultColdLeadMinutes: request.defaultColdLeadMinutes,
+      defaultHotLeadMinutes: request.defaultHotLeadMinutes,
+    );
+
+    final id = 'menu-item-${++_menuItemSequence}';
+    final nowUtc = fakeNowUtc.add(Duration(minutes: _menuItemSequence));
+    final rules = <PackRule>[
+      for (var i = 0; i < request.packRules.length; i++)
+        _buildFakePackRule(request.packRules[i], sortOrder: i),
+    ];
+    final created = MenuItem(
+      id: id,
+      name: request.name.trim(),
+      skuOrInvoiceCode: _trimOrNull(request.skuOrInvoiceCode),
+      category: _trimOrNull(request.category),
+      defaultColdLeadMinutes: request.defaultColdLeadMinutes,
+      defaultHotLeadMinutes: request.defaultHotLeadMinutes,
+      isActive: true,
+      packRules: rules,
+      createdAtUtc: nowUtc,
+      updatedAtUtc: nowUtc,
+    );
+    _menuItemsById[id] = created;
+    return created;
+  }
+
+  @override
+  Future<MenuItem> updateMenuItem({
+    required String accessToken,
+    required String menuItemId,
+    required UpdateMenuItemRequest request,
+  }) async {
+    _requireAdminAccessToken(accessToken);
+    final existing = _menuItemsById[menuItemId];
+    if (existing == null) {
+      throw const ApiException(
+        statusCode: 404,
+        error: ApiError(
+          code: ApiErrorCodes.notFound,
+          message: 'Menu Item not found.',
+        ),
+      );
+    }
+    _validateMenuItemOrThrow(
+      name: request.name,
+      packRules: request.packRules,
+      defaultColdLeadMinutes: request.defaultColdLeadMinutes,
+      defaultHotLeadMinutes: request.defaultHotLeadMinutes,
+    );
+
+    final nowUtc = fakeNowUtc.add(Duration(minutes: ++_tokenSequence));
+    final rules = <PackRule>[
+      for (var i = 0; i < request.packRules.length; i++)
+        _buildFakePackRule(request.packRules[i], sortOrder: i),
+    ];
+    final updated = MenuItem(
+      id: existing.id,
+      name: request.name.trim(),
+      skuOrInvoiceCode: _trimOrNull(request.skuOrInvoiceCode),
+      category: _trimOrNull(request.category),
+      defaultColdLeadMinutes: request.defaultColdLeadMinutes,
+      defaultHotLeadMinutes: request.defaultHotLeadMinutes,
+      isActive: existing.isActive,
+      packRules: rules,
+      createdAtUtc: existing.createdAtUtc,
+      updatedAtUtc: nowUtc,
+    );
+    _menuItemsById[menuItemId] = updated;
+    return updated;
+  }
+
+  @override
+  Future<MenuItem> deactivateMenuItem({
+    required String accessToken,
+    required String menuItemId,
+  }) async {
+    return _setFakeMenuItemActive(
+      accessToken: accessToken,
+      menuItemId: menuItemId,
+      isActive: false,
+    );
+  }
+
+  @override
+  Future<MenuItem> reactivateMenuItem({
+    required String accessToken,
+    required String menuItemId,
+  }) async {
+    return _setFakeMenuItemActive(
+      accessToken: accessToken,
+      menuItemId: menuItemId,
+      isActive: true,
+    );
+  }
+
+  Future<MenuItem> _setFakeMenuItemActive({
+    required String accessToken,
+    required String menuItemId,
+    required bool isActive,
+  }) async {
+    _requireAdminAccessToken(accessToken);
+    final existing = _menuItemsById[menuItemId];
+    if (existing == null) {
+      throw const ApiException(
+        statusCode: 404,
+        error: ApiError(
+          code: ApiErrorCodes.notFound,
+          message: 'Menu Item not found.',
+        ),
+      );
+    }
+    final updated = MenuItem(
+      id: existing.id,
+      name: existing.name,
+      skuOrInvoiceCode: existing.skuOrInvoiceCode,
+      category: existing.category,
+      defaultColdLeadMinutes: existing.defaultColdLeadMinutes,
+      defaultHotLeadMinutes: existing.defaultHotLeadMinutes,
+      isActive: isActive,
+      packRules: existing.packRules,
+      createdAtUtc: existing.createdAtUtc,
+      updatedAtUtc: fakeNowUtc.add(Duration(minutes: ++_tokenSequence)),
+    );
+    _menuItemsById[menuItemId] = updated;
+    return updated;
+  }
+
+  PackRule _buildFakePackRule(PackRuleInput input, {required int sortOrder}) {
+    return PackRule(
+      id: 'pack-rule-${++_packRuleSequence}',
+      sortOrder: sortOrder,
+      componentName: input.componentName.trim(),
+      zone: input.zone,
+      prepHorizon: input.prepHorizon,
+      quantityMode: input.quantityMode,
+      quantity: input.quantity,
+      ratioDivisor: input.ratioDivisor,
+      weightPerUnit: input.weightPerUnit,
+      unitLabel: input.unitLabel.trim(),
+      labelTemplate: _trimOrNull(input.labelTemplate),
+      packNotes: _trimOrNull(input.packNotes),
+    );
+  }
+
+  void _validateMenuItemOrThrow({
+    required String name,
+    required List<PackRuleInput> packRules,
+    int? defaultColdLeadMinutes,
+    int? defaultHotLeadMinutes,
+  }) {
+    final validation = validateMenuItemInputDetailed(
+      name: name,
+      packRules: packRules,
+      defaultColdLeadMinutes: defaultColdLeadMinutes,
+      defaultHotLeadMinutes: defaultHotLeadMinutes,
+    );
+    if (validation != null) {
+      throw ApiException(
+        statusCode: 400,
+        error: ApiError(
+          code: validation.isPackRuleError
+              ? ApiErrorCodes.invalidPackRule
+              : ApiErrorCodes.validationError,
+          message: validation.message,
+        ),
+      );
+    }
+  }
+
+  String? _trimOrNull(String? value) {
+    if (value == null) return null;
+    final trimmed = value.trim();
+    return trimmed.isEmpty ? null : trimmed;
   }
 
   @override

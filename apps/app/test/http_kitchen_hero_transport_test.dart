@@ -1519,5 +1519,151 @@ void main() {
 
       transport.dispose();
     });
+
+    test('calls Menu Item catalog CRUD, archive, and reactivate endpoints',
+        () async {
+      final now = DateTime.utc(2026, 12, 17, 14);
+      const rule = PackRule(
+        id: 'rule-1',
+        sortOrder: 0,
+        componentName: 'Cutlery Set',
+        zone: PackZone.dry,
+        prepHorizon: PackPrepHorizon.advance,
+        quantityMode: PackQuantityMode.weightPerUnit,
+        weightPerUnit: 18,
+        unitLabel: 'g',
+      );
+      final menuItem = MenuItem(
+        id: 'item-1',
+        name: 'Bison Stew Buffet',
+        skuOrInvoiceCode: 'CAT-BISON-01',
+        category: 'Hot Entrees',
+        defaultColdLeadMinutes: 50,
+        defaultHotLeadMinutes: 25,
+        isActive: true,
+        packRules: const <PackRule>[rule],
+        createdAtUtc: now,
+        updatedAtUtc: now,
+      );
+      final archivedItem = MenuItem(
+        id: 'item-1',
+        name: 'Bison Stew Buffet',
+        skuOrInvoiceCode: 'CAT-BISON-01',
+        category: 'Hot Entrees',
+        defaultColdLeadMinutes: 50,
+        defaultHotLeadMinutes: 25,
+        isActive: false,
+        packRules: const <PackRule>[rule],
+        createdAtUtc: now,
+        updatedAtUtc: now,
+      );
+
+      final seenRequests = <String>[];
+      final client = MockClient((request) async {
+        final query = request.url.query.isEmpty ? '' : '?${request.url.query}';
+        seenRequests.add('${request.method} ${request.url.path}$query');
+        expect(request.headers['authorization'], 'Bearer admin-token');
+        if (request.method == 'POST' && request.url.path == menuItemsPath) {
+          return http.Response(
+            jsonEncode(menuItem.toJson()),
+            HttpStatus.created,
+          );
+        }
+        if (request.method == 'GET' && request.url.path == menuItemsPath) {
+          return http.Response(
+            jsonEncode(
+              MenuItemListResponse(menuItems: <MenuItem>[menuItem]).toJson(),
+            ),
+            HttpStatus.ok,
+          );
+        }
+        if (request.method == 'GET' &&
+            request.url.path == menuItemPath('item-1')) {
+          return http.Response(jsonEncode(menuItem.toJson()), HttpStatus.ok);
+        }
+        if (request.method == 'PUT' &&
+            request.url.path == menuItemPath('item-1')) {
+          return http.Response(jsonEncode(menuItem.toJson()), HttpStatus.ok);
+        }
+        if (request.method == 'POST' &&
+            request.url.path == menuItemDeactivatePath('item-1')) {
+          return http.Response(
+            jsonEncode(archivedItem.toJson()),
+            HttpStatus.ok,
+          );
+        }
+        if (request.method == 'POST' &&
+            request.url.path == menuItemReactivatePath('item-1')) {
+          return http.Response(jsonEncode(menuItem.toJson()), HttpStatus.ok);
+        }
+        return http.Response('not found', HttpStatus.notFound);
+      });
+
+      final transport = HttpKitchenHeroTransport(
+        baseUrl: Uri.parse('http://localhost:8080'),
+        httpClient: client,
+      );
+
+      final created = await transport.createMenuItem(
+        accessToken: 'admin-token',
+        request: CreateMenuItemRequest(
+          name: menuItem.name,
+          skuOrInvoiceCode: menuItem.skuOrInvoiceCode,
+          category: menuItem.category,
+          defaultColdLeadMinutes: menuItem.defaultColdLeadMinutes,
+          defaultHotLeadMinutes: menuItem.defaultHotLeadMinutes,
+          packRules: <PackRuleInput>[rule.toInput()],
+        ),
+      );
+      expect(created, equals(menuItem));
+
+      final listed = await transport.listMenuItems(
+        accessToken: 'admin-token',
+        includeInactive: true,
+      );
+      expect(listed, equals(<MenuItem>[menuItem]));
+
+      final fetched = await transport.fetchMenuItem(
+        accessToken: 'admin-token',
+        menuItemId: 'item-1',
+      );
+      expect(fetched, equals(menuItem));
+
+      final updated = await transport.updateMenuItem(
+        accessToken: 'admin-token',
+        menuItemId: 'item-1',
+        request: UpdateMenuItemRequest(
+          name: menuItem.name,
+          packRules: <PackRuleInput>[rule.toInput()],
+        ),
+      );
+      expect(updated, equals(menuItem));
+
+      final archived = await transport.deactivateMenuItem(
+        accessToken: 'admin-token',
+        menuItemId: 'item-1',
+      );
+      expect(archived.isActive, isFalse);
+
+      final reactivated = await transport.reactivateMenuItem(
+        accessToken: 'admin-token',
+        menuItemId: 'item-1',
+      );
+      expect(reactivated.isActive, isTrue);
+
+      expect(
+        seenRequests,
+        equals(<String>[
+          'POST /api/v1/catering/menu_items',
+          'GET /api/v1/catering/menu_items?includeInactive=true',
+          'GET /api/v1/catering/menu_items/item-1',
+          'PUT /api/v1/catering/menu_items/item-1',
+          'POST /api/v1/catering/menu_items/item-1/deactivate',
+          'POST /api/v1/catering/menu_items/item-1/reactivate',
+        ]),
+      );
+
+      transport.dispose();
+    });
   });
 }
