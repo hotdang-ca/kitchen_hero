@@ -1,0 +1,315 @@
+import 'package:kitchen_hero_shared/kitchen_hero_shared.dart';
+import 'package:test/test.dart';
+
+void main() {
+  group('Catering Order contracts', () {
+    test('path helpers encode order IDs cleanly', () {
+      expect(cateringOrdersPath, '/api/v1/catering/orders');
+      expect(
+        cateringOrderPath('order 1/2'),
+        '/api/v1/catering/orders/order%201%2F2',
+      );
+      expect(
+        cateringOrderPublishPath('abc-123'),
+        '/api/v1/catering/orders/abc-123/publish',
+      );
+      expect(
+        cateringOrderCancelPath('abc-123'),
+        '/api/v1/catering/orders/abc-123/cancel',
+      );
+    });
+
+    test('CateringOrderStatus parses all Sprint 2 and Sprint 3 wire values',
+        () {
+      expect(
+        CateringOrderStatus.values.map((s) => s.wireValue),
+        <String>[
+          'draft',
+          'scheduled',
+          'in_prep',
+          'packed',
+          'loaded',
+          'delivered',
+          'picked_up',
+          'cancelled',
+        ],
+      );
+      for (final status in CateringOrderStatus.values) {
+        expect(
+          CateringOrderStatus.fromWireValue(status.wireValue.toUpperCase()),
+          status,
+        );
+      }
+      expect(CateringOrderStatus.tryFromWireValue('unknown'), isNull);
+    });
+
+    test(
+        'FulfillmentType, PackItemStatus, and CateringOrderDateWindow round '
+        'trip wire values', () {
+      for (final type in FulfillmentType.values) {
+        expect(FulfillmentType.fromWireValue(type.wireValue), type);
+      }
+      expect(FulfillmentType.tryFromWireValue('drone'), isNull);
+
+      for (final status in PackItemStatus.values) {
+        expect(PackItemStatus.fromWireValue(status.wireValue), status);
+      }
+      expect(PackItemStatus.tryFromWireValue('missing'), isNull);
+
+      for (final window in CateringOrderDateWindow.values) {
+        expect(
+          CateringOrderDateWindow.fromWireValue(window.wireValue),
+          window,
+        );
+      }
+      expect(CateringOrderDateWindow.tryFromWireValue('next_year'), isNull);
+    });
+
+    test(
+        'computeDefaultReadyTargets uses bistro defaults and max line '
+        'overrides', () {
+      final handoff = DateTime.utc(2026, 12, 18, 17, 30);
+
+      // No Menu Item overrides -> uses bistro defaults (60m cold, 30m hot).
+      final defaultTargets = computeDefaultReadyTargets(
+        handoffAtUtc: handoff,
+        bistroDefaultColdLeadMinutes: 60,
+        bistroDefaultHotLeadMinutes: 30,
+        lineLeadTimes: const <({
+          int? defaultColdLeadMinutes,
+          int? defaultHotLeadMinutes,
+        })>[
+          (defaultColdLeadMinutes: null, defaultHotLeadMinutes: null),
+        ],
+      );
+      expect(
+        defaultTargets.coldReadyTargetAtUtc,
+        DateTime.utc(2026, 12, 18, 16, 30),
+      );
+      expect(
+        defaultTargets.hotReadyTargetAtUtc,
+        DateTime.utc(2026, 12, 18, 17),
+      );
+
+      // Multiple lines: picks the maximum applicable lead time across lines.
+      final maxOverrideTargets = computeDefaultReadyTargets(
+        handoffAtUtc: handoff,
+        bistroDefaultColdLeadMinutes: 60,
+        bistroDefaultHotLeadMinutes: 30,
+        lineLeadTimes: const <({
+          int? defaultColdLeadMinutes,
+          int? defaultHotLeadMinutes,
+        })>[
+          (defaultColdLeadMinutes: 90, defaultHotLeadMinutes: 20),
+          (defaultColdLeadMinutes: 45, defaultHotLeadMinutes: null),
+        ],
+      );
+      // Cold: max(90, 45) = 90 min -> 16:00 UTC.
+      // Hot: max(20, bistro default 30) = 30 min -> 17:00 UTC.
+      expect(
+        maxOverrideTargets.coldReadyTargetAtUtc,
+        DateTime.utc(2026, 12, 18, 16),
+      );
+      expect(
+        maxOverrideTargets.hotReadyTargetAtUtc,
+        DateTime.utc(2026, 12, 18, 17),
+      );
+
+      // All lines override with smaller lead time -> honors line override.
+      final shorterOverrideTargets = computeDefaultReadyTargets(
+        handoffAtUtc: handoff,
+        bistroDefaultColdLeadMinutes: 60,
+        bistroDefaultHotLeadMinutes: 30,
+        lineLeadTimes: const <({
+          int? defaultColdLeadMinutes,
+          int? defaultHotLeadMinutes,
+        })>[
+          (defaultColdLeadMinutes: 45, defaultHotLeadMinutes: 20),
+        ],
+      );
+      expect(
+        shorterOverrideTargets.coldReadyTargetAtUtc,
+        DateTime.utc(2026, 12, 18, 16, 45),
+      );
+      expect(
+        shorterOverrideTargets.hotReadyTargetAtUtc,
+        DateTime.utc(2026, 12, 18, 17, 10),
+      );
+    });
+
+    test(
+        'validateCreateCateringOrderRequest enforces client, delivery '
+        'address, lines, and initial status', () {
+      final validRequest = CreateCateringOrderRequest(
+        clientName: 'Red River Health Centre',
+        fulfillmentType: FulfillmentType.delivery,
+        deliveryAddress: '123 Portage Ave, Winnipeg, MB',
+        handoffAtUtc: DateTime.utc(2026, 12, 18, 18),
+        lines: const <CateringOrderLineInput>[
+          CateringOrderLineInput(
+            menuItemId: '11111111-1111-4111-8111-111111111111',
+            quantity: 25,
+          ),
+        ],
+      );
+      expect(validateCreateCateringOrderRequest(validRequest), isNull);
+
+      final missingAddress = CreateCateringOrderRequest(
+        clientName: 'Red River Health Centre',
+        fulfillmentType: FulfillmentType.delivery,
+        deliveryAddress: '   ',
+        handoffAtUtc: DateTime.utc(2026, 12, 18, 18),
+        lines: validRequest.lines,
+      );
+      final addressErr = validateCreateCateringOrderRequest(missingAddress);
+      expect(addressErr, isNotNull);
+      expect(addressErr!.code, ApiErrorCodes.deliveryAddressRequired);
+
+      final pickupWithoutAddress = CreateCateringOrderRequest(
+        clientName: 'Red River Health Centre',
+        fulfillmentType: FulfillmentType.pickup,
+        handoffAtUtc: DateTime.utc(2026, 12, 18, 18),
+        lines: validRequest.lines,
+      );
+      expect(validateCreateCateringOrderRequest(pickupWithoutAddress), isNull);
+
+      final invalidInitialStatus = CreateCateringOrderRequest(
+        clientName: 'Red River Health Centre',
+        fulfillmentType: FulfillmentType.pickup,
+        handoffAtUtc: DateTime.utc(2026, 12, 18, 18),
+        status: CateringOrderStatus.packed,
+        lines: validRequest.lines,
+      );
+      final statusErr =
+          validateCreateCateringOrderRequest(invalidInitialStatus);
+      expect(statusErr, isNotNull);
+      expect(statusErr!.code, ApiErrorCodes.validationError);
+
+      final emptyLines = CreateCateringOrderRequest(
+        clientName: 'Red River Health Centre',
+        fulfillmentType: FulfillmentType.pickup,
+        handoffAtUtc: DateTime.utc(2026, 12, 18, 18),
+        lines: const <CateringOrderLineInput>[],
+      );
+      expect(
+        validateCreateCateringOrderRequest(emptyLines)?.code,
+        ApiErrorCodes.validationError,
+      );
+    });
+
+    test(
+        'CreateCateringOrderRequest, CateringOrderDetail, and '
+        'CateringOrderListResponse round-trip JSON cleanly', () {
+      final createRequest = CreateCateringOrderRequest(
+        clientName: 'Assembly of Manitoba Chiefs',
+        clientContactName: 'Morgan Sinclair',
+        clientPhone: '204-555-0199',
+        fulfillmentType: FulfillmentType.delivery,
+        deliveryAddress: '200-275 Portage Ave, Winnipeg, MB',
+        handoffAtUtc: DateTime.utc(2026, 12, 19, 17, 30),
+        coldReadyTargetAtUtc: DateTime.utc(2026, 12, 19, 16, 15),
+        hotReadyTargetAtUtc: DateTime.utc(2026, 12, 19, 17),
+        externalInvoiceRef: 'INV-2026-4410',
+        invoicePdfMediaId: '22222222-2222-4222-8222-222222222222',
+        dietaryTags: const <String>['Nut-Free', 'Gluten-Free'],
+        specialInstructions: 'Call reception upon arrival.',
+        status: CateringOrderStatus.draft,
+        lines: const <CateringOrderLineInput>[
+          CateringOrderLineInput(
+            menuItemId: '11111111-1111-4111-8111-111111111111',
+            quantity: 25,
+            dietaryTags: <String>['Gluten-Free'],
+            specialInstructions: 'Pack sauce separately',
+          ),
+        ],
+      );
+      expect(
+        CreateCateringOrderRequest.fromJson(createRequest.toJson()),
+        createRequest,
+      );
+
+      const cancelRequest =
+          CancelCateringOrderRequest(reason: 'Client rescheduled event.');
+      expect(
+        CancelCateringOrderRequest.fromJson(cancelRequest.toJson()),
+        cancelRequest,
+      );
+
+      final summary = CateringOrderSummary(
+        id: '33333333-3333-4333-8333-333333333333',
+        orderNumber: 'CO-1001',
+        status: CateringOrderStatus.scheduled,
+        clientName: 'Assembly of Manitoba Chiefs',
+        clientContactName: 'Morgan Sinclair',
+        clientPhone: '204-555-0199',
+        fulfillmentType: FulfillmentType.delivery,
+        deliveryAddress: '200-275 Portage Ave, Winnipeg, MB',
+        handoffAtUtc: DateTime.utc(2026, 12, 19, 17, 30),
+        coldReadyTargetAtUtc: DateTime.utc(2026, 12, 19, 16, 15),
+        hotReadyTargetAtUtc: DateTime.utc(2026, 12, 19, 17),
+        externalInvoiceRef: 'INV-2026-4410',
+        invoicePdfMediaId: '22222222-2222-4222-8222-222222222222',
+        invoicePdfDownloadUrl:
+            '/api/v1/media/22222222-2222-4222-8222-222222222222/content',
+        dietaryTags: const <String>['Gluten-Free', 'Nut-Free'],
+        specialInstructions: 'Call reception upon arrival.',
+        lineCount: 1,
+        packItemCount: 2,
+        createdAtUtc: DateTime.utc(2026, 12, 17, 14),
+        updatedAtUtc: DateTime.utc(2026, 12, 17, 14),
+      );
+
+      final listResponse = CateringOrderListResponse(
+        bistroTimezone: 'America/Winnipeg',
+        bistroLocalDate: '2026-12-17',
+        defaultColdLeadMinutes: 60,
+        defaultHotLeadMinutes: 30,
+        orders: <CateringOrderSummary>[summary],
+      );
+      expect(
+        CateringOrderListResponse.fromJson(listResponse.toJson()),
+        listResponse,
+      );
+
+      final packItem = PackItem(
+        id: '55555555-5555-4555-8555-555555555555',
+        sortOrder: 0,
+        sourceKey: '12:cutlery sets|dry|advance|1:g',
+        componentName: 'Cutlery Sets',
+        zone: PackZone.dry,
+        prepHorizon: PackPrepHorizon.advance,
+        quantity: 450,
+        unitLabel: 'g',
+        labelTemplate: 'Cutlery - {qty}',
+        packNotes: 'Weigh on counter scale',
+        dietaryTags: const <String>['Gluten-Free'],
+        lineSpecialInstructions: 'Pack sauce separately',
+        status: PackItemStatus.pending,
+        isAdHoc: false,
+        createdAtUtc: DateTime.utc(2026, 12, 17, 14),
+        updatedAtUtc: DateTime.utc(2026, 12, 17, 14),
+      );
+      expect(packItem.formattedQuantity, '450g');
+
+      final detail = CateringOrderDetail(
+        order: summary,
+        lines: const <CateringOrderLine>[
+          CateringOrderLine(
+            id: '44444444-4444-4444-8444-444444444444',
+            sortOrder: 0,
+            menuItemId: '11111111-1111-4111-8111-111111111111',
+            menuItemName: 'Bannock Taco Bar',
+            quantity: 25,
+            dietaryTags: <String>['Gluten-Free'],
+            specialInstructions: 'Pack sauce separately',
+          ),
+        ],
+        packItems: <PackItem>[packItem],
+      );
+      expect(
+        CateringOrderDetail.fromJson(detail.toJson()),
+        detail,
+      );
+    });
+  });
+}

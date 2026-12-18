@@ -1,4 +1,5 @@
 import 'package:kitchen_hero_shared/src/contracts/auth_contracts.dart';
+import 'package:kitchen_hero_shared/src/contracts/catering_order_contracts.dart';
 import 'package:kitchen_hero_shared/src/contracts/checklist_run_contracts.dart';
 import 'package:kitchen_hero_shared/src/contracts/checklist_template_contracts.dart';
 import 'package:kitchen_hero_shared/src/contracts/health_contracts.dart';
@@ -300,6 +301,47 @@ abstract interface class KitchenHeroTransport {
   Future<MenuItem> reactivateMenuItem({
     required String accessToken,
     required String menuItemId,
+  });
+
+  /// Lists Catering Orders visible to the authenticated principal.
+  /// Managers and Admins may filter by [window], [date] (`YYYY-MM-DD`), and
+  /// [status]; Kitchen/Packaging operational callers receive active orders.
+  Future<CateringOrderListResponse> listCateringOrders({
+    required String token,
+    CateringOrderDateWindow? window,
+    String? date,
+    CateringOrderStatus? status,
+  });
+
+  /// Fetches a single Catering Order with its ordered Menu Item lines and
+  /// generated Pack List.
+  Future<CateringOrderDetail> fetchCateringOrder({
+    required String token,
+    required String orderId,
+  });
+
+  /// Creates a new Catering Order (`draft` or `scheduled`) and generates its
+  /// initial Pack List when published as `scheduled` (individual Manager or
+  /// Admin session required).
+  Future<CateringOrderDetail> createCateringOrder({
+    required String accessToken,
+    required CreateCateringOrderRequest request,
+  });
+
+  /// Publishes a `draft` Catering Order to `scheduled`, generating and
+  /// persisting its initial Pack List (individual Manager or Admin session
+  /// required).
+  Future<CateringOrderDetail> publishCateringOrder({
+    required String accessToken,
+    required String orderId,
+  });
+
+  /// Cancels an uncompleted Catering Order with a required reason (individual
+  /// Manager or Admin session required).
+  Future<CateringOrderDetail> cancelCateringOrder({
+    required String accessToken,
+    required String orderId,
+    required CancelCateringOrderRequest request,
   });
 
   void dispose();

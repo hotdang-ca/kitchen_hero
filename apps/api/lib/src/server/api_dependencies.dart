@@ -5,6 +5,7 @@ import 'package:kitchen_hero_api/src/auth/auth_service.dart';
 import 'package:kitchen_hero_api/src/auth/jwt_token_service.dart';
 import 'package:kitchen_hero_api/src/auth/opaque_token_generator.dart';
 import 'package:kitchen_hero_api/src/auth/password_hasher.dart';
+import 'package:kitchen_hero_api/src/catering/catering_order_service.dart';
 import 'package:kitchen_hero_api/src/catering/menu_catalog_service.dart';
 import 'package:kitchen_hero_api/src/checklists/checklist_run_scheduler.dart';
 import 'package:kitchen_hero_api/src/checklists/checklist_run_service.dart';
@@ -40,6 +41,7 @@ class ApiDependencies {
     required this.checklistRunService,
     required this.checklistRunScheduler,
     required this.menuCatalogService,
+    required this.cateringOrderService,
     required this.objectStorage,
     required this.mediaService,
     required this.healthService,
@@ -62,6 +64,7 @@ class ApiDependencies {
   final ChecklistRunService checklistRunService;
   final ChecklistRunScheduler checklistRunScheduler;
   final MenuCatalogService menuCatalogService;
+  final CateringOrderService cateringOrderService;
   final ObjectStorageClient objectStorage;
   final MediaService mediaService;
   final HealthService healthService;
@@ -151,6 +154,11 @@ class ApiDependencies {
       pool: pool,
       clock: resolvedClock,
     );
+    final cateringOrderService = CateringOrderService(
+      pool: pool,
+      eventBroadcaster: eventHub,
+      clock: resolvedClock,
+    );
     final objectStorage = ObjectStorageClient.fromConfig(config.objectStorage);
     final mediaService = MediaService(
       pool: pool,
@@ -200,6 +208,7 @@ class ApiDependencies {
       checklistRunService: checklistRunService,
       checklistRunScheduler: checklistRunScheduler,
       menuCatalogService: menuCatalogService,
+      cateringOrderService: cateringOrderService,
       objectStorage: objectStorage,
       mediaService: mediaService,
       healthService: healthService,

@@ -700,6 +700,85 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
   }
 
   @override
+  Future<CateringOrderListResponse> listCateringOrders({
+    required String token,
+    CateringOrderDateWindow? window,
+    String? date,
+    CateringOrderStatus? status,
+  }) async {
+    final queryParams = <String, String>{
+      if (window != null) 'window': window.wireValue,
+      if (date != null && date.trim().isNotEmpty) 'date': date.trim(),
+      if (status != null) 'status': status.wireValue,
+    };
+    final path = queryParams.isEmpty
+        ? cateringOrdersPath
+        : Uri(path: cateringOrdersPath, queryParameters: queryParams)
+            .toString();
+    final json = await _sendJson(
+      method: 'GET',
+      path: path,
+      accessToken: token,
+    );
+    return CateringOrderListResponse.fromJson(json);
+  }
+
+  @override
+  Future<CateringOrderDetail> fetchCateringOrder({
+    required String token,
+    required String orderId,
+  }) async {
+    final json = await _sendJson(
+      method: 'GET',
+      path: cateringOrderPath(orderId),
+      accessToken: token,
+    );
+    return CateringOrderDetail.fromJson(json);
+  }
+
+  @override
+  Future<CateringOrderDetail> createCateringOrder({
+    required String accessToken,
+    required CreateCateringOrderRequest request,
+  }) async {
+    final json = await _sendJson(
+      method: 'POST',
+      path: cateringOrdersPath,
+      body: request.toJson(),
+      accessToken: accessToken,
+    );
+    return CateringOrderDetail.fromJson(json);
+  }
+
+  @override
+  Future<CateringOrderDetail> publishCateringOrder({
+    required String accessToken,
+    required String orderId,
+  }) async {
+    final json = await _sendJson(
+      method: 'POST',
+      path: cateringOrderPublishPath(orderId),
+      accessToken: accessToken,
+    );
+    return CateringOrderDetail.fromJson(json);
+  }
+
+  @override
+  Future<CateringOrderDetail> cancelCateringOrder({
+    required String accessToken,
+    required String orderId,
+    required CancelCateringOrderRequest request,
+  }) async {
+    final json = await _sendJson(
+      method: 'POST',
+      path: cateringOrderCancelPath(orderId),
+      body: request.toJson(),
+      accessToken: accessToken,
+    );
+    return CateringOrderDetail.fromJson(json);
+  }
+
+  @override
   void dispose() {
     if (_ownsClient) {
       _httpClient.close();

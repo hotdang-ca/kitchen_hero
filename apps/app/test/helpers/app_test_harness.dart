@@ -275,6 +275,13 @@ class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
   final Map<String, ChecklistTemplate> _templatesById =
       <String, ChecklistTemplate>{};
   final Map<String, MenuItem> _menuItemsById = <String, MenuItem>{};
+  final Map<String, CateringOrderDetail> _cateringOrdersById =
+      <String, CateringOrderDetail>{};
+  int _cateringOrderSequence = 1000;
+  int _cateringOrderLineSequence = 0;
+  int _packItemSequence = 0;
+  int defaultColdLeadMinutes = 60;
+  int defaultHotLeadMinutes = 30;
   final Map<String, ChecklistRunDetail> _runsById =
       <String, ChecklistRunDetail>{};
   final Map<String, List<ChecklistItemEvent>> _runEventsByRunId =
@@ -3591,6 +3598,453 @@ class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
     if (value == null) return null;
     final trimmed = value.trim();
     return trimmed.isEmpty ? null : trimmed;
+  }
+
+  @override
+  Future<CateringOrderListResponse> listCateringOrders({
+    required String token,
+    CateringOrderDateWindow? window,
+    String? date,
+    CateringOrderStatus? status,
+  }) async {
+    final canViewAll = _authorizeCateringOrderRead(token);
+    final todayStr = _formatUtcDate(fakeNowUtc);
+    final trimmedDate = _trimOrNull(date);
+
+    final filtered = <CateringOrderSummary>[];
+    for (final detail in _cateringOrdersById.values) {
+      final order = detail.order;
+      if (!canViewAll && !order.status.isOperationalActive) {
+        continue;
+      }
+      if (status != null && order.status != status) {
+        continue;
+      }
+      final orderDateStr = _formatUtcDate(order.handoffAtUtc);
+      if (trimmedDate != null) {
+        if (orderDateStr != trimmedDate) continue;
+      } else if (window != null) {
+        switch (window) {
+          case CateringOrderDateWindow.today:
+            if (orderDateStr != todayStr) continue;
+          case CateringOrderDateWindow.tomorrowPlus:
+            if (orderDateStr.compareTo(todayStr) <= 0) continue;
+          case CateringOrderDateWindow.allUpcoming:
+            if (orderDateStr.compareTo(todayStr) < 0) continue;
+          case CateringOrderDateWindow.all:
+            break;
+        }
+      }
+      filtered.add(order);
+    }
+
+    filtered.sort((a, b) => a.handoffAtUtc.compareTo(b.handoffAtUtc));
+
+    return CateringOrderListResponse(
+      bistroTimezone: 'America/Winnipeg',
+      bistroLocalDate: todayStr,
+      defaultColdLeadMinutes: defaultColdLeadMinutes,
+      defaultHotLeadMinutes: defaultHotLeadMinutes,
+      orders: filtered,
+    );
+  }
+
+  @override
+  Future<CateringOrderDetail> fetchCateringOrder({
+    required String token,
+    required String orderId,
+  }) async {
+    final canViewAll = _authorizeCateringOrderRead(token);
+    final detail = _cateringOrdersById[orderId];
+    if (detail == null ||
+        (!canViewAll && !detail.order.status.isOperationalActive)) {
+      throw const ApiException(
+        statusCode: 404,
+        error: ApiError(
+          code: ApiErrorCodes.notFound,
+          message: 'Catering Order not found.',
+        ),
+      );
+    }
+    return detail;
+  }
+
+  @override
+  Future<CateringOrderDetail> createCateringOrder({
+    required String accessToken,
+    required CreateCateringOrderRequest request,
+  }) async {
+    _requireIndividualRoleAccessToken(
+      accessToken,
+      const <StaffRole>{StaffRole.admin, StaffRole.manager},
+    );
+
+    final validationError = validateCreateCateringOrderRequest(request);
+    if (validationError != null) {
+      throw ApiException(
+        statusCode: 400,
+        error: ApiError(
+          code: validationError.code,
+          message: validationError.message,
+        ),
+      );
+    }
+
+    final pdfId = _trimOrNull(request.invoicePdfMediaId);
+    if (pdfId != null) {
+      final media = _mediaById[pdfId];
+      if (media == null) {
+        throw const ApiException(
+          statusCode: 404,
+          error: ApiError(
+            code: ApiErrorCodes.notFound,
+            message: 'Invoice PDF media object not found.',
+          ),
+        );
+      }
+      if (media.summary.contentType != MediaContentType.pdf) {
+        throw const ApiException(
+          statusCode: 400,
+          error: ApiError(
+            code: ApiErrorCodes.invalidMediaType,
+            message:
+                'Attached invoice media must have content type application/pdf.',
+          ),
+        );
+      }
+    }
+
+    final resolvedItems = <MenuItem>[];
+    for (final line in request.lines) {
+      final item = _menuItemsById[line.menuItemId];
+      if (item == null) {
+        throw const ApiException(
+          statusCode: 404,
+          error: ApiError(
+            code: ApiErrorCodes.notFound,
+            message: 'Menu Item not found.',
+          ),
+        );
+      }
+      if (!item.isActive) {
+        throw ApiException(
+          statusCode: 400,
+          error: ApiError(
+            code: ApiErrorCodes.menuItemInactive,
+            message: 'Menu Item "${item.name}" is inactive.',
+          ),
+        );
+      }
+      resolvedItems.add(item);
+    }
+
+    final defaultTargets = computeDefaultReadyTargets(
+      handoffAtUtc: request.handoffAtUtc,
+      bistroDefaultColdLeadMinutes: defaultColdLeadMinutes,
+      bistroDefaultHotLeadMinutes: defaultHotLeadMinutes,
+      lineLeadTimes: resolvedItems.map(
+        (item) => (
+          defaultColdLeadMinutes: item.defaultColdLeadMinutes,
+          defaultHotLeadMinutes: item.defaultHotLeadMinutes,
+        ),
+      ),
+    );
+
+    final nowUtc = fakeNowUtc.add(Duration(minutes: ++_tokenSequence));
+    final orderSeq = ++_cateringOrderSequence;
+    final orderId = 'catering-order-$orderSeq';
+    final orderNumber = 'CO-$orderSeq';
+
+    final lines = <CateringOrderLine>[];
+    final calcLines = <PackCalculationLine>[];
+    for (var i = 0; i < request.lines.length; i++) {
+      final input = request.lines[i];
+      final item = resolvedItems[i];
+      lines.add(
+        CateringOrderLine(
+          id: 'order-line-${++_cateringOrderLineSequence}',
+          sortOrder: i,
+          menuItemId: item.id,
+          menuItemName: item.name,
+          quantity: input.quantity,
+          dietaryTags: input.dietaryTags,
+          specialInstructions: _trimOrNull(input.specialInstructions),
+        ),
+      );
+      calcLines.add(
+        PackCalculationLine(
+          orderLineQuantity: input.quantity,
+          packRules: item.packRules.map((r) => r.toInput()).toList(),
+          dietaryTags: input.dietaryTags,
+          lineSpecialInstructions: _trimOrNull(input.specialInstructions),
+        ),
+      );
+    }
+
+    final packItems = request.status == CateringOrderStatus.scheduled
+        ? const PackRuleCalculator()
+            .calculate(calcLines)
+            .asMap()
+            .entries
+            .map(
+              (entry) => PackItem(
+                id: 'pack-item-${++_packItemSequence}',
+                sortOrder: entry.key,
+                sourceKey: entry.value.sourceKey,
+                componentName: entry.value.componentName,
+                zone: entry.value.zone,
+                prepHorizon: entry.value.prepHorizon,
+                quantity: entry.value.quantity,
+                unitLabel: entry.value.unitLabel,
+                labelTemplate: entry.value.labelTemplate,
+                packNotes: entry.value.packNotes,
+                dietaryTags: entry.value.dietaryTags,
+                lineSpecialInstructions: entry.value.lineSpecialInstructions,
+                status: PackItemStatus.pending,
+                isAdHoc: false,
+                createdAtUtc: nowUtc,
+                updatedAtUtc: nowUtc,
+              ),
+            )
+            .toList(growable: false)
+        : const <PackItem>[];
+
+    final detail = CateringOrderDetail(
+      order: CateringOrderSummary(
+        id: orderId,
+        orderNumber: orderNumber,
+        status: request.status,
+        clientName: request.clientName.trim(),
+        clientContactName: _trimOrNull(request.clientContactName),
+        clientPhone: _trimOrNull(request.clientPhone),
+        fulfillmentType: request.fulfillmentType,
+        deliveryAddress: _trimOrNull(request.deliveryAddress),
+        handoffAtUtc: request.handoffAtUtc.toUtc(),
+        coldReadyTargetAtUtc: request.coldReadyTargetAtUtc?.toUtc() ??
+            defaultTargets.coldReadyTargetAtUtc,
+        hotReadyTargetAtUtc: request.hotReadyTargetAtUtc?.toUtc() ??
+            defaultTargets.hotReadyTargetAtUtc,
+        externalInvoiceRef: _trimOrNull(request.externalInvoiceRef),
+        invoicePdfMediaId: pdfId,
+        invoicePdfDownloadUrl: pdfId == null ? null : mediaContentPath(pdfId),
+        dietaryTags: request.dietaryTags,
+        specialInstructions: _trimOrNull(request.specialInstructions),
+        lineCount: lines.length,
+        packItemCount: packItems.length,
+        createdAtUtc: nowUtc,
+        updatedAtUtc: nowUtc,
+      ),
+      lines: lines,
+      packItems: packItems,
+    );
+
+    _cateringOrdersById[orderId] = detail;
+    return detail;
+  }
+
+  @override
+  Future<CateringOrderDetail> publishCateringOrder({
+    required String accessToken,
+    required String orderId,
+  }) async {
+    _requireIndividualRoleAccessToken(
+      accessToken,
+      const <StaffRole>{StaffRole.admin, StaffRole.manager},
+    );
+    final existing = _cateringOrdersById[orderId];
+    if (existing == null) {
+      throw const ApiException(
+        statusCode: 404,
+        error: ApiError(
+          code: ApiErrorCodes.notFound,
+          message: 'Catering Order not found.',
+        ),
+      );
+    }
+    if (existing.order.status != CateringOrderStatus.draft) {
+      throw const ApiException(
+        statusCode: 409,
+        error: ApiError(
+          code: ApiErrorCodes.conflict,
+          message: 'Only draft Catering Orders can be published.',
+        ),
+      );
+    }
+
+    final calcLines = existing.lines.map((line) {
+      final item = _menuItemsById[line.menuItemId]!;
+      return PackCalculationLine(
+        orderLineQuantity: line.quantity,
+        packRules: item.packRules.map((r) => r.toInput()).toList(),
+        dietaryTags: line.dietaryTags,
+        lineSpecialInstructions: line.specialInstructions,
+      );
+    }).toList(growable: false);
+
+    final nowUtc = fakeNowUtc.add(Duration(minutes: ++_tokenSequence));
+    final packItems = const PackRuleCalculator()
+        .calculate(calcLines)
+        .asMap()
+        .entries
+        .map(
+          (entry) => PackItem(
+            id: 'pack-item-${++_packItemSequence}',
+            sortOrder: entry.key,
+            sourceKey: entry.value.sourceKey,
+            componentName: entry.value.componentName,
+            zone: entry.value.zone,
+            prepHorizon: entry.value.prepHorizon,
+            quantity: entry.value.quantity,
+            unitLabel: entry.value.unitLabel,
+            labelTemplate: entry.value.labelTemplate,
+            packNotes: entry.value.packNotes,
+            dietaryTags: entry.value.dietaryTags,
+            lineSpecialInstructions: entry.value.lineSpecialInstructions,
+            status: PackItemStatus.pending,
+            isAdHoc: false,
+            createdAtUtc: nowUtc,
+            updatedAtUtc: nowUtc,
+          ),
+        )
+        .toList(growable: false);
+
+    final updated = CateringOrderDetail(
+      order: CateringOrderSummary(
+        id: existing.order.id,
+        orderNumber: existing.order.orderNumber,
+        status: CateringOrderStatus.scheduled,
+        clientName: existing.order.clientName,
+        clientContactName: existing.order.clientContactName,
+        clientPhone: existing.order.clientPhone,
+        fulfillmentType: existing.order.fulfillmentType,
+        deliveryAddress: existing.order.deliveryAddress,
+        handoffAtUtc: existing.order.handoffAtUtc,
+        coldReadyTargetAtUtc: existing.order.coldReadyTargetAtUtc,
+        hotReadyTargetAtUtc: existing.order.hotReadyTargetAtUtc,
+        externalInvoiceRef: existing.order.externalInvoiceRef,
+        invoicePdfMediaId: existing.order.invoicePdfMediaId,
+        invoicePdfDownloadUrl: existing.order.invoicePdfDownloadUrl,
+        dietaryTags: existing.order.dietaryTags,
+        specialInstructions: existing.order.specialInstructions,
+        lineCount: existing.lines.length,
+        packItemCount: packItems.length,
+        createdAtUtc: existing.order.createdAtUtc,
+        updatedAtUtc: nowUtc,
+      ),
+      lines: existing.lines,
+      packItems: packItems,
+    );
+    _cateringOrdersById[orderId] = updated;
+    return updated;
+  }
+
+  @override
+  Future<CateringOrderDetail> cancelCateringOrder({
+    required String accessToken,
+    required String orderId,
+    required CancelCateringOrderRequest request,
+  }) async {
+    _requireIndividualRoleAccessToken(
+      accessToken,
+      const <StaffRole>{StaffRole.admin, StaffRole.manager},
+    );
+    final trimmedReason = request.reason.trim();
+    if (trimmedReason.isEmpty) {
+      throw const ApiException(
+        statusCode: 400,
+        error: ApiError(
+          code: ApiErrorCodes.validationError,
+          message: 'Cancellation reason is required.',
+        ),
+      );
+    }
+    final existing = _cateringOrdersById[orderId];
+    if (existing == null) {
+      throw const ApiException(
+        statusCode: 404,
+        error: ApiError(
+          code: ApiErrorCodes.notFound,
+          message: 'Catering Order not found.',
+        ),
+      );
+    }
+    if (existing.order.status == CateringOrderStatus.cancelled) {
+      throw const ApiException(
+        statusCode: 409,
+        error: ApiError(
+          code: ApiErrorCodes.orderAlreadyCancelled,
+          message: 'Catering Order is already cancelled.',
+        ),
+      );
+    }
+
+    final nowUtc = fakeNowUtc.add(Duration(minutes: ++_tokenSequence));
+    final updated = CateringOrderDetail(
+      order: CateringOrderSummary(
+        id: existing.order.id,
+        orderNumber: existing.order.orderNumber,
+        status: CateringOrderStatus.cancelled,
+        clientName: existing.order.clientName,
+        clientContactName: existing.order.clientContactName,
+        clientPhone: existing.order.clientPhone,
+        fulfillmentType: existing.order.fulfillmentType,
+        deliveryAddress: existing.order.deliveryAddress,
+        handoffAtUtc: existing.order.handoffAtUtc,
+        coldReadyTargetAtUtc: existing.order.coldReadyTargetAtUtc,
+        hotReadyTargetAtUtc: existing.order.hotReadyTargetAtUtc,
+        externalInvoiceRef: existing.order.externalInvoiceRef,
+        invoicePdfMediaId: existing.order.invoicePdfMediaId,
+        invoicePdfDownloadUrl: existing.order.invoicePdfDownloadUrl,
+        dietaryTags: existing.order.dietaryTags,
+        specialInstructions: existing.order.specialInstructions,
+        lineCount: existing.lines.length,
+        packItemCount: existing.packItems.length,
+        cancelledAtUtc: nowUtc,
+        cancellationReason: trimmedReason,
+        createdAtUtc: existing.order.createdAtUtc,
+        updatedAtUtc: nowUtc,
+      ),
+      lines: existing.lines,
+      packItems: existing.packItems,
+    );
+    _cateringOrdersById[orderId] = updated;
+    return updated;
+  }
+
+  bool _authorizeCateringOrderRead(String token) {
+    final record = _accessTokens[token];
+    if (record != null) {
+      final account = _accountsById[record.staffMemberId];
+      if (account != null && account.profile.isActive) {
+        if (account.profile.hasAnyRole(
+          const <StaffRole>{StaffRole.admin, StaffRole.manager},
+        )) {
+          return true;
+        }
+        if (account.profile.hasAnyRole(
+          const <StaffRole>{StaffRole.cook, StaffRole.packager},
+        )) {
+          return false;
+        }
+        throw const ApiException(
+          statusCode: 403,
+          error: ApiError(
+            code: ApiErrorCodes.forbidden,
+            message: 'You do not have permission to access Catering Orders.',
+          ),
+        );
+      }
+    }
+    _requireStationDeviceToken(token);
+    return false;
+  }
+
+  String _formatUtcDate(DateTime dt) {
+    final u = dt.toUtc();
+    final y = u.year.toString().padLeft(4, '0');
+    final m = u.month.toString().padLeft(2, '0');
+    final d = u.day.toString().padLeft(2, '0');
+    return '$y-$m-$d';
   }
 
   @override
