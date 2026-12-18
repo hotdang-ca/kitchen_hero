@@ -33,6 +33,11 @@ String cateringOrderPackItemAcknowledgeRemovalPath(
 ) =>
     '${cateringOrderPackItemPath(orderId, packItemId)}/acknowledge_removal';
 
+/// REST path for updating Kitchen Cold/Hot readiness or Delay ETA on a
+/// Catering Order.
+String cateringOrderKitchenReadinessPath(String orderId) =>
+    '${cateringOrderPath(orderId)}/kitchen_readiness';
+
 /// Lifecycle state for a Catering Order across Sprint 2 (packaging) and
 /// Sprint 3 (handoff and delivery).
 enum CateringOrderStatus {
@@ -158,6 +163,75 @@ enum PackItemStatus {
     final parsed = tryFromWireValue(value);
     if (parsed == null) {
       throw FormatException('Unknown PackItemStatus wire value: $value');
+    }
+    return parsed;
+  }
+}
+
+/// Food temperature zone controlled by Kitchen readiness signals.
+enum KitchenReadinessZone {
+  cold(wireValue: 'cold', displayName: 'Cold'),
+  hot(wireValue: 'hot', displayName: 'Hot');
+
+  const KitchenReadinessZone({
+    required this.wireValue,
+    required this.displayName,
+  });
+
+  final String wireValue;
+  final String displayName;
+
+  static KitchenReadinessZone? tryFromWireValue(String value) {
+    final normalized = value.trim().toLowerCase();
+    for (final zone in KitchenReadinessZone.values) {
+      if (zone.wireValue == normalized) {
+        return zone;
+      }
+    }
+    return null;
+  }
+
+  static KitchenReadinessZone fromWireValue(String value) {
+    final parsed = tryFromWireValue(value);
+    if (parsed == null) {
+      throw FormatException(
+        'Unknown KitchenReadinessZone wire value: $value',
+      );
+    }
+    return parsed;
+  }
+}
+
+/// Kitchen readiness transition requested for a Cold or Hot zone.
+enum KitchenReadinessAction {
+  markReady(wireValue: 'mark_ready', displayName: 'Mark Ready'),
+  undoReady(wireValue: 'undo_ready', displayName: 'Undo Ready'),
+  delayEta(wireValue: 'delay_eta', displayName: 'Delay ETA');
+
+  const KitchenReadinessAction({
+    required this.wireValue,
+    required this.displayName,
+  });
+
+  final String wireValue;
+  final String displayName;
+
+  static KitchenReadinessAction? tryFromWireValue(String value) {
+    final normalized = value.trim().toLowerCase();
+    for (final action in KitchenReadinessAction.values) {
+      if (action.wireValue == normalized) {
+        return action;
+      }
+    }
+    return null;
+  }
+
+  static KitchenReadinessAction fromWireValue(String value) {
+    final parsed = tryFromWireValue(value);
+    if (parsed == null) {
+      throw FormatException(
+        'Unknown KitchenReadinessAction wire value: $value',
+      );
     }
     return parsed;
   }
@@ -301,6 +375,21 @@ enum CateringOrderDateWindow {
     return (
       code: ApiErrorCodes.validationError,
       message: 'Pack Item unit label is required.',
+    );
+  }
+  return null;
+}
+
+/// Validates an [UpdateKitchenReadinessRequest] identically on API and Flutter
+/// clients.
+({String code, String message})? validateUpdateKitchenReadinessRequest(
+  UpdateKitchenReadinessRequest request,
+) {
+  if (request.action == KitchenReadinessAction.delayEta &&
+      request.etaAtUtc == null) {
+    return (
+      code: ApiErrorCodes.validationError,
+      message: 'Field "etaAtUtc" is required when logging a Delay ETA.',
     );
   }
   return null;
@@ -724,6 +813,16 @@ class CateringOrderSummary {
     this.invoicePdfDownloadUrl,
     this.dietaryTags = const <String>[],
     this.specialInstructions,
+    this.coldReadyAtUtc,
+    this.coldReadyByStaffId,
+    this.coldReadyByStationId,
+    this.coldEtaAtUtc,
+    this.coldDelayReason,
+    this.hotReadyAtUtc,
+    this.hotReadyByStaffId,
+    this.hotReadyByStationId,
+    this.hotEtaAtUtc,
+    this.hotDelayReason,
     this.cancelledAtUtc,
     this.cancellationReason,
   });
@@ -746,6 +845,24 @@ class CateringOrderSummary {
           DateTime.parse(json['coldReadyTargetAtUtc']! as String).toUtc(),
       hotReadyTargetAtUtc:
           DateTime.parse(json['hotReadyTargetAtUtc']! as String).toUtc(),
+      coldReadyAtUtc: json['coldReadyAtUtc'] == null
+          ? null
+          : DateTime.parse(json['coldReadyAtUtc']! as String).toUtc(),
+      coldReadyByStaffId: json['coldReadyByStaffId'] as String?,
+      coldReadyByStationId: json['coldReadyByStationId'] as String?,
+      coldEtaAtUtc: json['coldEtaAtUtc'] == null
+          ? null
+          : DateTime.parse(json['coldEtaAtUtc']! as String).toUtc(),
+      coldDelayReason: json['coldDelayReason'] as String?,
+      hotReadyAtUtc: json['hotReadyAtUtc'] == null
+          ? null
+          : DateTime.parse(json['hotReadyAtUtc']! as String).toUtc(),
+      hotReadyByStaffId: json['hotReadyByStaffId'] as String?,
+      hotReadyByStationId: json['hotReadyByStationId'] as String?,
+      hotEtaAtUtc: json['hotEtaAtUtc'] == null
+          ? null
+          : DateTime.parse(json['hotEtaAtUtc']! as String).toUtc(),
+      hotDelayReason: json['hotDelayReason'] as String?,
       externalInvoiceRef: json['externalInvoiceRef'] as String?,
       invoicePdfMediaId: json['invoicePdfMediaId'] as String?,
       invoicePdfDownloadUrl: json['invoicePdfDownloadUrl'] as String?,
@@ -773,6 +890,16 @@ class CateringOrderSummary {
   final DateTime handoffAtUtc;
   final DateTime coldReadyTargetAtUtc;
   final DateTime hotReadyTargetAtUtc;
+  final DateTime? coldReadyAtUtc;
+  final String? coldReadyByStaffId;
+  final String? coldReadyByStationId;
+  final DateTime? coldEtaAtUtc;
+  final String? coldDelayReason;
+  final DateTime? hotReadyAtUtc;
+  final String? hotReadyByStaffId;
+  final String? hotReadyByStationId;
+  final DateTime? hotEtaAtUtc;
+  final String? hotDelayReason;
   final String? externalInvoiceRef;
   final String? invoicePdfMediaId;
   final String? invoicePdfDownloadUrl;
@@ -784,6 +911,23 @@ class CateringOrderSummary {
   final String? cancellationReason;
   final DateTime createdAtUtc;
   final DateTime updatedAtUtc;
+
+  bool get isColdReady => coldReadyAtUtc != null;
+
+  bool get isHotReady => hotReadyAtUtc != null;
+
+  /// Earliest target ready timestamp among zones not yet marked ready, or the
+  /// earlier of Cold/Hot targets when both zones are already ready.
+  DateTime get earliestPendingReadyTargetAtUtc {
+    final cold = coldReadyTargetAtUtc.toUtc();
+    final hot = hotReadyTargetAtUtc.toUtc();
+    if (!isColdReady && !isHotReady) {
+      return cold.isBefore(hot) ? cold : hot;
+    }
+    if (!isColdReady) return cold;
+    if (!isHotReady) return hot;
+    return cold.isBefore(hot) ? cold : hot;
+  }
 
   Map<String, Object?> toJson() {
     return <String, Object?>{
@@ -798,6 +942,22 @@ class CateringOrderSummary {
       'handoffAtUtc': handoffAtUtc.toUtc().toIso8601String(),
       'coldReadyTargetAtUtc': coldReadyTargetAtUtc.toUtc().toIso8601String(),
       'hotReadyTargetAtUtc': hotReadyTargetAtUtc.toUtc().toIso8601String(),
+      if (coldReadyAtUtc != null)
+        'coldReadyAtUtc': coldReadyAtUtc!.toUtc().toIso8601String(),
+      if (coldReadyByStaffId != null) 'coldReadyByStaffId': coldReadyByStaffId,
+      if (coldReadyByStationId != null)
+        'coldReadyByStationId': coldReadyByStationId,
+      if (coldEtaAtUtc != null)
+        'coldEtaAtUtc': coldEtaAtUtc!.toUtc().toIso8601String(),
+      if (coldDelayReason != null) 'coldDelayReason': coldDelayReason,
+      if (hotReadyAtUtc != null)
+        'hotReadyAtUtc': hotReadyAtUtc!.toUtc().toIso8601String(),
+      if (hotReadyByStaffId != null) 'hotReadyByStaffId': hotReadyByStaffId,
+      if (hotReadyByStationId != null)
+        'hotReadyByStationId': hotReadyByStationId,
+      if (hotEtaAtUtc != null)
+        'hotEtaAtUtc': hotEtaAtUtc!.toUtc().toIso8601String(),
+      if (hotDelayReason != null) 'hotDelayReason': hotDelayReason,
       if (externalInvoiceRef != null) 'externalInvoiceRef': externalInvoiceRef,
       if (invoicePdfMediaId != null) 'invoicePdfMediaId': invoicePdfMediaId,
       if (invoicePdfDownloadUrl != null)
@@ -830,6 +990,16 @@ class CateringOrderSummary {
         other.handoffAtUtc.toUtc() == handoffAtUtc.toUtc() &&
         other.coldReadyTargetAtUtc.toUtc() == coldReadyTargetAtUtc.toUtc() &&
         other.hotReadyTargetAtUtc.toUtc() == hotReadyTargetAtUtc.toUtc() &&
+        other.coldReadyAtUtc?.toUtc() == coldReadyAtUtc?.toUtc() &&
+        other.coldReadyByStaffId == coldReadyByStaffId &&
+        other.coldReadyByStationId == coldReadyByStationId &&
+        other.coldEtaAtUtc?.toUtc() == coldEtaAtUtc?.toUtc() &&
+        other.coldDelayReason == coldDelayReason &&
+        other.hotReadyAtUtc?.toUtc() == hotReadyAtUtc?.toUtc() &&
+        other.hotReadyByStaffId == hotReadyByStaffId &&
+        other.hotReadyByStationId == hotReadyByStationId &&
+        other.hotEtaAtUtc?.toUtc() == hotEtaAtUtc?.toUtc() &&
+        other.hotDelayReason == hotDelayReason &&
         other.externalInvoiceRef == externalInvoiceRef &&
         other.invoicePdfMediaId == invoicePdfMediaId &&
         other.invoicePdfDownloadUrl == invoicePdfDownloadUrl &&
@@ -856,6 +1026,16 @@ class CateringOrderSummary {
         handoffAtUtc.toUtc(),
         coldReadyTargetAtUtc.toUtc(),
         hotReadyTargetAtUtc.toUtc(),
+        coldReadyAtUtc?.toUtc(),
+        coldReadyByStaffId,
+        coldReadyByStationId,
+        coldEtaAtUtc?.toUtc(),
+        coldDelayReason,
+        hotReadyAtUtc?.toUtc(),
+        hotReadyByStaffId,
+        hotReadyByStationId,
+        hotEtaAtUtc?.toUtc(),
+        hotDelayReason,
         externalInvoiceRef,
         invoicePdfMediaId,
         invoicePdfDownloadUrl,
@@ -1366,6 +1546,60 @@ class CancelCateringOrderRequest {
 
   @override
   int get hashCode => reason.hashCode;
+}
+
+/// Request payload for `POST /api/v1/catering/orders/:id/kitchen_readiness`.
+@immutable
+class UpdateKitchenReadinessRequest {
+  const UpdateKitchenReadinessRequest({
+    required this.zone,
+    required this.action,
+    this.etaAtUtc,
+    this.delayReason,
+  });
+
+  factory UpdateKitchenReadinessRequest.fromJson(Map<String, Object?> json) {
+    return UpdateKitchenReadinessRequest(
+      zone: KitchenReadinessZone.fromWireValue(json['zone']! as String),
+      action: KitchenReadinessAction.fromWireValue(json['action']! as String),
+      etaAtUtc: json['etaAtUtc'] == null
+          ? null
+          : DateTime.parse(json['etaAtUtc']! as String).toUtc(),
+      delayReason: json['delayReason'] as String?,
+    );
+  }
+
+  final KitchenReadinessZone zone;
+  final KitchenReadinessAction action;
+  final DateTime? etaAtUtc;
+  final String? delayReason;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'zone': zone.wireValue,
+      'action': action.wireValue,
+      if (etaAtUtc != null) 'etaAtUtc': etaAtUtc!.toUtc().toIso8601String(),
+      if (delayReason != null) 'delayReason': delayReason,
+    };
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is UpdateKitchenReadinessRequest &&
+        other.zone == zone &&
+        other.action == action &&
+        other.etaAtUtc?.toUtc() == etaAtUtc?.toUtc() &&
+        other.delayReason == delayReason;
+  }
+
+  @override
+  int get hashCode => Object.hash(
+        zone,
+        action,
+        etaAtUtc?.toUtc(),
+        delayReason,
+      );
 }
 
 bool _listEquals<T>(List<T> a, List<T> b) {

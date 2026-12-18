@@ -148,6 +148,32 @@ Future<Response> handleAcknowledgeRemovedPackItem(
   );
 }
 
+Future<Response> handleUpdateKitchenReadiness(
+  RequestContext context,
+  String orderId,
+) async {
+  final rejected = rejectUnlessMethod(context, HttpMethod.post);
+  if (rejected != null) return rejected;
+
+  return withActingStaff(
+    context,
+    (authenticatedContext, attribution) async {
+      final body = await readJsonObjectBody(authenticatedContext);
+      if (body.error != null) return body.error!;
+
+      final request = _parseUpdateKitchenReadinessRequest(body.json!);
+      final dependencies = authenticatedContext.read<ApiDependencies>();
+      final updated =
+          await dependencies.cateringOrderService.updateKitchenReadiness(
+        attribution: attribution,
+        orderId: orderId,
+        request: request,
+      );
+      return Response.json(body: updated.toJson());
+    },
+  );
+}
+
 Future<Response> handlePublishCateringOrder(
   RequestContext context,
   String orderId,
@@ -513,6 +539,57 @@ CreateAdHocPackItemRequest _parseCreateAdHocPackItemRequest(
     dietaryTags: dietaryTags,
     labelTemplate: rawLabelTemplate as String?,
     packNotes: rawPackNotes as String?,
+  );
+}
+
+UpdateKitchenReadinessRequest _parseUpdateKitchenReadinessRequest(
+  Map<String, Object?> json,
+) {
+  final rawZone = json['zone'];
+  if (rawZone is! String) {
+    throw CateringOrderException.validation('Field "zone" must be a string.');
+  }
+  final zone = KitchenReadinessZone.tryFromWireValue(rawZone);
+  if (zone == null) {
+    final allowed =
+        KitchenReadinessZone.values.map((z) => '"${z.wireValue}"').join(', ');
+    throw CateringOrderException.validation(
+      'Field "zone" must be one of: $allowed.',
+    );
+  }
+
+  final rawAction = json['action'];
+  if (rawAction is! String) {
+    throw CateringOrderException.validation(
+      'Field "action" must be a string.',
+    );
+  }
+  final action = KitchenReadinessAction.tryFromWireValue(rawAction);
+  if (action == null) {
+    final allowed =
+        KitchenReadinessAction.values.map((a) => '"${a.wireValue}"').join(', ');
+    throw CateringOrderException.validation(
+      'Field "action" must be one of: $allowed.',
+    );
+  }
+
+  final etaAtUtc = _parseOptionalIsoTimestamp(
+    json['etaAtUtc'],
+    fieldName: 'etaAtUtc',
+  );
+
+  final rawDelayReason = json['delayReason'];
+  if (rawDelayReason != null && rawDelayReason is! String) {
+    throw CateringOrderException.validation(
+      'Field "delayReason" must be a string or null.',
+    );
+  }
+
+  return UpdateKitchenReadinessRequest(
+    zone: zone,
+    action: action,
+    etaAtUtc: etaAtUtc,
+    delayReason: rawDelayReason as String?,
   );
 }
 

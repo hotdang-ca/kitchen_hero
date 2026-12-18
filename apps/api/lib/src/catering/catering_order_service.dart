@@ -48,6 +48,16 @@ class CateringOrderService {
       o.handoff_at,
       o.cold_ready_target_at,
       o.hot_ready_target_at,
+      o.cold_ready_at,
+      o.cold_ready_by_staff_id,
+      o.cold_ready_by_station_id,
+      o.cold_eta_at,
+      o.cold_delay_reason,
+      o.hot_ready_at,
+      o.hot_ready_by_staff_id,
+      o.hot_ready_by_station_id,
+      o.hot_eta_at,
+      o.hot_delay_reason,
       o.external_invoice_ref,
       o.invoice_pdf_media_id,
       o.dietary_tags,
@@ -1536,6 +1546,228 @@ class CateringOrderService {
     return detail;
   }
 
+  /// Updates Kitchen Cold or Hot readiness (`mark_ready`, `undo_ready`, or
+  /// `delay_eta`) on a `scheduled` or `in_prep` Catering Order.
+  ///
+  /// Automatically transitions `scheduled` orders to `in_prep`, appends an
+  /// entry to `catering_order_events`, and broadcasts
+  /// `order.kitchen_readiness_updated` on `orders` and `packaging` (plus
+  /// `alert.kitchen_delay_eta` on `alerts` when a delay is logged).
+  Future<CateringOrderDetail> updateKitchenReadiness({
+    required ActingStaffAttribution attribution,
+    required String orderId,
+    required UpdateKitchenReadinessRequest request,
+  }) async {
+    _authorizeKitchenAction(attribution);
+    final validationError = validateUpdateKitchenReadinessRequest(request);
+    if (validationError != null) {
+      throw CateringOrderException.validation(
+        validationError.message,
+        code: validationError.code,
+      );
+    }
+    if (!_uuidPattern.hasMatch(orderId)) {
+      throw CateringOrderException.notFound();
+    }
+
+    final nowUtc = _clock().toUtc();
+    final normalizedReason = _normalizeOptionalString(request.delayReason);
+    final etaAtUtc = request.etaAtUtc?.toUtc();
+
+    final result = await _pool.runTx((session) async {
+      final orderRows = await session.execute(
+        Sql.named('''
+          SELECT order_number, status
+          FROM catering_orders
+          WHERE id = @orderId
+          FOR UPDATE
+        '''),
+        parameters: <String, Object?>{
+          'orderId': TypedValue(Type.uuid, orderId),
+        },
+      );
+      if (orderRows.isEmpty) {
+        throw CateringOrderException.notFound();
+      }
+
+      final orderNumber = orderRows.single[0]! as String;
+      final currentStatus =
+          CateringOrderStatus.fromWireValue(orderRows.single[1]! as String);
+      if (currentStatus != CateringOrderStatus.scheduled &&
+          currentStatus != CateringOrderStatus.inPrep) {
+        throw CateringOrderException.orderNotEditable(
+          'Kitchen readiness can only be updated on scheduled or in_prep '
+          'Catering Orders.',
+        );
+      }
+
+      final shouldTransitionToInPrep =
+          currentStatus == CateringOrderStatus.scheduled &&
+              (request.action == KitchenReadinessAction.markReady ||
+                  request.action == KitchenReadinessAction.delayEta);
+      final nextStatus =
+          shouldTransitionToInPrep ? CateringOrderStatus.inPrep : currentStatus;
+
+      final zonePrefix =
+          request.zone == KitchenReadinessZone.cold ? 'cold' : 'hot';
+      final zoneLabel = request.zone.displayName;
+
+      switch (request.action) {
+        case KitchenReadinessAction.markReady:
+          await session.execute(
+            Sql.named('''
+              UPDATE catering_orders
+              SET status = @nextStatus,
+                  ${zonePrefix}_ready_at = @nowUtc,
+                  ${zonePrefix}_ready_by_staff_id = @actorId,
+                  ${zonePrefix}_ready_by_station_id = @stationId,
+                  ${zonePrefix}_eta_at = NULL,
+                  ${zonePrefix}_delay_reason = NULL,
+                  updated_by_staff_id = @actorId,
+                  updated_at = @nowUtc
+              WHERE id = @orderId
+            '''),
+            parameters: <String, Object?>{
+              'orderId': TypedValue(Type.uuid, orderId),
+              'nextStatus': nextStatus.wireValue,
+              'actorId': TypedValue(Type.uuid, attribution.actingStaffMemberId),
+              'stationId': TypedValue<String>(Type.uuid, attribution.stationId),
+              'nowUtc': nowUtc,
+            },
+          );
+        case KitchenReadinessAction.undoReady:
+          await session.execute(
+            Sql.named('''
+              UPDATE catering_orders
+              SET status = @nextStatus,
+                  ${zonePrefix}_ready_at = NULL,
+                  ${zonePrefix}_ready_by_staff_id = NULL,
+                  ${zonePrefix}_ready_by_station_id = NULL,
+                  updated_by_staff_id = @actorId,
+                  updated_at = @nowUtc
+              WHERE id = @orderId
+            '''),
+            parameters: <String, Object?>{
+              'orderId': TypedValue(Type.uuid, orderId),
+              'nextStatus': nextStatus.wireValue,
+              'actorId': TypedValue(Type.uuid, attribution.actingStaffMemberId),
+              'nowUtc': nowUtc,
+            },
+          );
+        case KitchenReadinessAction.delayEta:
+          await session.execute(
+            Sql.named('''
+              UPDATE catering_orders
+              SET status = @nextStatus,
+                  ${zonePrefix}_ready_at = NULL,
+                  ${zonePrefix}_ready_by_staff_id = NULL,
+                  ${zonePrefix}_ready_by_station_id = NULL,
+                  ${zonePrefix}_eta_at = @etaAtUtc,
+                  ${zonePrefix}_delay_reason = @delayReason,
+                  updated_by_staff_id = @actorId,
+                  updated_at = @nowUtc
+              WHERE id = @orderId
+            '''),
+            parameters: <String, Object?>{
+              'orderId': TypedValue(Type.uuid, orderId),
+              'nextStatus': nextStatus.wireValue,
+              'etaAtUtc': etaAtUtc,
+              'delayReason': normalizedReason,
+              'actorId': TypedValue(Type.uuid, attribution.actingStaffMemberId),
+              'nowUtc': nowUtc,
+            },
+          );
+      }
+
+      final summary = switch (request.action) {
+        KitchenReadinessAction.markReady =>
+          'Marked $zoneLabel food Ready on $orderNumber.',
+        KitchenReadinessAction.undoReady =>
+          'Undid $zoneLabel Ready on $orderNumber.',
+        KitchenReadinessAction.delayEta => normalizedReason == null
+            ? 'Logged $zoneLabel Delay ETA (${etaAtUtc!.toIso8601String()}) '
+                'on $orderNumber.'
+            : 'Logged $zoneLabel Delay ETA (${etaAtUtc!.toIso8601String()}) '
+                'on $orderNumber: $normalizedReason',
+      };
+
+      await _appendOrderEvent(
+        session,
+        orderId: orderId,
+        eventType: RealtimeEventTypes.orderKitchenReadinessUpdated,
+        actorStaffMemberId: attribution.actingStaffMemberId,
+        stationId: attribution.stationId,
+        summary: summary,
+        metadata: <String, Object?>{
+          'orderNumber': orderNumber,
+          'zone': request.zone.wireValue,
+          'action': request.action.wireValue,
+          'previousStatus': currentStatus.wireValue,
+          'status': nextStatus.wireValue,
+          if (etaAtUtc != null) 'etaAtUtc': etaAtUtc.toIso8601String(),
+          if (normalizedReason != null) 'delayReason': normalizedReason,
+        },
+        createdAtUtc: nowUtc,
+      );
+
+      final detail = (await _loadOrderDetail(session, orderId))!;
+      return (detail: detail, previousStatus: currentStatus);
+    });
+
+    final detail = result.detail;
+    final payload = <String, Object?>{
+      'orderId': detail.order.id,
+      'orderNumber': detail.order.orderNumber,
+      'clientName': detail.order.clientName,
+      'status': detail.order.status.wireValue,
+      'previousStatus': result.previousStatus.wireValue,
+      'zone': request.zone.wireValue,
+      'action': request.action.wireValue,
+      'actorStaffMemberId': attribution.actingStaffMemberId,
+      if (attribution.stationId != null) 'stationId': attribution.stationId,
+      if (etaAtUtc != null) 'etaAtUtc': etaAtUtc.toIso8601String(),
+      if (normalizedReason != null) 'delayReason': normalizedReason,
+      'updatedAtUtc': nowUtc.toIso8601String(),
+    };
+
+    _eventBroadcaster
+      ..publish(
+        topic: EventTopic.orders,
+        eventType: RealtimeEventTypes.orderKitchenReadinessUpdated,
+        payload: payload,
+      )
+      ..publish(
+        topic: EventTopic.packaging,
+        eventType: RealtimeEventTypes.orderKitchenReadinessUpdated,
+        payload: payload,
+      );
+
+    if (request.action == KitchenReadinessAction.delayEta) {
+      _eventBroadcaster.publish(
+        topic: EventTopic.alerts,
+        eventType: RealtimeEventTypes.alertKitchenDelayEta,
+        payload: payload,
+      );
+    }
+
+    return detail;
+  }
+
+  void _authorizeKitchenAction(ActingStaffAttribution attribution) {
+    if (!attribution.actingStaffMember.hasAnyRole(
+      const <StaffRole>{
+        StaffRole.admin,
+        StaffRole.manager,
+        StaffRole.cook,
+      },
+    )) {
+      throw CateringOrderException.forbidden(
+        'Only Cook, Manager, or Admin Staff Members may update Kitchen '
+        'readiness.',
+      );
+    }
+  }
+
   void _authorizePackagingAction(ActingStaffAttribution attribution) {
     if (!attribution.actingStaffMember.hasAnyRole(
       const <StaffRole>{
@@ -2133,7 +2365,7 @@ class CateringOrderService {
   }
 
   CateringOrderSummary _mapOrderSummary(ResultRow row) {
-    final invoicePdfMediaId = row[12] as String?;
+    final invoicePdfMediaId = row[22] as String?;
     return CateringOrderSummary(
       id: row[0]! as String,
       orderNumber: row[1]! as String,
@@ -2146,19 +2378,29 @@ class CateringOrderService {
       handoffAtUtc: (row[8]! as DateTime).toUtc(),
       coldReadyTargetAtUtc: (row[9]! as DateTime).toUtc(),
       hotReadyTargetAtUtc: (row[10]! as DateTime).toUtc(),
-      externalInvoiceRef: row[11] as String?,
+      coldReadyAtUtc: (row[11] as DateTime?)?.toUtc(),
+      coldReadyByStaffId: row[12] as String?,
+      coldReadyByStationId: row[13] as String?,
+      coldEtaAtUtc: (row[14] as DateTime?)?.toUtc(),
+      coldDelayReason: row[15] as String?,
+      hotReadyAtUtc: (row[16] as DateTime?)?.toUtc(),
+      hotReadyByStaffId: row[17] as String?,
+      hotReadyByStationId: row[18] as String?,
+      hotEtaAtUtc: (row[19] as DateTime?)?.toUtc(),
+      hotDelayReason: row[20] as String?,
+      externalInvoiceRef: row[21] as String?,
       invoicePdfMediaId: invoicePdfMediaId,
       invoicePdfDownloadUrl: invoicePdfMediaId == null
           ? null
           : mediaContentPath(invoicePdfMediaId),
-      dietaryTags: _readTextArray(row[13]),
-      specialInstructions: row[14] as String?,
-      cancelledAtUtc: (row[15] as DateTime?)?.toUtc(),
-      cancellationReason: row[16] as String?,
-      createdAtUtc: (row[17]! as DateTime).toUtc(),
-      updatedAtUtc: (row[18]! as DateTime).toUtc(),
-      lineCount: row[19]! as int,
-      packItemCount: row[20]! as int,
+      dietaryTags: _readTextArray(row[23]),
+      specialInstructions: row[24] as String?,
+      cancelledAtUtc: (row[25] as DateTime?)?.toUtc(),
+      cancellationReason: row[26] as String?,
+      createdAtUtc: (row[27]! as DateTime).toUtc(),
+      updatedAtUtc: (row[28]! as DateTime).toUtc(),
+      lineCount: row[29]! as int,
+      packItemCount: row[30]! as int,
     );
   }
 }

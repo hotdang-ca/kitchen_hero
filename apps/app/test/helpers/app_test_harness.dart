@@ -4505,6 +4505,264 @@ class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
     return updated;
   }
 
+  /// Broadcasts a typed event on [topic] to all connected fake realtime
+  /// sockets subscribed to [topic].
+  void broadcastTopicEvent({
+    required EventTopic topic,
+    required String eventType,
+    required Map<String, Object?> payload,
+  }) {
+    final envelope = RealtimeEventEnvelope(
+      id: 'evt-${++_eventSequence}',
+      topic: topic,
+      eventType: eventType,
+      timestampUtc: fakeNowUtc,
+      payload: payload,
+    );
+    for (final socket in List<FakeRealtimeSocket>.of(_activeRealtimeSockets)) {
+      if (socket.subscribedTopics.contains(topic)) {
+        socket.emitServerMessage(EventServerMessage(event: envelope));
+      }
+    }
+  }
+
+  @override
+  Future<CateringOrderDetail> updateKitchenReadiness({
+    required String token,
+    required String orderId,
+    required UpdateKitchenReadinessRequest request,
+    String? actingStaffToken,
+  }) async {
+    final validationError = validateUpdateKitchenReadinessRequest(request);
+    if (validationError != null) {
+      throw ApiException(
+        statusCode: 400,
+        error: ApiError(
+          code: validationError.code,
+          message: validationError.message,
+        ),
+      );
+    }
+
+    String actingStaffId;
+    String? stationId;
+    StaffMemberProfile actingProfile;
+    if (token.startsWith(stationDeviceTokenPrefix)) {
+      final station = _requireStationDeviceToken(token);
+      if (actingStaffToken == null || actingStaffToken.trim().isEmpty) {
+        throw const ApiException(
+          statusCode: 403,
+          error: ApiError(
+            code: ApiErrorCodes.actingStaffRequired,
+            message: 'Station mutations require verified Staff Member PIN '
+                'attribution.',
+          ),
+        );
+      }
+      final actingRecord = _actingTokens[actingStaffToken];
+      if (actingRecord == null || actingRecord.stationId != station.id) {
+        throw const ApiException(
+          statusCode: 403,
+          error: ApiError(
+            code: ApiErrorCodes.actingStaffStationMismatch,
+            message: 'Acting Staff Member token is invalid for this Station.',
+          ),
+        );
+      }
+      final account = _accountsById[actingRecord.staffMemberId]!;
+      actingStaffId = account.profile.id;
+      stationId = station.id;
+      actingProfile = account.profile;
+    } else {
+      final record = _accessTokens[token];
+      final account =
+          record == null ? null : _accountsById[record.staffMemberId];
+      if (account == null || !account.profile.isActive) {
+        throw const ApiException(
+          statusCode: 401,
+          error: ApiError(
+            code: ApiErrorCodes.unauthenticated,
+            message: 'Invalid or expired access token.',
+          ),
+        );
+      }
+      actingStaffId = account.profile.id;
+      actingProfile = account.profile;
+    }
+
+    if (!actingProfile.hasAnyRole(
+      const <StaffRole>{StaffRole.admin, StaffRole.manager, StaffRole.cook},
+    )) {
+      throw const ApiException(
+        statusCode: 403,
+        error: ApiError(
+          code: ApiErrorCodes.forbidden,
+          message: 'Only Cook, Manager, or Admin Staff Members may update '
+              'Kitchen readiness.',
+        ),
+      );
+    }
+
+    final existing = _cateringOrdersById[orderId];
+    if (existing == null) {
+      throw const ApiException(
+        statusCode: 404,
+        error: ApiError(
+          code: ApiErrorCodes.notFound,
+          message: 'Catering Order not found.',
+        ),
+      );
+    }
+
+    if (existing.order.status != CateringOrderStatus.scheduled &&
+        existing.order.status != CateringOrderStatus.inPrep) {
+      throw const ApiException(
+        statusCode: 409,
+        error: ApiError(
+          code: ApiErrorCodes.orderNotEditable,
+          message: 'Kitchen readiness can only be updated on scheduled or '
+              'in_prep Catering Orders.',
+        ),
+      );
+    }
+
+    final nowUtc = fakeNowUtc.add(Duration(minutes: ++_tokenSequence));
+    final shouldTransitionToInPrep =
+        existing.order.status == CateringOrderStatus.scheduled &&
+            (request.action == KitchenReadinessAction.markReady ||
+                request.action == KitchenReadinessAction.delayEta);
+    final nextStatus = shouldTransitionToInPrep
+        ? CateringOrderStatus.inPrep
+        : existing.order.status;
+    final trimmedReason = request.delayReason?.trim();
+    final normalizedReason =
+        trimmedReason == null || trimmedReason.isEmpty ? null : trimmedReason;
+
+    var coldReadyAt = existing.order.coldReadyAtUtc;
+    var coldReadyByStaffId = existing.order.coldReadyByStaffId;
+    var coldReadyByStationId = existing.order.coldReadyByStationId;
+    var coldEtaAt = existing.order.coldEtaAtUtc;
+    var coldDelayReason = existing.order.coldDelayReason;
+    var hotReadyAt = existing.order.hotReadyAtUtc;
+    var hotReadyByStaffId = existing.order.hotReadyByStaffId;
+    var hotReadyByStationId = existing.order.hotReadyByStationId;
+    var hotEtaAt = existing.order.hotEtaAtUtc;
+    var hotDelayReason = existing.order.hotDelayReason;
+
+    if (request.zone == KitchenReadinessZone.cold) {
+      switch (request.action) {
+        case KitchenReadinessAction.markReady:
+          coldReadyAt = nowUtc;
+          coldReadyByStaffId = actingStaffId;
+          coldReadyByStationId = stationId;
+          coldEtaAt = null;
+          coldDelayReason = null;
+        case KitchenReadinessAction.undoReady:
+          coldReadyAt = null;
+          coldReadyByStaffId = null;
+          coldReadyByStationId = null;
+        case KitchenReadinessAction.delayEta:
+          coldReadyAt = null;
+          coldReadyByStaffId = null;
+          coldReadyByStationId = null;
+          coldEtaAt = request.etaAtUtc!.toUtc();
+          coldDelayReason = normalizedReason;
+      }
+    } else {
+      switch (request.action) {
+        case KitchenReadinessAction.markReady:
+          hotReadyAt = nowUtc;
+          hotReadyByStaffId = actingStaffId;
+          hotReadyByStationId = stationId;
+          hotEtaAt = null;
+          hotDelayReason = null;
+        case KitchenReadinessAction.undoReady:
+          hotReadyAt = null;
+          hotReadyByStaffId = null;
+          hotReadyByStationId = null;
+        case KitchenReadinessAction.delayEta:
+          hotReadyAt = null;
+          hotReadyByStaffId = null;
+          hotReadyByStationId = null;
+          hotEtaAt = request.etaAtUtc!.toUtc();
+          hotDelayReason = normalizedReason;
+      }
+    }
+
+    final updated = CateringOrderDetail(
+      order: CateringOrderSummary(
+        id: existing.order.id,
+        orderNumber: existing.order.orderNumber,
+        status: nextStatus,
+        clientName: existing.order.clientName,
+        clientContactName: existing.order.clientContactName,
+        clientPhone: existing.order.clientPhone,
+        fulfillmentType: existing.order.fulfillmentType,
+        deliveryAddress: existing.order.deliveryAddress,
+        handoffAtUtc: existing.order.handoffAtUtc,
+        coldReadyTargetAtUtc: existing.order.coldReadyTargetAtUtc,
+        hotReadyTargetAtUtc: existing.order.hotReadyTargetAtUtc,
+        coldReadyAtUtc: coldReadyAt,
+        coldReadyByStaffId: coldReadyByStaffId,
+        coldReadyByStationId: coldReadyByStationId,
+        coldEtaAtUtc: coldEtaAt,
+        coldDelayReason: coldDelayReason,
+        hotReadyAtUtc: hotReadyAt,
+        hotReadyByStaffId: hotReadyByStaffId,
+        hotReadyByStationId: hotReadyByStationId,
+        hotEtaAtUtc: hotEtaAt,
+        hotDelayReason: hotDelayReason,
+        externalInvoiceRef: existing.order.externalInvoiceRef,
+        invoicePdfMediaId: existing.order.invoicePdfMediaId,
+        invoicePdfDownloadUrl: existing.order.invoicePdfDownloadUrl,
+        dietaryTags: existing.order.dietaryTags,
+        specialInstructions: existing.order.specialInstructions,
+        lineCount: existing.lines.length,
+        packItemCount: existing.packItems.length,
+        cancelledAtUtc: existing.order.cancelledAtUtc,
+        cancellationReason: existing.order.cancellationReason,
+        createdAtUtc: existing.order.createdAtUtc,
+        updatedAtUtc: nowUtc,
+      ),
+      lines: existing.lines,
+      packItems: existing.packItems,
+    );
+    _cateringOrdersById[orderId] = updated;
+
+    final payload = <String, Object?>{
+      'orderId': updated.order.id,
+      'orderNumber': updated.order.orderNumber,
+      'clientName': updated.order.clientName,
+      'status': updated.order.status.wireValue,
+      'zone': request.zone.wireValue,
+      'action': request.action.wireValue,
+      'actorStaffMemberId': actingStaffId,
+      if (stationId != null) 'stationId': stationId,
+      if (request.etaAtUtc != null)
+        'etaAtUtc': request.etaAtUtc!.toUtc().toIso8601String(),
+      if (normalizedReason != null) 'delayReason': normalizedReason,
+    };
+    broadcastTopicEvent(
+      topic: EventTopic.orders,
+      eventType: RealtimeEventTypes.orderKitchenReadinessUpdated,
+      payload: payload,
+    );
+    broadcastTopicEvent(
+      topic: EventTopic.packaging,
+      eventType: RealtimeEventTypes.orderKitchenReadinessUpdated,
+      payload: payload,
+    );
+    if (request.action == KitchenReadinessAction.delayEta) {
+      broadcastTopicEvent(
+        topic: EventTopic.alerts,
+        eventType: RealtimeEventTypes.alertKitchenDelayEta,
+        payload: payload,
+      );
+    }
+
+    return updated;
+  }
+
   bool _authorizeCateringOrderRead(String token) {
     final record = _accessTokens[token];
     if (record != null) {

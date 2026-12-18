@@ -399,5 +399,82 @@ void main() {
       );
       expect(PackItem.fromJson(diffedItem.toJson()), diffedItem);
     });
+
+    test(
+        'kitchen readiness path helper, enums, request validation, and '
+        'CateringOrderSummary readiness fields round-trip cleanly', () {
+      expect(
+        cateringOrderKitchenReadinessPath('order 1'),
+        '/api/v1/catering/orders/order%201/kitchen_readiness',
+      );
+
+      for (final zone in KitchenReadinessZone.values) {
+        expect(KitchenReadinessZone.fromWireValue(zone.wireValue), zone);
+      }
+      expect(KitchenReadinessZone.tryFromWireValue('dry'), isNull);
+
+      for (final action in KitchenReadinessAction.values) {
+        expect(KitchenReadinessAction.fromWireValue(action.wireValue), action);
+      }
+      expect(KitchenReadinessAction.tryFromWireValue('unknown'), isNull);
+
+      const markColdReady = UpdateKitchenReadinessRequest(
+        zone: KitchenReadinessZone.cold,
+        action: KitchenReadinessAction.markReady,
+      );
+      expect(validateUpdateKitchenReadinessRequest(markColdReady), isNull);
+      expect(
+        UpdateKitchenReadinessRequest.fromJson(markColdReady.toJson()),
+        markColdReady,
+      );
+
+      final delayHot = UpdateKitchenReadinessRequest(
+        zone: KitchenReadinessZone.hot,
+        action: KitchenReadinessAction.delayEta,
+        etaAtUtc: DateTime.utc(2026, 12, 18, 17, 15),
+        delayReason: 'Oven batch running 15 minutes behind',
+      );
+      expect(validateUpdateKitchenReadinessRequest(delayHot), isNull);
+      expect(
+        UpdateKitchenReadinessRequest.fromJson(delayHot.toJson()),
+        delayHot,
+      );
+
+      const missingEtaDelay = UpdateKitchenReadinessRequest(
+        zone: KitchenReadinessZone.hot,
+        action: KitchenReadinessAction.delayEta,
+      );
+      expect(
+        validateUpdateKitchenReadinessRequest(missingEtaDelay),
+        isNotNull,
+      );
+
+      final summary = CateringOrderSummary(
+        id: 'order-ready-1',
+        orderNumber: 'CO-1042',
+        status: CateringOrderStatus.inPrep,
+        clientName: 'Prairie Health',
+        fulfillmentType: FulfillmentType.pickup,
+        handoffAtUtc: DateTime.utc(2026, 12, 18, 18),
+        coldReadyTargetAtUtc: DateTime.utc(2026, 12, 18, 17),
+        hotReadyTargetAtUtc: DateTime.utc(2026, 12, 18, 17, 30),
+        coldReadyAtUtc: DateTime.utc(2026, 12, 18, 16, 55),
+        coldReadyByStaffId: 'staff-cook-1',
+        coldReadyByStationId: 'station-kitchen-1',
+        hotEtaAtUtc: DateTime.utc(2026, 12, 18, 17, 45),
+        hotDelayReason: 'Extra bannock tray',
+        lineCount: 2,
+        packItemCount: 4,
+        createdAtUtc: DateTime.utc(2026, 12, 18, 12),
+        updatedAtUtc: DateTime.utc(2026, 12, 18, 16, 55),
+      );
+      expect(summary.isColdReady, isTrue);
+      expect(summary.isHotReady, isFalse);
+      expect(
+        summary.earliestPendingReadyTargetAtUtc,
+        DateTime.utc(2026, 12, 18, 17, 30),
+      );
+      expect(CateringOrderSummary.fromJson(summary.toJson()), summary);
+    });
   });
 }

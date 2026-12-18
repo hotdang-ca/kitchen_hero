@@ -843,6 +843,23 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
   }
 
   @override
+  Future<CateringOrderDetail> updateKitchenReadiness({
+    required String token,
+    required String orderId,
+    required UpdateKitchenReadinessRequest request,
+    String? actingStaffToken,
+  }) async {
+    final json = await _sendJson(
+      method: 'POST',
+      path: cateringOrderKitchenReadinessPath(orderId),
+      body: request.toJson(),
+      accessToken: token,
+      actingStaffToken: actingStaffToken,
+    );
+    return CateringOrderDetail.fromJson(json);
+  }
+
+  @override
   void dispose() {
     if (_ownsClient) {
       _httpClient.close();

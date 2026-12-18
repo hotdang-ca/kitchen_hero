@@ -383,5 +383,15 @@ abstract interface class KitchenHeroTransport {
     String? actingStaffToken,
   });
 
+  /// Updates Kitchen Cold or Hot readiness (`mark_ready`, `undo_ready`, or
+  /// `delay_eta`) on a `scheduled` or `in_prep` Catering Order. Paired Station
+  /// callers must pass [actingStaffToken] (`X-Acting-Staff-Token`).
+  Future<CateringOrderDetail> updateKitchenReadiness({
+    required String token,
+    required String orderId,
+    required UpdateKitchenReadinessRequest request,
+    String? actingStaffToken,
+  });
+
   void dispose();
 }
