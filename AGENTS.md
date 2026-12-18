@@ -2,7 +2,7 @@
 
 ### Issue tracker
 
-Issues and specs are tracked as local markdown files under `.scratch/`. See `docs/agents/issue-tracker.md`.
+Issues and specs are tracked as local markdown files under `docs/specs/`. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
@@ -22,5 +22,4 @@ Consult `CODING_STANDARDS.md` during code review.
 
 ## Git commits
 
-- Keep commit messages concise (roughly under 200 characters) and clearly summarize what was committed.
-- Tag every agent-authored commit in the commit message with `[agent]` (e.g., `feat(auth): add staff login [agent]`).
+- Tag every agent-authored commit message with `[agent]` (e.g., `feat(auth): add staff login [agent]`).

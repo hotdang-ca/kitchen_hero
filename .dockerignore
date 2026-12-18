@@ -1,5 +1,4 @@
 .git
-.scratch
 .dart_tool
 **/build
 **/.dart_frog
