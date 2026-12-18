@@ -23,9 +23,21 @@ Future<Response> handleCateringOrderById(
   RequestContext context,
   String orderId,
 ) async {
-  final rejected = rejectUnlessMethod(context, HttpMethod.get);
-  if (rejected != null) return rejected;
+  return switch (context.request.method) {
+    HttpMethod.get => _handleGetCateringOrder(context, orderId),
+    HttpMethod.put => _handleUpdateCateringOrder(context, orderId),
+    _ => apiErrorResponse(
+        statusCode: HttpStatus.methodNotAllowed,
+        code: ApiErrorCodes.methodNotAllowed,
+        message: 'Method ${context.request.method.value} is not allowed.',
+      ),
+  };
+}
 
+Future<Response> _handleGetCateringOrder(
+  RequestContext context,
+  String orderId,
+) async {
   return withAuthenticatedPrincipal(
     context,
     (authenticatedContext, principal) async {
@@ -35,6 +47,103 @@ Future<Response> handleCateringOrderById(
         orderId: orderId,
       );
       return Response.json(body: detail.toJson());
+    },
+  );
+}
+
+Future<Response> _handleUpdateCateringOrder(
+  RequestContext context,
+  String orderId,
+) async {
+  return withIndividualRole(
+    context,
+    const <StaffRole>{StaffRole.admin, StaffRole.manager},
+    (authenticatedContext, principal) async {
+      final body = await readJsonObjectBody(authenticatedContext);
+      if (body.error != null) return body.error!;
+
+      final request = _parseUpdateOrderRequest(body.json!);
+      final dependencies = authenticatedContext.read<ApiDependencies>();
+      final updated = await dependencies.cateringOrderService.updateOrder(
+        actorStaffMemberId: principal.staffMember.id,
+        orderId: orderId,
+        request: request,
+      );
+      return Response.json(body: updated.toJson());
+    },
+  );
+}
+
+Future<Response> handleCateringOrderPackItemsCollection(
+  RequestContext context,
+  String orderId,
+) async {
+  final rejected = rejectUnlessMethod(context, HttpMethod.post);
+  if (rejected != null) return rejected;
+
+  return withActingStaff(
+    context,
+    (authenticatedContext, attribution) async {
+      final body = await readJsonObjectBody(authenticatedContext);
+      if (body.error != null) return body.error!;
+
+      final request = _parseCreateAdHocPackItemRequest(body.json!);
+      final dependencies = authenticatedContext.read<ApiDependencies>();
+      final updated = await dependencies.cateringOrderService.addAdHocPackItem(
+        attribution: attribution,
+        orderId: orderId,
+        request: request,
+      );
+      return Response.json(
+        statusCode: HttpStatus.created,
+        body: updated.toJson(),
+      );
+    },
+  );
+}
+
+Future<Response> handleCateringOrderPackItemById(
+  RequestContext context,
+  String orderId,
+  String packItemId,
+) async {
+  final rejected = rejectUnlessMethod(context, HttpMethod.delete);
+  if (rejected != null) return rejected;
+
+  return withActingStaff(
+    context,
+    (authenticatedContext, attribution) async {
+      final dependencies = authenticatedContext.read<ApiDependencies>();
+      final updated =
+          await dependencies.cateringOrderService.removeAdHocPackItem(
+        attribution: attribution,
+        orderId: orderId,
+        packItemId: packItemId,
+      );
+      return Response.json(body: updated.toJson());
+    },
+  );
+}
+
+Future<Response> handleAcknowledgeRemovedPackItem(
+  RequestContext context,
+  String orderId,
+  String packItemId,
+) async {
+  final rejected = rejectUnlessMethod(context, HttpMethod.post);
+  if (rejected != null) return rejected;
+
+  return withActingStaff(
+    context,
+    (authenticatedContext, attribution) async {
+      final dependencies = authenticatedContext.read<ApiDependencies>();
+      final updated =
+          await dependencies.cateringOrderService.acknowledgeRemovedPackItem(
+        attribution: attribution,
+        orderId: orderId,
+        packItemId: packItemId,
+      );
+      return Response.json(body: updated.toJson());
     },
   );
 }
@@ -295,6 +404,115 @@ CreateCateringOrderRequest _parseCreateOrderRequest(Map<String, Object?> json) {
     specialInstructions: rawSpecialInstructions as String?,
     status: initialStatus,
     lines: lines,
+  );
+}
+
+UpdateCateringOrderRequest _parseUpdateOrderRequest(Map<String, Object?> json) {
+  final base = _parseCreateOrderRequest(json);
+  final rawConfirm =
+      json['confirmReopenPacked'] ?? json['confirm_reopen_packed'];
+  if (rawConfirm != null && rawConfirm is! bool) {
+    throw CateringOrderException.validation(
+      'Field "confirmReopenPacked" must be a boolean.',
+    );
+  }
+  return UpdateCateringOrderRequest(
+    clientName: base.clientName,
+    clientContactName: base.clientContactName,
+    clientPhone: base.clientPhone,
+    fulfillmentType: base.fulfillmentType,
+    deliveryAddress: base.deliveryAddress,
+    handoffAtUtc: base.handoffAtUtc,
+    coldReadyTargetAtUtc: base.coldReadyTargetAtUtc,
+    hotReadyTargetAtUtc: base.hotReadyTargetAtUtc,
+    externalInvoiceRef: base.externalInvoiceRef,
+    invoicePdfMediaId: base.invoicePdfMediaId,
+    dietaryTags: base.dietaryTags,
+    specialInstructions: base.specialInstructions,
+    confirmReopenPacked: (rawConfirm as bool?) ?? false,
+    lines: base.lines,
+  );
+}
+
+CreateAdHocPackItemRequest _parseCreateAdHocPackItemRequest(
+  Map<String, Object?> json,
+) {
+  final rawComponentName = json['componentName'];
+  if (rawComponentName is! String) {
+    throw CateringOrderException.validation(
+      'Field "componentName" must be a string.',
+    );
+  }
+
+  final rawQuantity = json['quantity'];
+  if (rawQuantity is! num) {
+    throw CateringOrderException.validation(
+      'Field "quantity" must be a number.',
+    );
+  }
+
+  final rawUnitLabel = json['unitLabel'];
+  if (rawUnitLabel is! String) {
+    throw CateringOrderException.validation(
+      'Field "unitLabel" must be a string.',
+    );
+  }
+
+  final rawZone = json['zone'];
+  if (rawZone is! String) {
+    throw CateringOrderException.validation('Field "zone" must be a string.');
+  }
+  final zone = PackZone.tryFromWireValue(rawZone);
+  if (zone == null) {
+    final allowed = PackZone.values.map((z) => '"${z.wireValue}"').join(', ');
+    throw CateringOrderException.validation(
+      'Field "zone" must be one of: $allowed.',
+    );
+  }
+
+  final rawHorizon = json['prepHorizon'];
+  if (rawHorizon is! String) {
+    throw CateringOrderException.validation(
+      'Field "prepHorizon" must be a string.',
+    );
+  }
+  final prepHorizon = PackPrepHorizon.tryFromWireValue(rawHorizon);
+  if (prepHorizon == null) {
+    final allowed =
+        PackPrepHorizon.values.map((h) => '"${h.wireValue}"').join(', ');
+    throw CateringOrderException.validation(
+      'Field "prepHorizon" must be one of: $allowed.',
+    );
+  }
+
+  final dietaryTags = _parseOptionalStringList(
+    json['dietaryTags'],
+    fieldName: 'dietaryTags',
+  );
+
+  final rawLabelTemplate = json['labelTemplate'];
+  if (rawLabelTemplate != null && rawLabelTemplate is! String) {
+    throw CateringOrderException.validation(
+      'Field "labelTemplate" must be a string or null.',
+    );
+  }
+
+  final rawPackNotes = json['packNotes'];
+  if (rawPackNotes != null && rawPackNotes is! String) {
+    throw CateringOrderException.validation(
+      'Field "packNotes" must be a string or null.',
+    );
+  }
+
+  return CreateAdHocPackItemRequest(
+    componentName: rawComponentName,
+    quantity: rawQuantity.toDouble(),
+    unitLabel: rawUnitLabel,
+    zone: zone,
+    prepHorizon: prepHorizon,
+    dietaryTags: dietaryTags,
+    labelTemplate: rawLabelTemplate as String?,
+    packNotes: rawPackNotes as String?,
   );
 }
 

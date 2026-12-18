@@ -40,6 +40,12 @@ import '../../routes/api/v1/catering/orders/[id]/cancel.dart'
     as catering_order_cancel_route;
 import '../../routes/api/v1/catering/orders/[id]/index.dart'
     as catering_order_by_id_route;
+import '../../routes/api/v1/catering/orders/[id]/pack_items/[item_id]/acknowledge_removal.dart'
+    as catering_order_pack_item_acknowledge_removal_route;
+import '../../routes/api/v1/catering/orders/[id]/pack_items/[item_id]/index.dart'
+    as catering_order_pack_item_by_id_route;
+import '../../routes/api/v1/catering/orders/[id]/pack_items/index.dart'
+    as catering_order_pack_items_route;
 import '../../routes/api/v1/catering/orders/[id]/publish.dart'
     as catering_order_publish_route;
 import '../../routes/api/v1/catering/orders/index.dart'
@@ -242,6 +248,20 @@ class ApiTestHarness {
     'api/v1/catering/orders/[id]/cancel.dart': (
       path: '/api/v1/catering/orders/<id>/cancel',
       handler: catering_order_cancel_route.onRequest,
+    ),
+    'api/v1/catering/orders/[id]/pack_items/index.dart': (
+      path: '/api/v1/catering/orders/<id>/pack_items',
+      handler: catering_order_pack_items_route.onRequest,
+    ),
+    'api/v1/catering/orders/[id]/pack_items/[item_id]/index.dart': (
+      path: '/api/v1/catering/orders/<id>/pack_items/<item_id>',
+      handler: catering_order_pack_item_by_id_route.onRequest,
+    ),
+    'api/v1/catering/orders/[id]/pack_items/[item_id]/acknowledge_removal.dart':
+        (
+      path:
+          '/api/v1/catering/orders/<id>/pack_items/<item_id>/acknowledge_removal',
+      handler: catering_order_pack_item_acknowledge_removal_route.onRequest,
     ),
     'api/v1/checklists/runs/index.dart': (
       path: '/api/v1/checklists/runs',

@@ -344,5 +344,44 @@ abstract interface class KitchenHeroTransport {
     required CancelCateringOrderRequest request,
   });
 
+  /// Updates an editable Catering Order (applying `PackListDiffer`
+  /// transactionally when active; requires `confirmReopenPacked: true` to edit
+  /// a `packed` order, individual Manager or Admin session required).
+  Future<CateringOrderDetail> updateCateringOrder({
+    required String accessToken,
+    required String orderId,
+    required UpdateCateringOrderRequest request,
+  });
+
+  /// Adds a one-off ad-hoc Pack Item to an active Catering Order's Pack List.
+  /// Paired Station callers must pass [actingStaffToken]
+  /// (`X-Acting-Staff-Token`).
+  Future<CateringOrderDetail> addAdHocPackItem({
+    required String token,
+    required String orderId,
+    required CreateAdHocPackItemRequest request,
+    String? actingStaffToken,
+  });
+
+  /// Removes an unstarted (`pending`) ad-hoc Pack Item from an active Catering
+  /// Order's Pack List. Paired Station callers must pass [actingStaffToken]
+  /// (`X-Acting-Staff-Token`).
+  Future<CateringOrderDetail> removeAdHocPackItem({
+    required String token,
+    required String orderId,
+    required String packItemId,
+    String? actingStaffToken,
+  });
+
+  /// Acknowledges a `removed` Pack Item on an active Catering Order's Pack
+  /// List. Paired Station callers must pass [actingStaffToken]
+  /// (`X-Acting-Staff-Token`).
+  Future<CateringOrderDetail> acknowledgeRemovedPackItem({
+    required String token,
+    required String orderId,
+    required String packItemId,
+    String? actingStaffToken,
+  });
+
   void dispose();
 }

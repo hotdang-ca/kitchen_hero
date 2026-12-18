@@ -18,6 +18,21 @@ String cateringOrderPublishPath(String orderId) =>
 String cateringOrderCancelPath(String orderId) =>
     '${cateringOrderPath(orderId)}/cancel';
 
+/// REST path for adding an ad-hoc Pack Item to a Catering Order's Pack List.
+String cateringOrderPackItemsPath(String orderId) =>
+    '${cateringOrderPath(orderId)}/pack_items';
+
+/// REST path for targeting a single Pack Item on a Catering Order's Pack List.
+String cateringOrderPackItemPath(String orderId, String packItemId) =>
+    '${cateringOrderPackItemsPath(orderId)}/${Uri.encodeComponent(packItemId)}';
+
+/// REST path for acknowledging a `removed` Pack Item on a Catering Order.
+String cateringOrderPackItemAcknowledgeRemovalPath(
+  String orderId,
+  String packItemId,
+) =>
+    '${cateringOrderPackItemPath(orderId, packItemId)}/acknowledge_removal';
+
 /// Lifecycle state for a Catering Order across Sprint 2 (packaging) and
 /// Sprint 3 (handoff and delivery).
 enum CateringOrderStatus {
@@ -47,6 +62,14 @@ enum CateringOrderStatus {
 
   /// Whether an order in this status can still be cancelled by a Manager/Admin.
   bool get isCancellable =>
+      this == CateringOrderStatus.draft ||
+      this == CateringOrderStatus.scheduled ||
+      this == CateringOrderStatus.inPrep ||
+      this == CateringOrderStatus.packed;
+
+  /// Whether an order in this status can still be edited by a Manager/Admin
+  /// (editing `packed` requires explicit reopen confirmation).
+  bool get isEditable =>
       this == CateringOrderStatus.draft ||
       this == CateringOrderStatus.scheduled ||
       this == CateringOrderStatus.inPrep ||
@@ -226,20 +249,14 @@ enum CateringOrderDateWindow {
 ({String code, String message})? validateCreateCateringOrderRequest(
   CreateCateringOrderRequest request,
 ) {
-  if (request.clientName.trim().isEmpty) {
-    return (
-      code: ApiErrorCodes.validationError,
-      message: 'Client name is required.',
-    );
-  }
-  if (request.fulfillmentType == FulfillmentType.delivery &&
-      (request.deliveryAddress == null ||
-          request.deliveryAddress!.trim().isEmpty)) {
-    return (
-      code: ApiErrorCodes.deliveryAddressRequired,
-      message: 'Delivery address is required for delivery orders.',
-    );
-  }
+  final baseError = _validateOrderCommonFields(
+    clientName: request.clientName,
+    fulfillmentType: request.fulfillmentType,
+    deliveryAddress: request.deliveryAddress,
+    lines: request.lines,
+  );
+  if (baseError != null) return baseError;
+
   if (request.status != CateringOrderStatus.draft &&
       request.status != CateringOrderStatus.scheduled) {
     return (
@@ -247,14 +264,75 @@ enum CateringOrderDateWindow {
       message: 'New Catering Orders must start as "draft" or "scheduled".',
     );
   }
-  if (request.lines.isEmpty) {
+  return null;
+}
+
+/// Validates an [UpdateCateringOrderRequest] identically on API and Flutter
+/// clients, enforcing full create/update invariant parity.
+({String code, String message})? validateUpdateCateringOrderRequest(
+  UpdateCateringOrderRequest request,
+) {
+  return _validateOrderCommonFields(
+    clientName: request.clientName,
+    fulfillmentType: request.fulfillmentType,
+    deliveryAddress: request.deliveryAddress,
+    lines: request.lines,
+  );
+}
+
+/// Validates a [CreateAdHocPackItemRequest] identically on API and Flutter
+/// clients.
+({String code, String message})? validateCreateAdHocPackItemRequest(
+  CreateAdHocPackItemRequest request,
+) {
+  if (request.componentName.trim().isEmpty) {
+    return (
+      code: ApiErrorCodes.validationError,
+      message: 'Pack Item component name is required.',
+    );
+  }
+  if (!request.quantity.isFinite || request.quantity <= 0) {
+    return (
+      code: ApiErrorCodes.validationError,
+      message: 'Pack Item quantity must be greater than zero.',
+    );
+  }
+  if (request.unitLabel.trim().isEmpty) {
+    return (
+      code: ApiErrorCodes.validationError,
+      message: 'Pack Item unit label is required.',
+    );
+  }
+  return null;
+}
+
+({String code, String message})? _validateOrderCommonFields({
+  required String clientName,
+  required FulfillmentType fulfillmentType,
+  required String? deliveryAddress,
+  required List<CateringOrderLineInput> lines,
+}) {
+  if (clientName.trim().isEmpty) {
+    return (
+      code: ApiErrorCodes.validationError,
+      message: 'Client name is required.',
+    );
+  }
+  if (fulfillmentType == FulfillmentType.delivery &&
+      (deliveryAddress == null || deliveryAddress.trim().isEmpty)) {
+    return (
+      code: ApiErrorCodes.deliveryAddressRequired,
+      message: 'Delivery address is required for delivery orders.',
+    );
+  }
+  if (lines.isEmpty) {
     return (
       code: ApiErrorCodes.validationError,
       message: 'Catering Order requires at least one Menu Item line.',
     );
   }
-  for (var i = 0; i < request.lines.length; i++) {
-    final line = request.lines[i];
+  for (var i = 0; i < lines.length; i++) {
+    final line = lines[i];
     if (line.menuItemId.trim().isEmpty) {
       return (
         code: ApiErrorCodes.validationError,
@@ -417,6 +495,16 @@ class PackItem {
     this.packNotes,
     this.dietaryTags = const <String>[],
     this.lineSpecialInstructions,
+    this.previousQuantity,
+    this.deltaQuantity,
+    this.previousSummary,
+    this.isMidFlightAddition = false,
+    this.removedAcknowledged = false,
+    this.removedAcknowledgedAtUtc,
+    this.removedAcknowledgedByStaffId,
+    this.removedAcknowledgedByStationId,
+    this.updatedByStaffId,
+    this.updatedByStationId,
   });
 
   factory PackItem.fromJson(Map<String, Object?> json) {
@@ -438,6 +526,20 @@ class PackItem {
       lineSpecialInstructions: json['lineSpecialInstructions'] as String?,
       status: PackItemStatus.fromWireValue(json['status']! as String),
       isAdHoc: json['isAdHoc']! as bool,
+      previousQuantity: (json['previousQuantity'] as num?)?.toDouble(),
+      deltaQuantity: (json['deltaQuantity'] as num?)?.toDouble(),
+      previousSummary: json['previousSummary'] as String?,
+      isMidFlightAddition: json['isMidFlightAddition'] as bool? ?? false,
+      removedAcknowledged: json['removedAcknowledged'] as bool? ?? false,
+      removedAcknowledgedAtUtc: json['removedAcknowledgedAtUtc'] == null
+          ? null
+          : DateTime.parse(json['removedAcknowledgedAtUtc']! as String).toUtc(),
+      removedAcknowledgedByStaffId:
+          json['removedAcknowledgedByStaffId'] as String?,
+      removedAcknowledgedByStationId:
+          json['removedAcknowledgedByStationId'] as String?,
+      updatedByStaffId: json['updatedByStaffId'] as String?,
+      updatedByStationId: json['updatedByStationId'] as String?,
       createdAtUtc: DateTime.parse(json['createdAtUtc']! as String).toUtc(),
       updatedAtUtc: DateTime.parse(json['updatedAtUtc']! as String).toUtc(),
     );
@@ -457,11 +559,43 @@ class PackItem {
   final String? lineSpecialInstructions;
   final PackItemStatus status;
   final bool isAdHoc;
+  final double? previousQuantity;
+  final double? deltaQuantity;
+  final String? previousSummary;
+  final bool isMidFlightAddition;
+  final bool removedAcknowledged;
+  final DateTime? removedAcknowledgedAtUtc;
+  final String? removedAcknowledgedByStaffId;
+  final String? removedAcknowledgedByStationId;
+  final String? updatedByStaffId;
+  final String? updatedByStationId;
   final DateTime createdAtUtc;
   final DateTime updatedAtUtc;
 
   /// Human-readable quantity + unit label (e.g., `450g`, `2 tongs`).
   String get formattedQuantity => formatPackQuantity(quantity, unitLabel);
+
+  /// Human-readable delta alert for a `needs_update` Pack Item (e.g.,
+  /// `Was 450g → Now 630g (+180g)` or `Updated (Dietary: ...)`).
+  String? get formattedDeltaBadge {
+    if (status != PackItemStatus.needsUpdate) return null;
+    final trimmedSummary = previousSummary?.trim();
+    final hasSummary = trimmedSummary != null && trimmedSummary.isNotEmpty;
+    if (previousQuantity != null &&
+        deltaQuantity != null &&
+        deltaQuantity!.abs() > 1e-9) {
+      final previousText = formatPackQuantity(previousQuantity!, unitLabel);
+      final sign = deltaQuantity! > 0 ? '+' : '-';
+      final deltaText = formatPackQuantity(deltaQuantity!.abs(), unitLabel);
+      final qtyDelta =
+          'Was $previousText → Now $formattedQuantity ($sign$deltaText)';
+      return hasSummary ? '$qtyDelta • $trimmedSummary' : qtyDelta;
+    }
+    if (hasSummary) {
+      return 'Updated ($trimmedSummary)';
+    }
+    return 'Updated';
+  }
 
   Map<String, Object?> toJson() {
     return <String, Object?>{
@@ -480,6 +614,20 @@ class PackItem {
         'lineSpecialInstructions': lineSpecialInstructions,
       'status': status.wireValue,
       'isAdHoc': isAdHoc,
+      if (previousQuantity != null) 'previousQuantity': previousQuantity,
+      if (deltaQuantity != null) 'deltaQuantity': deltaQuantity,
+      if (previousSummary != null) 'previousSummary': previousSummary,
+      'isMidFlightAddition': isMidFlightAddition,
+      'removedAcknowledged': removedAcknowledged,
+      if (removedAcknowledgedAtUtc != null)
+        'removedAcknowledgedAtUtc':
+            removedAcknowledgedAtUtc!.toUtc().toIso8601String(),
+      if (removedAcknowledgedByStaffId != null)
+        'removedAcknowledgedByStaffId': removedAcknowledgedByStaffId,
+      if (removedAcknowledgedByStationId != null)
+        'removedAcknowledgedByStationId': removedAcknowledgedByStationId,
+      if (updatedByStaffId != null) 'updatedByStaffId': updatedByStaffId,
+      if (updatedByStationId != null) 'updatedByStationId': updatedByStationId,
       'createdAtUtc': createdAtUtc.toUtc().toIso8601String(),
       'updatedAtUtc': updatedAtUtc.toUtc().toIso8601String(),
     };
@@ -503,12 +651,24 @@ class PackItem {
         other.lineSpecialInstructions == lineSpecialInstructions &&
         other.status == status &&
         other.isAdHoc == isAdHoc &&
+        other.previousQuantity == previousQuantity &&
+        other.deltaQuantity == deltaQuantity &&
+        other.previousSummary == previousSummary &&
+        other.isMidFlightAddition == isMidFlightAddition &&
+        other.removedAcknowledged == removedAcknowledged &&
+        other.removedAcknowledgedAtUtc?.toUtc() ==
+            removedAcknowledgedAtUtc?.toUtc() &&
+        other.removedAcknowledgedByStaffId == removedAcknowledgedByStaffId &&
+        other.removedAcknowledgedByStationId ==
+            removedAcknowledgedByStationId &&
+        other.updatedByStaffId == updatedByStaffId &&
+        other.updatedByStationId == updatedByStationId &&
         other.createdAtUtc.toUtc() == createdAtUtc.toUtc() &&
         other.updatedAtUtc.toUtc() == updatedAtUtc.toUtc();
   }
 
   @override
-  int get hashCode => Object.hash(
+  int get hashCode => Object.hashAll(<Object?>[
         id,
         sortOrder,
         sourceKey,
@@ -523,9 +683,19 @@ class PackItem {
         lineSpecialInstructions,
         status,
         isAdHoc,
+        previousQuantity,
+        deltaQuantity,
+        previousSummary,
+        isMidFlightAddition,
+        removedAcknowledged,
+        removedAcknowledgedAtUtc?.toUtc(),
+        removedAcknowledgedByStaffId,
+        removedAcknowledgedByStationId,
+        updatedByStaffId,
+        updatedByStationId,
         createdAtUtc.toUtc(),
         updatedAtUtc.toUtc(),
-      );
+      ]);
 }
 
 /// Summary representation of a Catering Order returned in list views and
@@ -958,6 +1128,216 @@ class CreateCateringOrderRequest {
         specialInstructions,
         status,
         Object.hashAll(lines),
+      );
+}
+
+/// Request payload for `PUT /api/v1/catering/orders/:id`.
+@immutable
+class UpdateCateringOrderRequest {
+  const UpdateCateringOrderRequest({
+    required this.clientName,
+    required this.fulfillmentType,
+    required this.handoffAtUtc,
+    required this.lines,
+    this.clientContactName,
+    this.clientPhone,
+    this.deliveryAddress,
+    this.coldReadyTargetAtUtc,
+    this.hotReadyTargetAtUtc,
+    this.externalInvoiceRef,
+    this.invoicePdfMediaId,
+    this.dietaryTags = const <String>[],
+    this.specialInstructions,
+    this.confirmReopenPacked = false,
+  });
+
+  factory UpdateCateringOrderRequest.fromJson(Map<String, Object?> json) {
+    final rawTags = json['dietaryTags'] as List<Object?>? ?? const <Object?>[];
+    final rawLines = json['lines']! as List<Object?>;
+    return UpdateCateringOrderRequest(
+      clientName: json['clientName']! as String,
+      clientContactName: json['clientContactName'] as String?,
+      clientPhone: json['clientPhone'] as String?,
+      fulfillmentType: FulfillmentType.fromWireValue(
+        json['fulfillmentType']! as String,
+      ),
+      deliveryAddress: json['deliveryAddress'] as String?,
+      handoffAtUtc: DateTime.parse(json['handoffAtUtc']! as String).toUtc(),
+      coldReadyTargetAtUtc: json['coldReadyTargetAtUtc'] == null
+          ? null
+          : DateTime.parse(json['coldReadyTargetAtUtc']! as String).toUtc(),
+      hotReadyTargetAtUtc: json['hotReadyTargetAtUtc'] == null
+          ? null
+          : DateTime.parse(json['hotReadyTargetAtUtc']! as String).toUtc(),
+      externalInvoiceRef: json['externalInvoiceRef'] as String?,
+      invoicePdfMediaId: json['invoicePdfMediaId'] as String?,
+      dietaryTags: rawTags.cast<String>().toList(growable: false),
+      specialInstructions: json['specialInstructions'] as String?,
+      confirmReopenPacked: (json['confirmReopenPacked'] as bool?) ??
+          (json['confirm_reopen_packed'] as bool?) ??
+          false,
+      lines: rawLines
+          .map(
+            (item) => CateringOrderLineInput.fromJson(
+              Map<String, Object?>.from(item! as Map<Object?, Object?>),
+            ),
+          )
+          .toList(growable: false),
+    );
+  }
+
+  final String clientName;
+  final String? clientContactName;
+  final String? clientPhone;
+  final FulfillmentType fulfillmentType;
+  final String? deliveryAddress;
+  final DateTime handoffAtUtc;
+  final DateTime? coldReadyTargetAtUtc;
+  final DateTime? hotReadyTargetAtUtc;
+  final String? externalInvoiceRef;
+  final String? invoicePdfMediaId;
+  final List<String> dietaryTags;
+  final String? specialInstructions;
+  final bool confirmReopenPacked;
+  final List<CateringOrderLineInput> lines;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'clientName': clientName,
+      if (clientContactName != null) 'clientContactName': clientContactName,
+      if (clientPhone != null) 'clientPhone': clientPhone,
+      'fulfillmentType': fulfillmentType.wireValue,
+      if (deliveryAddress != null) 'deliveryAddress': deliveryAddress,
+      'handoffAtUtc': handoffAtUtc.toUtc().toIso8601String(),
+      if (coldReadyTargetAtUtc != null)
+        'coldReadyTargetAtUtc': coldReadyTargetAtUtc!.toUtc().toIso8601String(),
+      if (hotReadyTargetAtUtc != null)
+        'hotReadyTargetAtUtc': hotReadyTargetAtUtc!.toUtc().toIso8601String(),
+      if (externalInvoiceRef != null) 'externalInvoiceRef': externalInvoiceRef,
+      if (invoicePdfMediaId != null) 'invoicePdfMediaId': invoicePdfMediaId,
+      if (dietaryTags.isNotEmpty) 'dietaryTags': dietaryTags,
+      if (specialInstructions != null)
+        'specialInstructions': specialInstructions,
+      if (confirmReopenPacked) 'confirmReopenPacked': true,
+      'lines': lines.map((line) => line.toJson()).toList(growable: false),
+    };
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is UpdateCateringOrderRequest &&
+        other.clientName == clientName &&
+        other.clientContactName == clientContactName &&
+        other.clientPhone == clientPhone &&
+        other.fulfillmentType == fulfillmentType &&
+        other.deliveryAddress == deliveryAddress &&
+        other.handoffAtUtc.toUtc() == handoffAtUtc.toUtc() &&
+        other.coldReadyTargetAtUtc?.toUtc() == coldReadyTargetAtUtc?.toUtc() &&
+        other.hotReadyTargetAtUtc?.toUtc() == hotReadyTargetAtUtc?.toUtc() &&
+        other.externalInvoiceRef == externalInvoiceRef &&
+        other.invoicePdfMediaId == invoicePdfMediaId &&
+        _listEquals(other.dietaryTags, dietaryTags) &&
+        other.specialInstructions == specialInstructions &&
+        other.confirmReopenPacked == confirmReopenPacked &&
+        _listEquals(other.lines, lines);
+  }
+
+  @override
+  int get hashCode => Object.hash(
+        clientName,
+        clientContactName,
+        clientPhone,
+        fulfillmentType,
+        deliveryAddress,
+        handoffAtUtc.toUtc(),
+        coldReadyTargetAtUtc?.toUtc(),
+        hotReadyTargetAtUtc?.toUtc(),
+        externalInvoiceRef,
+        invoicePdfMediaId,
+        Object.hashAll(dietaryTags),
+        specialInstructions,
+        confirmReopenPacked,
+        Object.hashAll(lines),
+      );
+}
+
+/// Request payload for `POST /api/v1/catering/orders/:id/pack_items`.
+@immutable
+class CreateAdHocPackItemRequest {
+  const CreateAdHocPackItemRequest({
+    required this.componentName,
+    required this.quantity,
+    required this.unitLabel,
+    required this.zone,
+    required this.prepHorizon,
+    this.dietaryTags = const <String>[],
+    this.labelTemplate,
+    this.packNotes,
+  });
+
+  factory CreateAdHocPackItemRequest.fromJson(Map<String, Object?> json) {
+    final rawTags = json['dietaryTags'] as List<Object?>? ?? const <Object?>[];
+    return CreateAdHocPackItemRequest(
+      componentName: json['componentName']! as String,
+      quantity: (json['quantity']! as num).toDouble(),
+      unitLabel: json['unitLabel']! as String,
+      zone: PackZone.fromWireValue(json['zone']! as String),
+      prepHorizon: PackPrepHorizon.fromWireValue(
+        json['prepHorizon']! as String,
+      ),
+      dietaryTags: rawTags.cast<String>().toList(growable: false),
+      labelTemplate: json['labelTemplate'] as String?,
+      packNotes: json['packNotes'] as String?,
+    );
+  }
+
+  final String componentName;
+  final double quantity;
+  final String unitLabel;
+  final PackZone zone;
+  final PackPrepHorizon prepHorizon;
+  final List<String> dietaryTags;
+  final String? labelTemplate;
+  final String? packNotes;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'componentName': componentName,
+      'quantity': quantity,
+      'unitLabel': unitLabel,
+      'zone': zone.wireValue,
+      'prepHorizon': prepHorizon.wireValue,
+      if (dietaryTags.isNotEmpty) 'dietaryTags': dietaryTags,
+      if (labelTemplate != null) 'labelTemplate': labelTemplate,
+      if (packNotes != null) 'packNotes': packNotes,
+    };
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is CreateAdHocPackItemRequest &&
+        other.componentName == componentName &&
+        other.quantity == quantity &&
+        other.unitLabel == unitLabel &&
+        other.zone == zone &&
+        other.prepHorizon == prepHorizon &&
+        _listEquals(other.dietaryTags, dietaryTags) &&
+        other.labelTemplate == labelTemplate &&
+        other.packNotes == packNotes;
+  }
+
+  @override
+  int get hashCode => Object.hash(
+        componentName,
+        quantity,
+        unitLabel,
+        zone,
+        prepHorizon,
+        Object.hashAll(dietaryTags),
+        labelTemplate,
+        packNotes,
       );
 }
 

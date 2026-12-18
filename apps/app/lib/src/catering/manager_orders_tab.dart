@@ -162,6 +162,8 @@ class _ManagerOrdersTabState extends State<ManagerOrdersTab> {
         transport: widget.transport,
         accessToken: widget.accessToken,
         initialDetail: detail,
+        defaultColdLeadMinutes: _listResponse?.defaultColdLeadMinutes ?? 60,
+        defaultHotLeadMinutes: _listResponse?.defaultHotLeadMinutes ?? 30,
       ),
     );
 

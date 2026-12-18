@@ -3,19 +3,24 @@ import 'package:kitchen_hero_shared/kitchen_hero_shared.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Detail dialog showing a **Catering Order**, optional Invoice PDF preview,
-/// ordered **Menu Item** lines, generated **Pack List**, and `Publish` /
-/// `Cancel Order` actions.
+/// ordered **Menu Item** lines, generated **Pack List** (including mid-flight
+/// delta badges, `NEW` badges, struck-through `removed` items, and ad-hoc Pack
+/// Item entry), and `Edit` / `Publish` / `Cancel Order` actions.
 class CateringOrderDetailDialog extends StatefulWidget {
   const CateringOrderDetailDialog({
     required this.transport,
     required this.accessToken,
     required this.initialDetail,
+    this.defaultColdLeadMinutes = 60,
+    this.defaultHotLeadMinutes = 30,
     super.key,
   });
 
   final KitchenHeroTransport transport;
   final String accessToken;
   final CateringOrderDetail initialDetail;
+  final int defaultColdLeadMinutes;
+  final int defaultHotLeadMinutes;
 
   @override
   State<CateringOrderDetailDialog> createState() =>
@@ -90,6 +95,99 @@ class _CateringOrderDetailDialogState extends State<CateringOrderDetailDialog> {
         _detail = published;
       },
       fallbackError: 'Unable to publish Catering Order right now.',
+    );
+  }
+
+  Future<void> _handleEditOrder() async {
+    List<MenuItem> menuItems;
+    try {
+      menuItems = await widget.transport.listMenuItems(
+        accessToken: widget.accessToken,
+        includeInactive: true,
+      );
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() => _errorMessage = error.error.message);
+      return;
+    } on Exception {
+      if (!mounted) return;
+      setState(() => _errorMessage = 'Unable to load Menu Items right now.');
+      return;
+    }
+
+    if (!mounted) return;
+
+    final existingIds = _detail.lines.map((l) => l.menuItemId).toSet();
+    final selectableItems = menuItems
+        .where((item) => item.isActive || existingIds.contains(item.id))
+        .toList(growable: false);
+
+    final updated = await showDialog<CateringOrderDetail>(
+      context: context,
+      builder: (context) => CateringOrderFormDialog(
+        transport: widget.transport,
+        accessToken: widget.accessToken,
+        activeMenuItems: selectableItems,
+        defaultColdLeadMinutes: widget.defaultColdLeadMinutes,
+        defaultHotLeadMinutes: widget.defaultHotLeadMinutes,
+        initialHandoffUtc: _detail.order.handoffAtUtc,
+        initialOrder: _detail,
+      ),
+    );
+
+    if (updated != null && mounted) {
+      setState(() => _detail = updated);
+    }
+  }
+
+  Future<void> _handleAddAdHocPackItem() async {
+    final request = await showDialog<CreateAdHocPackItemRequest>(
+      context: context,
+      builder: (_) => const _AddAdHocPackItemDialog(),
+    );
+    if (request == null || !mounted) return;
+
+    await _runBusyAction(
+      () async {
+        final updated = await widget.transport.addAdHocPackItem(
+          token: widget.accessToken,
+          orderId: _detail.order.id,
+          request: request,
+        );
+        if (!mounted) return;
+        _detail = updated;
+      },
+      fallbackError: 'Unable to add ad-hoc Pack Item right now.',
+    );
+  }
+
+  Future<void> _handleRemoveAdHocPackItem(String packItemId) async {
+    await _runBusyAction(
+      () async {
+        final updated = await widget.transport.removeAdHocPackItem(
+          token: widget.accessToken,
+          orderId: _detail.order.id,
+          packItemId: packItemId,
+        );
+        if (!mounted) return;
+        _detail = updated;
+      },
+      fallbackError: 'Unable to remove ad-hoc Pack Item right now.',
+    );
+  }
+
+  Future<void> _handleAcknowledgeRemoval(String packItemId) async {
+    await _runBusyAction(
+      () async {
+        final updated = await widget.transport.acknowledgeRemovedPackItem(
+          token: widget.accessToken,
+          orderId: _detail.order.id,
+          packItemId: packItemId,
+        );
+        if (!mounted) return;
+        _detail = updated;
+      },
+      fallbackError: 'Unable to acknowledge removed Pack Item right now.',
     );
   }
 
@@ -258,9 +356,22 @@ class _CateringOrderDetailDialogState extends State<CateringOrderDetailDialog> {
                       : null,
                 ),
               const Divider(height: 24),
-              Text(
-                'Generated Pack List (${_detail.packItems.length})',
-                style: theme.textTheme.titleMedium,
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: <Widget>[
+                  Text(
+                    'Generated Pack List (${_detail.packItems.length})',
+                    style: theme.textTheme.titleMedium,
+                  ),
+                  if (order.status == CateringOrderStatus.scheduled ||
+                      order.status == CateringOrderStatus.inPrep)
+                    OutlinedButton.icon(
+                      key: const Key('order_detail_add_adhoc_button'),
+                      onPressed: _isBusy ? null : _handleAddAdHocPackItem,
+                      icon: const Icon(Icons.add),
+                      label: const Text('Add Ad-Hoc Item'),
+                    ),
+                ],
               ),
               const SizedBox(height: 8),
               if (order.status == CateringOrderStatus.draft)
@@ -275,18 +386,125 @@ class _CateringOrderDetailDialogState extends State<CateringOrderDetailDialog> {
                   Card(
                     key: Key('detail_pack_item_${item.id}'),
                     margin: const EdgeInsets.only(bottom: 8),
-                    child: ListTile(
-                      title: Text(
-                        '${item.componentName} — ${item.formattedQuantity}',
-                      ),
-                      subtitle: Text(
-                        <String>[
-                          item.zone.displayName,
-                          item.prepHorizon.displayName,
-                          if (item.dietaryTags.isNotEmpty)
-                            item.dietaryTags.join(', '),
-                          if (item.packNotes != null) item.packNotes!,
-                        ].join(' • '),
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Row(
+                            children: <Widget>[
+                              Expanded(
+                                child: Text(
+                                  '${item.componentName} — '
+                                  '${item.formattedQuantity}',
+                                  style: theme.textTheme.titleSmall?.copyWith(
+                                    decoration:
+                                        item.status == PackItemStatus.removed
+                                            ? TextDecoration.lineThrough
+                                            : null,
+                                  ),
+                                ),
+                              ),
+                              if (order.status == CateringOrderStatus.inPrep &&
+                                  item.isMidFlightAddition &&
+                                  item.status == PackItemStatus.pending)
+                                Padding(
+                                  padding: const EdgeInsets.only(left: 6),
+                                  child: Chip(
+                                    key: Key('pack_item_new_${item.id}'),
+                                    label: const Text('NEW'),
+                                    visualDensity: VisualDensity.compact,
+                                  ),
+                                ),
+                              if (item.isAdHoc)
+                                Padding(
+                                  padding: const EdgeInsets.only(left: 6),
+                                  child: Chip(
+                                    key: Key('pack_item_adhoc_${item.id}'),
+                                    label: const Text('Ad-Hoc'),
+                                    visualDensity: VisualDensity.compact,
+                                  ),
+                                ),
+                              if (item.status == PackItemStatus.removed)
+                                Padding(
+                                  padding: const EdgeInsets.only(left: 6),
+                                  child: Chip(
+                                    key: Key('pack_item_removed_${item.id}'),
+                                    label: Text(
+                                      item.removedAcknowledged
+                                          ? 'Removed (Acknowledged)'
+                                          : 'Removed',
+                                    ),
+                                    visualDensity: VisualDensity.compact,
+                                  ),
+                                ),
+                              if (item.isAdHoc &&
+                                  item.status == PackItemStatus.pending &&
+                                  order.status.isOperationalActive)
+                                IconButton(
+                                  key: Key('pack_item_delete_adhoc_${item.id}'),
+                                  tooltip: 'Remove ad-hoc item',
+                                  constraints: const BoxConstraints(
+                                    minWidth: 56,
+                                    minHeight: 56,
+                                  ),
+                                  onPressed: _isBusy
+                                      ? null
+                                      : () =>
+                                          _handleRemoveAdHocPackItem(item.id),
+                                  icon: const Icon(Icons.delete_outline),
+                                ),
+                            ],
+                          ),
+                          if (item.formattedDeltaBadge != null) ...<Widget>[
+                            const SizedBox(height: 6),
+                            Container(
+                              key: Key('pack_item_delta_${item.id}'),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: theme.colorScheme.tertiaryContainer,
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                item.formattedDeltaBadge!,
+                                style: theme.textTheme.labelMedium?.copyWith(
+                                  color: theme.colorScheme.onTertiaryContainer,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 4),
+                          Text(
+                            <String>[
+                              item.zone.displayName,
+                              item.prepHorizon.displayName,
+                              item.status.displayName,
+                              if (item.dietaryTags.isNotEmpty)
+                                item.dietaryTags.join(', '),
+                              if (item.packNotes != null) item.packNotes!,
+                            ].join(' • '),
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                          if (item.status == PackItemStatus.removed &&
+                              !item.removedAcknowledged &&
+                              order.status.isOperationalActive) ...<Widget>[
+                            const SizedBox(height: 8),
+                            OutlinedButton.icon(
+                              key: Key('pack_item_ack_removal_${item.id}'),
+                              onPressed: _isBusy
+                                  ? null
+                                  : () => _handleAcknowledgeRemoval(item.id),
+                              icon: const Icon(Icons.check_circle_outline),
+                              label: const Text('Acknowledge Removal'),
+                            ),
+                          ],
+                        ],
                       ),
                     ),
                   ),
@@ -295,6 +513,13 @@ class _CateringOrderDetailDialogState extends State<CateringOrderDetailDialog> {
         ),
       ),
       actions: <Widget>[
+        if (order.status.isEditable)
+          OutlinedButton.icon(
+            key: const Key('order_detail_edit_button'),
+            onPressed: _isBusy ? null : _handleEditOrder,
+            icon: const Icon(Icons.edit_outlined),
+            label: const Text('Edit Order'),
+          ),
         if (order.status == CateringOrderStatus.draft)
           FilledButton(
             key: const Key('order_detail_publish_button'),
@@ -381,6 +606,220 @@ class _CancelOrderReasonDialogState extends State<_CancelOrderReasonDialog> {
             Navigator.of(context).pop(trimmed);
           },
           child: const Text('Confirm Cancellation'),
+        ),
+      ],
+    );
+  }
+}
+
+class _AddAdHocPackItemDialog extends StatefulWidget {
+  const _AddAdHocPackItemDialog();
+
+  @override
+  State<_AddAdHocPackItemDialog> createState() =>
+      _AddAdHocPackItemDialogState();
+}
+
+class _AddAdHocPackItemDialogState extends State<_AddAdHocPackItemDialog> {
+  final TextEditingController _nameController = TextEditingController();
+  final TextEditingController _quantityController =
+      TextEditingController(text: '1');
+  final TextEditingController _unitController =
+      TextEditingController(text: 'pack');
+  final TextEditingController _dietaryController = TextEditingController();
+  final TextEditingController _labelTemplateController =
+      TextEditingController();
+  final TextEditingController _notesController = TextEditingController();
+
+  PackZone _zone = PackZone.dry;
+  PackPrepHorizon _prepHorizon = PackPrepHorizon.advance;
+  String? _errorText;
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _quantityController.dispose();
+    _unitController.dispose();
+    _dietaryController.dispose();
+    _labelTemplateController.dispose();
+    _notesController.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final qty = double.tryParse(_quantityController.text.trim());
+    if (qty == null || qty <= 0) {
+      setState(() => _errorText = 'Quantity must be greater than zero.');
+      return;
+    }
+    final tags = _dietaryController.text
+        .split(',')
+        .map((t) => t.trim())
+        .where((t) => t.isNotEmpty)
+        .toList(growable: false);
+    final labelTemplate = _labelTemplateController.text.trim();
+    final notes = _notesController.text.trim();
+    final request = CreateAdHocPackItemRequest(
+      componentName: _nameController.text.trim(),
+      quantity: qty,
+      unitLabel: _unitController.text.trim(),
+      zone: _zone,
+      prepHorizon: _prepHorizon,
+      dietaryTags: tags,
+      labelTemplate: labelTemplate.isEmpty ? null : labelTemplate,
+      packNotes: notes.isEmpty ? null : notes,
+    );
+    final error = validateCreateAdHocPackItemRequest(request);
+    if (error != null) {
+      setState(() => _errorText = error.message);
+      return;
+    }
+    Navigator.of(context).pop(request);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      key: const Key('add_adhoc_pack_item_dialog'),
+      title: const Text('Add Ad-Hoc Pack Item'),
+      content: SizedBox(
+        width: 440,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              if (_errorText != null) ...<Widget>[
+                Text(
+                  _errorText!,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+                const SizedBox(height: 8),
+              ],
+              TextField(
+                key: const Key('adhoc_component_name_field'),
+                controller: _nameController,
+                decoration: const InputDecoration(
+                  labelText: 'Component Name *',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: <Widget>[
+                  Expanded(
+                    child: TextField(
+                      key: const Key('adhoc_quantity_field'),
+                      controller: _quantityController,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                        labelText: 'Quantity *',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextField(
+                      key: const Key('adhoc_unit_label_field'),
+                      controller: _unitController,
+                      decoration: const InputDecoration(
+                        labelText: 'Unit Label *',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: <Widget>[
+                  Expanded(
+                    child: DropdownButtonFormField<PackZone>(
+                      key: const Key('adhoc_zone_dropdown'),
+                      initialValue: _zone,
+                      decoration: const InputDecoration(
+                        labelText: 'Zone',
+                        border: OutlineInputBorder(),
+                      ),
+                      items: PackZone.values
+                          .map(
+                            (z) => DropdownMenuItem<PackZone>(
+                              value: z,
+                              child: Text(z.displayName),
+                            ),
+                          )
+                          .toList(growable: false),
+                      onChanged: (value) {
+                        if (value != null) setState(() => _zone = value);
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: DropdownButtonFormField<PackPrepHorizon>(
+                      key: const Key('adhoc_horizon_dropdown'),
+                      initialValue: _prepHorizon,
+                      decoration: const InputDecoration(
+                        labelText: 'Prep Horizon',
+                        border: OutlineInputBorder(),
+                      ),
+                      items: PackPrepHorizon.values
+                          .map(
+                            (h) => DropdownMenuItem<PackPrepHorizon>(
+                              value: h,
+                              child: Text(h.displayName),
+                            ),
+                          )
+                          .toList(growable: false),
+                      onChanged: (value) {
+                        if (value != null) setState(() => _prepHorizon = value);
+                      },
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                key: const Key('adhoc_dietary_tags_field'),
+                controller: _dietaryController,
+                decoration: const InputDecoration(
+                  labelText: 'Dietary Tags (comma-separated)',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                key: const Key('adhoc_label_template_field'),
+                controller: _labelTemplateController,
+                decoration: const InputDecoration(
+                  labelText: 'Label Instructions / Template',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                key: const Key('adhoc_pack_notes_field'),
+                controller: _notesController,
+                maxLines: 2,
+                decoration: const InputDecoration(
+                  labelText: 'Pack Notes',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          key: const Key('confirm_add_adhoc_button'),
+          onPressed: _submit,
+          child: const Text('Add Item'),
         ),
       ],
     );

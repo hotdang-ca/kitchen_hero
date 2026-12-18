@@ -37,7 +37,9 @@ DateTime? parseOrderDateTimeInput(String raw) {
   return DateTime.tryParse(normalized)?.toUtc();
 }
 
-/// Dialog for creating a new **Catering Order** as `draft` or `scheduled`.
+/// Dialog for creating a new **Catering Order** (`draft` or `scheduled`) or
+/// editing an existing **Catering Order** (with reopen confirmation when
+/// editing a `packed` order).
 class CateringOrderFormDialog extends StatefulWidget {
   const CateringOrderFormDialog({
     required this.transport,
@@ -46,6 +48,7 @@ class CateringOrderFormDialog extends StatefulWidget {
     required this.defaultColdLeadMinutes,
     required this.defaultHotLeadMinutes,
     required this.initialHandoffUtc,
+    this.initialOrder,
     super.key,
   });
 
@@ -55,6 +58,9 @@ class CateringOrderFormDialog extends StatefulWidget {
   final int defaultColdLeadMinutes;
   final int defaultHotLeadMinutes;
   final DateTime initialHandoffUtc;
+  final CateringOrderDetail? initialOrder;
+
+  bool get isEditing => initialOrder != null;
 
   @override
   State<CateringOrderFormDialog> createState() =>
@@ -79,6 +85,7 @@ class _CateringOrderFormDialogState extends State<CateringOrderFormDialog> {
   bool _coldTargetManuallyEdited = false;
   bool _hotTargetManuallyEdited = false;
 
+  String? _existingInvoicePdfMediaId;
   MediaObjectSummary? _attachedPdf;
   bool _isUploadingPdf = false;
   bool _isSaving = false;
@@ -89,15 +96,49 @@ class _CateringOrderFormDialogState extends State<CateringOrderFormDialog> {
   @override
   void initState() {
     super.initState();
-    _handoffController.text =
-        formatOrderDateTimeInput(widget.initialHandoffUtc);
+    final initial = widget.initialOrder;
+    if (initial != null) {
+      final order = initial.order;
+      _clientNameController.text = order.clientName;
+      _contactNameController.text = order.clientContactName ?? '';
+      _phoneController.text = order.clientPhone ?? '';
+      _fulfillmentType = order.fulfillmentType;
+      _deliveryAddressController.text = order.deliveryAddress ?? '';
+      _handoffController.text = formatOrderDateTimeInput(order.handoffAtUtc);
+      _coldTargetController.text =
+          formatOrderDateTimeInput(order.coldReadyTargetAtUtc);
+      _hotTargetController.text =
+          formatOrderDateTimeInput(order.hotReadyTargetAtUtc);
+      _coldTargetManuallyEdited = true;
+      _hotTargetManuallyEdited = true;
+      _invoiceRefController.text = order.externalInvoiceRef ?? '';
+      _existingInvoicePdfMediaId = order.invoicePdfMediaId;
+      _dietaryTagsController.text = order.dietaryTags.join(', ');
+      _specialInstructionsController.text = order.specialInstructions ?? '';
 
-    if (widget.activeMenuItems.isNotEmpty) {
-      _lines.add(
-        _DraftOrderLine(menuItemId: widget.activeMenuItems.first.id),
-      );
+      for (final line in initial.lines) {
+        final draft = _DraftOrderLine(menuItemId: line.menuItemId);
+        draft.quantityController.text = line.quantity.toString();
+        draft.dietaryTagsController.text = line.dietaryTags.join(', ');
+        draft.instructionsController.text = line.specialInstructions ?? '';
+        _lines.add(draft);
+      }
+      if (_lines.isEmpty && widget.activeMenuItems.isNotEmpty) {
+        _lines.add(
+          _DraftOrderLine(menuItemId: widget.activeMenuItems.first.id),
+        );
+      }
+    } else {
+      _handoffController.text =
+          formatOrderDateTimeInput(widget.initialHandoffUtc);
+
+      if (widget.activeMenuItems.isNotEmpty) {
+        _lines.add(
+          _DraftOrderLine(menuItemId: widget.activeMenuItems.first.id),
+        );
+      }
+      _recomputeDefaultReadyTargets();
     }
-    _recomputeDefaultReadyTargets();
   }
 
   @override
@@ -298,12 +339,139 @@ class _CateringOrderFormDialogState extends State<CateringOrderFormDialog> {
     }
   }
 
+  Future<void> _submitEdit() async {
+    final initial = widget.initialOrder!;
+    final handoff = parseOrderDateTimeInput(_handoffController.text);
+    if (handoff == null) {
+      setState(() {
+        _errorMessage = 'Enter a valid Handoff time (YYYY-MM-DD HH:MM).';
+      });
+      return;
+    }
+
+    final coldTarget = parseOrderDateTimeInput(_coldTargetController.text);
+    final hotTarget = parseOrderDateTimeInput(_hotTargetController.text);
+    if (coldTarget == null || hotTarget == null) {
+      setState(() {
+        _errorMessage =
+            'Enter valid Cold and Hot ready target times (YYYY-MM-DD HH:MM).';
+      });
+      return;
+    }
+
+    final parsedLines = <CateringOrderLineInput>[];
+    for (var i = 0; i < _lines.length; i++) {
+      final draft = _lines[i];
+      final qty = int.tryParse(draft.quantityController.text.trim());
+      if (qty == null || qty <= 0) {
+        setState(() {
+          _errorMessage = 'Order line #${i + 1} quantity must be a positive '
+              'whole number.';
+        });
+        return;
+      }
+      parsedLines.add(
+        CateringOrderLineInput(
+          menuItemId: draft.menuItemId,
+          quantity: qty,
+          dietaryTags: _splitTags(draft.dietaryTagsController.text),
+          specialInstructions: _trimOrNull(draft.instructionsController.text),
+        ),
+      );
+    }
+
+    var confirmReopenPacked = false;
+    if (initial.order.status == CateringOrderStatus.packed) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          key: const Key('reopen_packed_order_dialog'),
+          title: Text('Reopen Packed Order ${initial.order.orderNumber}?'),
+          content: const Text(
+            'This Catering Order is already marked Packed. Saving edits will '
+            'reopen it to In Prep, diff its Pack List, and alert Packaging '
+            'immediately.',
+          ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('Keep Packed'),
+            ),
+            FilledButton(
+              key: const Key('confirm_reopen_packed_button'),
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('Reopen & Save Changes'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+      confirmReopenPacked = true;
+    }
+
+    final request = UpdateCateringOrderRequest(
+      clientName: _clientNameController.text.trim(),
+      clientContactName: _trimOrNull(_contactNameController.text),
+      clientPhone: _trimOrNull(_phoneController.text),
+      fulfillmentType: _fulfillmentType,
+      deliveryAddress: _fulfillmentType == FulfillmentType.delivery
+          ? _deliveryAddressController.text.trim()
+          : null,
+      handoffAtUtc: handoff,
+      coldReadyTargetAtUtc: coldTarget,
+      hotReadyTargetAtUtc: hotTarget,
+      externalInvoiceRef: _trimOrNull(_invoiceRefController.text),
+      invoicePdfMediaId: _attachedPdf?.id ?? _existingInvoicePdfMediaId,
+      dietaryTags: _splitTags(_dietaryTagsController.text),
+      specialInstructions: _trimOrNull(_specialInstructionsController.text),
+      confirmReopenPacked: confirmReopenPacked,
+      lines: parsedLines,
+    );
+
+    final validationError = validateUpdateCateringOrderRequest(request);
+    if (validationError != null) {
+      setState(() => _errorMessage = validationError.message);
+      return;
+    }
+
+    setState(() {
+      _isSaving = true;
+      _errorMessage = null;
+    });
+
+    try {
+      final updated = await widget.transport.updateCateringOrder(
+        accessToken: widget.accessToken,
+        orderId: initial.order.id,
+        request: request,
+      );
+      if (!mounted) return;
+      Navigator.of(context).pop(updated);
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _isSaving = false;
+        _errorMessage = error.error.message;
+      });
+    } on Exception {
+      if (!mounted) return;
+      setState(() {
+        _isSaving = false;
+        _errorMessage = 'Unable to update Catering Order right now.';
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return AlertDialog(
       key: const Key('catering_order_form_dialog'),
-      title: const Text('New Catering Order'),
+      title: Text(
+        widget.isEditing
+            ? 'Edit ${widget.initialOrder!.order.orderNumber}'
+            : 'New Catering Order',
+      ),
       content: SizedBox(
         width: 640,
         child: SingleChildScrollView(
@@ -619,20 +787,30 @@ class _CateringOrderFormDialogState extends State<CateringOrderFormDialog> {
           onPressed: _isSaving ? null : () => Navigator.of(context).pop(),
           child: const Text('Cancel'),
         ),
-        OutlinedButton(
-          key: const Key('order_save_draft_button'),
-          onPressed: _isSaving || widget.activeMenuItems.isEmpty
-              ? null
-              : () => _submit(CateringOrderStatus.draft),
-          child: const Text('Save as Draft'),
-        ),
-        FilledButton(
-          key: const Key('order_publish_button'),
-          onPressed: _isSaving || widget.activeMenuItems.isEmpty
-              ? null
-              : () => _submit(CateringOrderStatus.scheduled),
-          child: const Text('Publish Order'),
-        ),
+        if (widget.isEditing)
+          FilledButton(
+            key: const Key('order_save_changes_button'),
+            onPressed: _isSaving || widget.activeMenuItems.isEmpty
+                ? null
+                : _submitEdit,
+            child: const Text('Save Changes'),
+          )
+        else ...<Widget>[
+          OutlinedButton(
+            key: const Key('order_save_draft_button'),
+            onPressed: _isSaving || widget.activeMenuItems.isEmpty
+                ? null
+                : () => _submit(CateringOrderStatus.draft),
+            child: const Text('Save as Draft'),
+          ),
+          FilledButton(
+            key: const Key('order_publish_button'),
+            onPressed: _isSaving || widget.activeMenuItems.isEmpty
+                ? null
+                : () => _submit(CateringOrderStatus.scheduled),
+            child: const Text('Publish Order'),
+          ),
+        ],
       ],
     );
   }

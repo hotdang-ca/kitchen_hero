@@ -21,15 +21,18 @@ class CateringOrderService {
     required Pool<void> pool,
     required EventBroadcaster eventBroadcaster,
     PackRuleCalculator packRuleCalculator = const PackRuleCalculator(),
+    PackListDiffer packListDiffer = const PackListDiffer(),
     Clock? clock,
   })  : _pool = pool,
         _eventBroadcaster = eventBroadcaster,
         _packRuleCalculator = packRuleCalculator,
+        _packListDiffer = packListDiffer,
         _clock = clock ?? systemClock;
 
   final Pool<void> _pool;
   final EventBroadcaster _eventBroadcaster;
   final PackRuleCalculator _packRuleCalculator;
+  final PackListDiffer _packListDiffer;
   final Clock _clock;
 
   static const String _orderSummarySelectSql = '''
@@ -700,6 +703,853 @@ class CateringOrderService {
     return detail;
   }
 
+  /// Updates an editable Catering Order (`draft`, `scheduled`, `in_prep`, or
+  /// `packed` with `confirmReopenPacked: true`), diffs its recomputed Pack
+  /// List transactionally via [PackListDiffer], records an audit event, and
+  /// broadcasts `order.mid_flight_edited` + `alert.order_mid_flight_edited`
+  /// whenever an active Pack List changes (or a `packed` order is reopened).
+  Future<CateringOrderDetail> updateOrder({
+    required String actorStaffMemberId,
+    required String orderId,
+    required UpdateCateringOrderRequest request,
+  }) async {
+    if (!_uuidPattern.hasMatch(orderId)) {
+      throw CateringOrderException.notFound();
+    }
+
+    final validationError = validateUpdateCateringOrderRequest(request);
+    if (validationError != null) {
+      throw CateringOrderException.validation(
+        validationError.message,
+        code: validationError.code,
+      );
+    }
+
+    for (var i = 0; i < request.lines.length; i++) {
+      if (!_uuidPattern.hasMatch(request.lines[i].menuItemId)) {
+        throw CateringOrderException.notFound(
+          'Menu Item for order line #${i + 1} was not found.',
+        );
+      }
+    }
+
+    final normalizedPdfId = _normalizeOptionalString(request.invoicePdfMediaId);
+    if (normalizedPdfId != null && !_uuidPattern.hasMatch(normalizedPdfId)) {
+      throw CateringOrderException.notFound(
+        'Invoice PDF media object not found.',
+      );
+    }
+
+    final nowUtc = _clock().toUtc();
+    final trimmedClientName = request.clientName.trim();
+    final trimmedContactName =
+        _normalizeOptionalString(request.clientContactName);
+    final trimmedPhone = _normalizeOptionalString(request.clientPhone);
+    final trimmedAddress = request.fulfillmentType == FulfillmentType.delivery
+        ? request.deliveryAddress!.trim()
+        : _normalizeOptionalString(request.deliveryAddress);
+    final trimmedInvoiceRef =
+        _normalizeOptionalString(request.externalInvoiceRef);
+    final trimmedInstructions =
+        _normalizeOptionalString(request.specialInstructions);
+    final normalizedOrderTags = _normalizeTagList(request.dietaryTags);
+
+    final result = await _pool.runTx((session) async {
+      final orderRows = await session.execute(
+        Sql.named('''
+          SELECT order_number, status
+          FROM catering_orders
+          WHERE id = @orderId
+          FOR UPDATE
+        '''),
+        parameters: <String, Object?>{
+          'orderId': TypedValue(Type.uuid, orderId),
+        },
+      );
+      if (orderRows.isEmpty) {
+        throw CateringOrderException.notFound();
+      }
+
+      final orderNumber = orderRows.single[0]! as String;
+      final currentStatus =
+          CateringOrderStatus.fromWireValue(orderRows.single[1]! as String);
+
+      if (currentStatus == CateringOrderStatus.cancelled) {
+        throw CateringOrderException.orderNotEditable(
+          'Cancelled Catering Orders cannot be edited.',
+        );
+      }
+      if (!currentStatus.isEditable) {
+        throw CateringOrderException.orderNotEditable(
+          'Catering Order in status "${currentStatus.wireValue}" cannot be '
+          'edited.',
+        );
+      }
+
+      final reopenedFromPacked = currentStatus == CateringOrderStatus.packed;
+      if (reopenedFromPacked && !request.confirmReopenPacked) {
+        throw CateringOrderException.orderReopenConfirmationRequired();
+      }
+
+      final settingsRows = await session.execute(
+        'SELECT default_cold_lead_minutes, default_hot_lead_minutes '
+        'FROM bistro_settings WHERE id = 1',
+      );
+      final defaultColdLeadMinutes = settingsRows.single[0]! as int;
+      final defaultHotLeadMinutes = settingsRows.single[1]! as int;
+
+      if (normalizedPdfId != null) {
+        await _validateInvoicePdfMedia(session, normalizedPdfId);
+      }
+
+      final existingLineMenuRows = await session.execute(
+        Sql.named('''
+          SELECT DISTINCT menu_item_id
+          FROM catering_order_lines
+          WHERE catering_order_id = @orderId
+        '''),
+        parameters: <String, Object?>{
+          'orderId': TypedValue(Type.uuid, orderId),
+        },
+      );
+      final existingMenuItemIds =
+          existingLineMenuRows.map((row) => row[0]! as String).toSet();
+
+      final uniqueMenuItemIds = request.lines
+          .map((line) => line.menuItemId)
+          .toSet()
+          .toList(growable: false);
+      final menuItemsById = await _loadMenuItemsWithRules(
+        session,
+        uniqueMenuItemIds,
+      );
+
+      for (final line in request.lines) {
+        final menuItem = menuItemsById[line.menuItemId];
+        if (menuItem == null) {
+          throw CateringOrderException.notFound('Menu Item not found.');
+        }
+        if (!menuItem.isActive && !existingMenuItemIds.contains(menuItem.id)) {
+          throw CateringOrderException.menuItemInactive(menuItem.name);
+        }
+      }
+
+      final defaultTargets = computeDefaultReadyTargets(
+        handoffAtUtc: request.handoffAtUtc,
+        bistroDefaultColdLeadMinutes: defaultColdLeadMinutes,
+        bistroDefaultHotLeadMinutes: defaultHotLeadMinutes,
+        lineLeadTimes: request.lines.map((line) {
+          final item = menuItemsById[line.menuItemId]!;
+          return (
+            defaultColdLeadMinutes: item.defaultColdLeadMinutes,
+            defaultHotLeadMinutes: item.defaultHotLeadMinutes,
+          );
+        }),
+      );
+
+      final coldReadyTargetAtUtc = request.coldReadyTargetAtUtc?.toUtc() ??
+          defaultTargets.coldReadyTargetAtUtc;
+      final hotReadyTargetAtUtc = request.hotReadyTargetAtUtc?.toUtc() ??
+          defaultTargets.hotReadyTargetAtUtc;
+      final nextStatus =
+          reopenedFromPacked ? CateringOrderStatus.inPrep : currentStatus;
+
+      await session.execute(
+        Sql.named('''
+          UPDATE catering_orders
+          SET status = @status,
+              client_name = @clientName,
+              client_contact_name = @clientContactName,
+              client_phone = @clientPhone,
+              fulfillment_type = @fulfillmentType,
+              delivery_address = @deliveryAddress,
+              handoff_at = @handoffAt,
+              cold_ready_target_at = @coldReadyTargetAt,
+              hot_ready_target_at = @hotReadyTargetAt,
+              external_invoice_ref = @externalInvoiceRef,
+              invoice_pdf_media_id = @invoicePdfMediaId,
+              dietary_tags = @dietaryTags,
+              special_instructions = @specialInstructions,
+              updated_by_staff_id = @actorId,
+              updated_at = @nowUtc
+          WHERE id = @orderId
+        '''),
+        parameters: <String, Object?>{
+          'orderId': TypedValue(Type.uuid, orderId),
+          'status': nextStatus.wireValue,
+          'clientName': trimmedClientName,
+          'clientContactName': trimmedContactName,
+          'clientPhone': trimmedPhone,
+          'fulfillmentType': request.fulfillmentType.wireValue,
+          'deliveryAddress': trimmedAddress,
+          'handoffAt': request.handoffAtUtc.toUtc(),
+          'coldReadyTargetAt': coldReadyTargetAtUtc,
+          'hotReadyTargetAt': hotReadyTargetAtUtc,
+          'externalInvoiceRef': trimmedInvoiceRef,
+          'invoicePdfMediaId': TypedValue<String>(Type.uuid, normalizedPdfId),
+          'dietaryTags': TypedValue(Type.textArray, normalizedOrderTags),
+          'specialInstructions': trimmedInstructions,
+          'actorId': TypedValue(Type.uuid, actorStaffMemberId),
+          'nowUtc': nowUtc,
+        },
+      );
+
+      await session.execute(
+        Sql.named('''
+          DELETE FROM catering_order_lines
+          WHERE catering_order_id = @orderId
+        '''),
+        parameters: <String, Object?>{
+          'orderId': TypedValue(Type.uuid, orderId),
+        },
+      );
+
+      final calcLines = <PackCalculationLine>[];
+      for (var i = 0; i < request.lines.length; i++) {
+        final line = request.lines[i];
+        final menuItem = menuItemsById[line.menuItemId]!;
+        final lineTags = _normalizeTagList(line.dietaryTags);
+        final lineInstructions =
+            _normalizeOptionalString(line.specialInstructions);
+
+        await session.execute(
+          Sql.named('''
+            INSERT INTO catering_order_lines (
+              catering_order_id,
+              sort_order,
+              menu_item_id,
+              menu_item_name_snapshot,
+              quantity,
+              dietary_tags,
+              special_instructions,
+              created_at,
+              updated_at
+            )
+            VALUES (
+              @orderId,
+              @sortOrder,
+              @menuItemId,
+              @menuItemNameSnapshot,
+              @quantity,
+              @dietaryTags,
+              @specialInstructions,
+              @nowUtc,
+              @nowUtc
+            )
+          '''),
+          parameters: <String, Object?>{
+            'orderId': TypedValue(Type.uuid, orderId),
+            'sortOrder': i,
+            'menuItemId': TypedValue(Type.uuid, menuItem.id),
+            'menuItemNameSnapshot': menuItem.name,
+            'quantity': line.quantity,
+            'dietaryTags': TypedValue(Type.textArray, lineTags),
+            'specialInstructions': lineInstructions,
+            'nowUtc': nowUtc,
+          },
+        );
+
+        calcLines.add(
+          PackCalculationLine(
+            orderLineQuantity: line.quantity,
+            packRules: menuItem.packRules
+                .map((rule) => rule.toInput())
+                .toList(growable: false),
+            dietaryTags: lineTags,
+            lineSpecialInstructions: lineInstructions,
+          ),
+        );
+      }
+
+      PackListDiffResult? diff;
+      if (currentStatus != CateringOrderStatus.draft) {
+        final existingPackItems = await _loadPackItems(session, orderId);
+        final calculatedItems = _packRuleCalculator.calculate(calcLines);
+        diff = _packListDiffer.diff(
+          existingItems: existingPackItems,
+          calculatedItems: calculatedItems,
+          orderStatus: currentStatus,
+        );
+        await _applyPackListDiff(
+          session,
+          orderId: orderId,
+          diff: diff,
+          actorStaffMemberId: actorStaffMemberId,
+          nowUtc: nowUtc,
+        );
+      }
+
+      final diffHasChanges = diff?.hasChanges ?? false;
+      final isMidFlightBroadcast = currentStatus != CateringOrderStatus.draft &&
+          (diffHasChanges || reopenedFromPacked);
+      final eventType = isMidFlightBroadcast
+          ? RealtimeEventTypes.orderMidFlightEdited
+          : RealtimeEventTypes.orderUpdated;
+
+      await _appendOrderEvent(
+        session,
+        orderId: orderId,
+        eventType: eventType,
+        actorStaffMemberId: actorStaffMemberId,
+        summary: reopenedFromPacked
+            ? 'Reopened packed Catering Order $orderNumber to in_prep and '
+                'applied mid-flight edits.'
+            : isMidFlightBroadcast
+                ? 'Applied mid-flight edit to Catering Order $orderNumber.'
+                : 'Updated Catering Order $orderNumber.',
+        metadata: <String, Object?>{
+          'orderNumber': orderNumber,
+          'previousStatus': currentStatus.wireValue,
+          'status': nextStatus.wireValue,
+          'reopenedFromPacked': reopenedFromPacked,
+          'changedCount': diff?.changedCount ?? 0,
+          'addedCount': diff?.addedCount ?? 0,
+          'removedCount': diff?.removedCount ?? 0,
+        },
+        createdAtUtc: nowUtc,
+      );
+
+      return (
+        detail: (await _loadOrderDetail(session, orderId))!,
+        wasDraft: currentStatus == CateringOrderStatus.draft,
+        isMidFlightBroadcast: isMidFlightBroadcast,
+        reopenedFromPacked: reopenedFromPacked,
+        changedCount: diff?.changedCount ?? 0,
+        addedCount: diff?.addedCount ?? 0,
+        removedCount: diff?.removedCount ?? 0,
+      );
+    });
+
+    final detail = result.detail;
+    if (!result.wasDraft) {
+      if (result.isMidFlightBroadcast) {
+        final payload = <String, Object?>{
+          'orderId': detail.order.id,
+          'orderNumber': detail.order.orderNumber,
+          'status': detail.order.status.wireValue,
+          'clientName': detail.order.clientName,
+          'reopenedFromPacked': result.reopenedFromPacked,
+          'changedCount': result.changedCount,
+          'addedCount': result.addedCount,
+          'removedCount': result.removedCount,
+          'updatedAtUtc': detail.order.updatedAtUtc.toUtc().toIso8601String(),
+        };
+        _eventBroadcaster
+          ..publish(
+            topic: EventTopic.orders,
+            eventType: RealtimeEventTypes.orderMidFlightEdited,
+            payload: payload,
+          )
+          ..publish(
+            topic: EventTopic.packaging,
+            eventType: RealtimeEventTypes.orderMidFlightEdited,
+            payload: payload,
+          )
+          ..publish(
+            topic: EventTopic.alerts,
+            eventType: RealtimeEventTypes.alertOrderMidFlightEdited,
+            payload: payload,
+          );
+      } else {
+        final payload = <String, Object?>{
+          'orderId': detail.order.id,
+          'orderNumber': detail.order.orderNumber,
+          'status': detail.order.status.wireValue,
+          'clientName': detail.order.clientName,
+          'updatedAtUtc': detail.order.updatedAtUtc.toUtc().toIso8601String(),
+        };
+        _eventBroadcaster
+          ..publish(
+            topic: EventTopic.orders,
+            eventType: RealtimeEventTypes.orderUpdated,
+            payload: payload,
+          )
+          ..publish(
+            topic: EventTopic.packaging,
+            eventType: RealtimeEventTypes.orderUpdated,
+            payload: payload,
+          );
+      }
+    }
+
+    return detail;
+  }
+
+  /// Adds an ad-hoc Pack Item to an active Catering Order's Pack List.
+  /// Allowed for individual Manager/Admin/Packager sessions and paired
+  /// Stations with a verified Packager/Manager/Admin acting PIN.
+  Future<CateringOrderDetail> addAdHocPackItem({
+    required ActingStaffAttribution attribution,
+    required String orderId,
+    required CreateAdHocPackItemRequest request,
+  }) async {
+    _authorizePackagingAction(attribution);
+    if (!_uuidPattern.hasMatch(orderId)) {
+      throw CateringOrderException.notFound();
+    }
+
+    final validationError = validateCreateAdHocPackItemRequest(request);
+    if (validationError != null) {
+      throw CateringOrderException.validation(
+        validationError.message,
+        code: validationError.code,
+      );
+    }
+
+    final nowUtc = _clock().toUtc();
+    final componentName = request.componentName.trim();
+    final unitLabel = request.unitLabel.trim();
+    final labelTemplate = _normalizeOptionalString(request.labelTemplate);
+    final packNotes = _normalizeOptionalString(request.packNotes);
+    final dietaryTags = _normalizeTagList(request.dietaryTags);
+
+    final result = await _pool.runTx((session) async {
+      final orderRows = await session.execute(
+        Sql.named('''
+          SELECT order_number, status
+          FROM catering_orders
+          WHERE id = @orderId
+          FOR UPDATE
+        '''),
+        parameters: <String, Object?>{
+          'orderId': TypedValue(Type.uuid, orderId),
+        },
+      );
+      if (orderRows.isEmpty) {
+        throw CateringOrderException.notFound();
+      }
+
+      final orderNumber = orderRows.single[0]! as String;
+      final currentStatus =
+          CateringOrderStatus.fromWireValue(orderRows.single[1]! as String);
+      if (currentStatus != CateringOrderStatus.scheduled &&
+          currentStatus != CateringOrderStatus.inPrep) {
+        throw CateringOrderException.orderNotEditable(
+          'Ad-hoc Pack Items can only be added to scheduled or in_prep '
+          'Catering Orders.',
+        );
+      }
+
+      final maxSortRows = await session.execute(
+        Sql.named('''
+          SELECT COALESCE(MAX(sort_order), -1)::INT
+          FROM pack_items
+          WHERE catering_order_id = @orderId
+        '''),
+        parameters: <String, Object?>{
+          'orderId': TypedValue(Type.uuid, orderId),
+        },
+      );
+      final nextSortOrder = (maxSortRows.single[0]! as int) + 1;
+
+      final insertedRows = await session.execute(
+        Sql.named('''
+          INSERT INTO pack_items (
+            catering_order_id,
+            sort_order,
+            source_key,
+            component_name,
+            zone,
+            prep_horizon,
+            quantity,
+            unit_label,
+            label_template,
+            pack_notes,
+            dietary_tags,
+            status,
+            is_ad_hoc,
+            is_mid_flight_addition,
+            created_by_staff_id,
+            created_by_station_id,
+            created_at,
+            updated_at
+          )
+          VALUES (
+            @orderId,
+            @sortOrder,
+            NULL,
+            @componentName,
+            @zone,
+            @prepHorizon,
+            @quantity,
+            @unitLabel,
+            @labelTemplate,
+            @packNotes,
+            @dietaryTags,
+            'pending',
+            TRUE,
+            FALSE,
+            @actorId,
+            @stationId,
+            @nowUtc,
+            @nowUtc
+          )
+          RETURNING id
+        '''),
+        parameters: <String, Object?>{
+          'orderId': TypedValue(Type.uuid, orderId),
+          'sortOrder': nextSortOrder,
+          'componentName': componentName,
+          'zone': request.zone.wireValue,
+          'prepHorizon': request.prepHorizon.wireValue,
+          'quantity': request.quantity,
+          'unitLabel': unitLabel,
+          'labelTemplate': labelTemplate,
+          'packNotes': packNotes,
+          'dietaryTags': TypedValue(Type.textArray, dietaryTags),
+          'actorId': TypedValue(Type.uuid, attribution.actingStaffMemberId),
+          'stationId': TypedValue<String>(Type.uuid, attribution.stationId),
+          'nowUtc': nowUtc,
+        },
+      );
+      final packItemId = insertedRows.single[0]! as String;
+
+      await session.execute(
+        Sql.named('''
+          UPDATE catering_orders
+          SET updated_by_staff_id = @actorId,
+              updated_at = @nowUtc
+          WHERE id = @orderId
+        '''),
+        parameters: <String, Object?>{
+          'orderId': TypedValue(Type.uuid, orderId),
+          'actorId': TypedValue(Type.uuid, attribution.actingStaffMemberId),
+          'nowUtc': nowUtc,
+        },
+      );
+
+      await _appendOrderEvent(
+        session,
+        orderId: orderId,
+        eventType: RealtimeEventTypes.packItemAdded,
+        actorStaffMemberId: attribution.actingStaffMemberId,
+        stationId: attribution.stationId,
+        summary: 'Added ad-hoc Pack Item "$componentName" to $orderNumber.',
+        metadata: <String, Object?>{
+          'orderNumber': orderNumber,
+          'packItemId': packItemId,
+          'componentName': componentName,
+          'quantity': request.quantity,
+          'unitLabel': unitLabel,
+          'zone': request.zone.wireValue,
+          'prepHorizon': request.prepHorizon.wireValue,
+        },
+        createdAtUtc: nowUtc,
+      );
+
+      return (
+        detail: (await _loadOrderDetail(session, orderId))!,
+        packItemId: packItemId,
+      );
+    });
+
+    final detail = result.detail;
+    _eventBroadcaster.publish(
+      topic: EventTopic.packaging,
+      eventType: RealtimeEventTypes.packItemAdded,
+      payload: <String, Object?>{
+        'orderId': detail.order.id,
+        'orderNumber': detail.order.orderNumber,
+        'packItemId': result.packItemId,
+        'componentName': componentName,
+        'quantity': request.quantity,
+        'unitLabel': unitLabel,
+        'zone': request.zone.wireValue,
+        'prepHorizon': request.prepHorizon.wireValue,
+        'isAdHoc': true,
+      },
+    );
+
+    return detail;
+  }
+
+  /// Removes an unstarted (`pending`) ad-hoc Pack Item from an active Catering
+  /// Order's Pack List.
+  Future<CateringOrderDetail> removeAdHocPackItem({
+    required ActingStaffAttribution attribution,
+    required String orderId,
+    required String packItemId,
+  }) async {
+    _authorizePackagingAction(attribution);
+    if (!_uuidPattern.hasMatch(orderId)) {
+      throw CateringOrderException.notFound();
+    }
+    if (!_uuidPattern.hasMatch(packItemId)) {
+      throw CateringOrderException.notFound('Pack Item not found.');
+    }
+
+    final nowUtc = _clock().toUtc();
+    final detail = await _pool.runTx((session) async {
+      final orderRows = await session.execute(
+        Sql.named('''
+          SELECT order_number, status
+          FROM catering_orders
+          WHERE id = @orderId
+          FOR UPDATE
+        '''),
+        parameters: <String, Object?>{
+          'orderId': TypedValue(Type.uuid, orderId),
+        },
+      );
+      if (orderRows.isEmpty) {
+        throw CateringOrderException.notFound();
+      }
+
+      final orderNumber = orderRows.single[0]! as String;
+      final currentStatus =
+          CateringOrderStatus.fromWireValue(orderRows.single[1]! as String);
+      if (currentStatus != CateringOrderStatus.scheduled &&
+          currentStatus != CateringOrderStatus.inPrep) {
+        throw CateringOrderException.orderNotEditable(
+          'Ad-hoc Pack Items can only be removed from scheduled or in_prep '
+          'Catering Orders.',
+        );
+      }
+
+      final itemRows = await session.execute(
+        Sql.named('''
+          SELECT component_name, status, is_ad_hoc
+          FROM pack_items
+          WHERE id = @packItemId AND catering_order_id = @orderId
+          FOR UPDATE
+        '''),
+        parameters: <String, Object?>{
+          'packItemId': TypedValue(Type.uuid, packItemId),
+          'orderId': TypedValue(Type.uuid, orderId),
+        },
+      );
+      if (itemRows.isEmpty) {
+        throw CateringOrderException.notFound('Pack Item not found.');
+      }
+
+      final componentName = itemRows.single[0]! as String;
+      final itemStatus =
+          PackItemStatus.fromWireValue(itemRows.single[1]! as String);
+      final isAdHoc = itemRows.single[2]! as bool;
+
+      if (!isAdHoc) {
+        throw CateringOrderException.conflict(
+          'Only ad-hoc Pack Items can be deleted directly.',
+        );
+      }
+      if (itemStatus != PackItemStatus.pending) {
+        throw CateringOrderException.conflict(
+          'Only unstarted (pending) ad-hoc Pack Items can be removed.',
+        );
+      }
+
+      await session.execute(
+        Sql.named('''
+          DELETE FROM pack_items
+          WHERE id = @packItemId AND catering_order_id = @orderId
+        '''),
+        parameters: <String, Object?>{
+          'packItemId': TypedValue(Type.uuid, packItemId),
+          'orderId': TypedValue(Type.uuid, orderId),
+        },
+      );
+
+      await session.execute(
+        Sql.named('''
+          UPDATE catering_orders
+          SET updated_by_staff_id = @actorId,
+              updated_at = @nowUtc
+          WHERE id = @orderId
+        '''),
+        parameters: <String, Object?>{
+          'orderId': TypedValue(Type.uuid, orderId),
+          'actorId': TypedValue(Type.uuid, attribution.actingStaffMemberId),
+          'nowUtc': nowUtc,
+        },
+      );
+
+      await _appendOrderEvent(
+        session,
+        orderId: orderId,
+        eventType: RealtimeEventTypes.packItemUpdated,
+        actorStaffMemberId: attribution.actingStaffMemberId,
+        stationId: attribution.stationId,
+        summary: 'Removed unstarted ad-hoc Pack Item "$componentName" from '
+            '$orderNumber.',
+        metadata: <String, Object?>{
+          'orderNumber': orderNumber,
+          'packItemId': packItemId,
+          'componentName': componentName,
+          'deletedAdHoc': true,
+        },
+        createdAtUtc: nowUtc,
+      );
+
+      return (await _loadOrderDetail(session, orderId))!;
+    });
+
+    _eventBroadcaster.publish(
+      topic: EventTopic.packaging,
+      eventType: RealtimeEventTypes.packItemUpdated,
+      payload: <String, Object?>{
+        'orderId': detail.order.id,
+        'orderNumber': detail.order.orderNumber,
+        'packItemId': packItemId,
+        'deletedAdHoc': true,
+      },
+    );
+
+    return detail;
+  }
+
+  /// Acknowledges a `removed` Pack Item on an active Catering Order's Pack
+  /// List, recording acting Staff Member, optional Station, and timestamp, and
+  /// broadcasting `pack_item.removal_acknowledged` on `packaging`.
+  Future<CateringOrderDetail> acknowledgeRemovedPackItem({
+    required ActingStaffAttribution attribution,
+    required String orderId,
+    required String packItemId,
+  }) async {
+    _authorizePackagingAction(attribution);
+    if (!_uuidPattern.hasMatch(orderId)) {
+      throw CateringOrderException.notFound();
+    }
+    if (!_uuidPattern.hasMatch(packItemId)) {
+      throw CateringOrderException.notFound('Pack Item not found.');
+    }
+
+    final nowUtc = _clock().toUtc();
+    final detail = await _pool.runTx((session) async {
+      final orderRows = await session.execute(
+        Sql.named('''
+          SELECT order_number, status
+          FROM catering_orders
+          WHERE id = @orderId
+          FOR UPDATE
+        '''),
+        parameters: <String, Object?>{
+          'orderId': TypedValue(Type.uuid, orderId),
+        },
+      );
+      if (orderRows.isEmpty) {
+        throw CateringOrderException.notFound();
+      }
+
+      final orderNumber = orderRows.single[0]! as String;
+      final currentStatus =
+          CateringOrderStatus.fromWireValue(orderRows.single[1]! as String);
+      if (!currentStatus.isOperationalActive) {
+        throw CateringOrderException.orderNotEditable(
+          'Removed Pack Items can only be acknowledged on active Catering '
+          'Orders.',
+        );
+      }
+
+      final itemRows = await session.execute(
+        Sql.named('''
+          SELECT component_name, status
+          FROM pack_items
+          WHERE id = @packItemId AND catering_order_id = @orderId
+          FOR UPDATE
+        '''),
+        parameters: <String, Object?>{
+          'packItemId': TypedValue(Type.uuid, packItemId),
+          'orderId': TypedValue(Type.uuid, orderId),
+        },
+      );
+      if (itemRows.isEmpty) {
+        throw CateringOrderException.notFound('Pack Item not found.');
+      }
+
+      final componentName = itemRows.single[0]! as String;
+      final itemStatus =
+          PackItemStatus.fromWireValue(itemRows.single[1]! as String);
+      if (itemStatus != PackItemStatus.removed) {
+        throw CateringOrderException.conflict(
+          'Only Pack Items in "removed" status can be acknowledged.',
+        );
+      }
+
+      await session.execute(
+        Sql.named('''
+          UPDATE pack_items
+          SET removed_acknowledged = TRUE,
+              removed_acknowledged_at = @nowUtc,
+              removed_acknowledged_by_staff_id = @actorId,
+              removed_acknowledged_by_station_id = @stationId,
+              updated_by_staff_id = @actorId,
+              updated_by_station_id = @stationId,
+              updated_at = @nowUtc
+          WHERE id = @packItemId AND catering_order_id = @orderId
+        '''),
+        parameters: <String, Object?>{
+          'packItemId': TypedValue(Type.uuid, packItemId),
+          'orderId': TypedValue(Type.uuid, orderId),
+          'actorId': TypedValue(Type.uuid, attribution.actingStaffMemberId),
+          'stationId': TypedValue<String>(Type.uuid, attribution.stationId),
+          'nowUtc': nowUtc,
+        },
+      );
+
+      await session.execute(
+        Sql.named('''
+          UPDATE catering_orders
+          SET updated_by_staff_id = @actorId,
+              updated_at = @nowUtc
+          WHERE id = @orderId
+        '''),
+        parameters: <String, Object?>{
+          'orderId': TypedValue(Type.uuid, orderId),
+          'actorId': TypedValue(Type.uuid, attribution.actingStaffMemberId),
+          'nowUtc': nowUtc,
+        },
+      );
+
+      await _appendOrderEvent(
+        session,
+        orderId: orderId,
+        eventType: RealtimeEventTypes.packItemRemovalAcknowledged,
+        actorStaffMemberId: attribution.actingStaffMemberId,
+        stationId: attribution.stationId,
+        summary: 'Acknowledged removal of Pack Item "$componentName" on '
+            '$orderNumber.',
+        metadata: <String, Object?>{
+          'orderNumber': orderNumber,
+          'packItemId': packItemId,
+          'componentName': componentName,
+        },
+        createdAtUtc: nowUtc,
+      );
+
+      return (await _loadOrderDetail(session, orderId))!;
+    });
+
+    _eventBroadcaster.publish(
+      topic: EventTopic.packaging,
+      eventType: RealtimeEventTypes.packItemRemovalAcknowledged,
+      payload: <String, Object?>{
+        'orderId': detail.order.id,
+        'orderNumber': detail.order.orderNumber,
+        'packItemId': packItemId,
+        'acknowledgedByStaffId': attribution.actingStaffMemberId,
+        if (attribution.stationId != null)
+          'acknowledgedByStationId': attribution.stationId,
+        'acknowledgedAtUtc': nowUtc.toIso8601String(),
+      },
+    );
+
+    return detail;
+  }
+
+  void _authorizePackagingAction(ActingStaffAttribution attribution) {
+    if (!attribution.actingStaffMember.hasAnyRole(
+      const <StaffRole>{
+        StaffRole.admin,
+        StaffRole.manager,
+        StaffRole.packager,
+      },
+    )) {
+      throw CateringOrderException.forbidden(
+        'Only Packager, Manager, or Admin Staff Members may modify Pack Items.',
+      );
+    }
+  }
+
   void _broadcastOrderCreated(CateringOrderDetail detail) {
     final payload = <String, Object?>{
       'orderId': detail.order.id,
@@ -939,6 +1789,171 @@ class CateringOrderService {
     }
   }
 
+  Future<void> _applyPackListDiff(
+    Session session, {
+    required String orderId,
+    required PackListDiffResult diff,
+    required String actorStaffMemberId,
+    required DateTime nowUtc,
+  }) async {
+    if (diff.deletedItemIds.isNotEmpty) {
+      await session.execute(
+        Sql.named('''
+          DELETE FROM pack_items
+          WHERE catering_order_id = @orderId
+            AND id = ANY(@ids)
+        '''),
+        parameters: <String, Object?>{
+          'orderId': TypedValue(Type.uuid, orderId),
+          'ids': TypedValue(Type.uuidArray, diff.deletedItemIds),
+        },
+      );
+    }
+
+    for (final preserved in diff.preservedItems) {
+      if (preserved.existing.sortOrder != preserved.sortOrder) {
+        await session.execute(
+          Sql.named('''
+            UPDATE pack_items
+            SET sort_order = @sortOrder
+            WHERE id = @id AND catering_order_id = @orderId
+          '''),
+          parameters: <String, Object?>{
+            'id': TypedValue(Type.uuid, preserved.existing.id),
+            'orderId': TypedValue(Type.uuid, orderId),
+            'sortOrder': preserved.sortOrder,
+          },
+        );
+      }
+    }
+
+    for (final updated in diff.updatedItems) {
+      await session.execute(
+        Sql.named('''
+          UPDATE pack_items
+          SET sort_order = @sortOrder,
+              source_key = @sourceKey,
+              component_name = @componentName,
+              zone = @zone,
+              prep_horizon = @prepHorizon,
+              quantity = @quantity,
+              unit_label = @unitLabel,
+              label_template = @labelTemplate,
+              pack_notes = @packNotes,
+              dietary_tags = @dietaryTags,
+              line_special_instructions = @lineSpecialInstructions,
+              status = @status,
+              previous_quantity = @previousQuantity,
+              delta_quantity = @deltaQuantity,
+              previous_summary = @previousSummary,
+              is_mid_flight_addition = @isMidFlightAddition,
+              removed_acknowledged = @removedAcknowledged,
+              removed_acknowledged_at = CASE
+                WHEN @removedAcknowledged THEN removed_acknowledged_at
+                ELSE NULL
+              END,
+              removed_acknowledged_by_staff_id = CASE
+                WHEN @removedAcknowledged THEN removed_acknowledged_by_staff_id
+                ELSE NULL
+              END,
+              removed_acknowledged_by_station_id = CASE
+                WHEN @removedAcknowledged THEN removed_acknowledged_by_station_id
+                ELSE NULL
+              END,
+              updated_at = @nowUtc
+          WHERE id = @id AND catering_order_id = @orderId
+        '''),
+        parameters: <String, Object?>{
+          'id': TypedValue(Type.uuid, updated.existingId),
+          'orderId': TypedValue(Type.uuid, orderId),
+          'sortOrder': updated.sortOrder,
+          'sourceKey': updated.sourceKey,
+          'componentName': updated.componentName,
+          'zone': updated.zone.wireValue,
+          'prepHorizon': updated.prepHorizon.wireValue,
+          'quantity': updated.quantity,
+          'unitLabel': updated.unitLabel,
+          'labelTemplate': updated.labelTemplate,
+          'packNotes': updated.packNotes,
+          'dietaryTags': TypedValue(Type.textArray, updated.dietaryTags),
+          'lineSpecialInstructions': updated.lineSpecialInstructions,
+          'status': updated.status.wireValue,
+          'previousQuantity': updated.previousQuantity,
+          'deltaQuantity': updated.deltaQuantity,
+          'previousSummary': updated.previousSummary,
+          'isMidFlightAddition': updated.isMidFlightAddition,
+          'removedAcknowledged': updated.removedAcknowledged,
+          'nowUtc': nowUtc,
+        },
+      );
+    }
+
+    for (final added in diff.addedItems) {
+      final item = added.calculated;
+      await session.execute(
+        Sql.named('''
+          INSERT INTO pack_items (
+            catering_order_id,
+            sort_order,
+            source_key,
+            component_name,
+            zone,
+            prep_horizon,
+            quantity,
+            unit_label,
+            label_template,
+            pack_notes,
+            dietary_tags,
+            line_special_instructions,
+            status,
+            is_ad_hoc,
+            is_mid_flight_addition,
+            created_by_staff_id,
+            created_at,
+            updated_at
+          )
+          VALUES (
+            @orderId,
+            @sortOrder,
+            @sourceKey,
+            @componentName,
+            @zone,
+            @prepHorizon,
+            @quantity,
+            @unitLabel,
+            @labelTemplate,
+            @packNotes,
+            @dietaryTags,
+            @lineSpecialInstructions,
+            'pending',
+            FALSE,
+            @isMidFlightAddition,
+            @actorId,
+            @nowUtc,
+            @nowUtc
+          )
+        '''),
+        parameters: <String, Object?>{
+          'orderId': TypedValue(Type.uuid, orderId),
+          'sortOrder': added.sortOrder,
+          'sourceKey': item.sourceKey,
+          'componentName': item.componentName,
+          'zone': item.zone.wireValue,
+          'prepHorizon': item.prepHorizon.wireValue,
+          'quantity': item.quantity,
+          'unitLabel': item.unitLabel,
+          'labelTemplate': item.labelTemplate,
+          'packNotes': item.packNotes,
+          'dietaryTags': TypedValue(Type.textArray, item.dietaryTags),
+          'lineSpecialInstructions': item.lineSpecialInstructions,
+          'isMidFlightAddition': added.isMidFlightAddition,
+          'actorId': TypedValue(Type.uuid, actorStaffMemberId),
+          'nowUtc': nowUtc,
+        },
+      );
+    }
+  }
+
   Future<void> _appendOrderEvent(
     Session session, {
     required String orderId,
@@ -947,6 +1962,7 @@ class CateringOrderService {
     required String summary,
     required Map<String, Object?> metadata,
     required DateTime createdAtUtc,
+    String? stationId,
   }) async {
     await session.execute(
       Sql.named('''
@@ -954,6 +1970,7 @@ class CateringOrderService {
           catering_order_id,
           event_type,
           actor_staff_member_id,
+          station_id,
           summary,
           metadata,
           created_at
@@ -962,6 +1979,7 @@ class CateringOrderService {
           @orderId,
           @eventType,
           @actorStaffMemberId,
+          @stationId,
           @summary,
           @metadata::JSONB,
           @createdAtUtc
@@ -971,6 +1989,7 @@ class CateringOrderService {
         'orderId': TypedValue(Type.uuid, orderId),
         'eventType': eventType,
         'actorStaffMemberId': TypedValue(Type.uuid, actorStaffMemberId),
+        'stationId': TypedValue<String>(Type.uuid, stationId),
         'summary': summary,
         'metadata': jsonEncode(metadata),
         'createdAtUtc': createdAtUtc,
@@ -1029,6 +2048,19 @@ class CateringOrderService {
         )
         .toList(growable: false);
 
+    final packItems = await _loadPackItems(session, orderId);
+
+    return CateringOrderDetail(
+      order: summary,
+      lines: lines,
+      packItems: packItems,
+    );
+  }
+
+  Future<List<PackItem>> _loadPackItems(
+    Session session,
+    String orderId,
+  ) async {
     final packItemRows = await session.execute(
       Sql.named('''
         SELECT
@@ -1046,6 +2078,16 @@ class CateringOrderService {
           line_special_instructions,
           status,
           is_ad_hoc,
+          previous_quantity,
+          delta_quantity,
+          previous_summary,
+          is_mid_flight_addition,
+          removed_acknowledged,
+          removed_acknowledged_at,
+          removed_acknowledged_by_staff_id,
+          removed_acknowledged_by_station_id,
+          updated_by_staff_id,
+          updated_by_station_id,
           created_at,
           updated_at
         FROM pack_items
@@ -1056,7 +2098,7 @@ class CateringOrderService {
         'orderId': TypedValue(Type.uuid, orderId),
       },
     );
-    final packItems = packItemRows
+    return packItemRows
         .map(
           (row) => PackItem(
             id: row[0]! as String,
@@ -1073,17 +2115,21 @@ class CateringOrderService {
             lineSpecialInstructions: row[11] as String?,
             status: PackItemStatus.fromWireValue(row[12]! as String),
             isAdHoc: row[13]! as bool,
-            createdAtUtc: (row[14]! as DateTime).toUtc(),
-            updatedAtUtc: (row[15]! as DateTime).toUtc(),
+            previousQuantity: (row[14] as num?)?.toDouble(),
+            deltaQuantity: (row[15] as num?)?.toDouble(),
+            previousSummary: row[16] as String?,
+            isMidFlightAddition: row[17]! as bool,
+            removedAcknowledged: row[18]! as bool,
+            removedAcknowledgedAtUtc: (row[19] as DateTime?)?.toUtc(),
+            removedAcknowledgedByStaffId: row[20] as String?,
+            removedAcknowledgedByStationId: row[21] as String?,
+            updatedByStaffId: row[22] as String?,
+            updatedByStationId: row[23] as String?,
+            createdAtUtc: (row[24]! as DateTime).toUtc(),
+            updatedAtUtc: (row[25]! as DateTime).toUtc(),
           ),
         )
         .toList(growable: false);
-
-    return CateringOrderDetail(
-      order: summary,
-      lines: lines,
-      packItems: packItems,
-    );
   }
 
   CateringOrderSummary _mapOrderSummary(ResultRow row) {

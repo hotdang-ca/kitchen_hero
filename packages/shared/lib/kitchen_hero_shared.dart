@@ -13,5 +13,6 @@ export 'src/contracts/menu_catalog_contracts.dart';
 export 'src/contracts/realtime_contracts.dart';
 export 'src/contracts/staff_contracts.dart';
 export 'src/contracts/station_contracts.dart';
+export 'src/domain/pack_list_differ.dart';
 export 'src/domain/pack_rule_calculator.dart';
 export 'src/transport/kitchen_hero_transport.dart';

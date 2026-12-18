@@ -779,6 +779,70 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
   }
 
   @override
+  Future<CateringOrderDetail> updateCateringOrder({
+    required String accessToken,
+    required String orderId,
+    required UpdateCateringOrderRequest request,
+  }) async {
+    final json = await _sendJson(
+      method: 'PUT',
+      path: cateringOrderPath(orderId),
+      body: request.toJson(),
+      accessToken: accessToken,
+    );
+    return CateringOrderDetail.fromJson(json);
+  }
+
+  @override
+  Future<CateringOrderDetail> addAdHocPackItem({
+    required String token,
+    required String orderId,
+    required CreateAdHocPackItemRequest request,
+    String? actingStaffToken,
+  }) async {
+    final json = await _sendJson(
+      method: 'POST',
+      path: cateringOrderPackItemsPath(orderId),
+      body: request.toJson(),
+      accessToken: token,
+      actingStaffToken: actingStaffToken,
+    );
+    return CateringOrderDetail.fromJson(json);
+  }
+
+  @override
+  Future<CateringOrderDetail> removeAdHocPackItem({
+    required String token,
+    required String orderId,
+    required String packItemId,
+    String? actingStaffToken,
+  }) async {
+    final json = await _sendJson(
+      method: 'DELETE',
+      path: cateringOrderPackItemPath(orderId, packItemId),
+      accessToken: token,
+      actingStaffToken: actingStaffToken,
+    );
+    return CateringOrderDetail.fromJson(json);
+  }
+
+  @override
+  Future<CateringOrderDetail> acknowledgeRemovedPackItem({
+    required String token,
+    required String orderId,
+    required String packItemId,
+    String? actingStaffToken,
+  }) async {
+    final json = await _sendJson(
+      method: 'POST',
+      path: cateringOrderPackItemAcknowledgeRemovalPath(orderId, packItemId),
+      accessToken: token,
+      actingStaffToken: actingStaffToken,
+    );
+    return CateringOrderDetail.fromJson(json);
+  }
+
+  @override
   void dispose() {
     if (_ownsClient) {
       _httpClient.close();

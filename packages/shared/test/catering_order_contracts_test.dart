@@ -311,5 +311,93 @@ void main() {
         detail,
       );
     });
+
+    test(
+        'mid-flight update, ad-hoc pack item, and diff/removal path helpers '
+        'round-trip cleanly', () {
+      expect(
+        cateringOrderPackItemsPath('order-1'),
+        '/api/v1/catering/orders/order-1/pack_items',
+      );
+      expect(
+        cateringOrderPackItemPath('order-1', 'item 2'),
+        '/api/v1/catering/orders/order-1/pack_items/item%202',
+      );
+      expect(
+        cateringOrderPackItemAcknowledgeRemovalPath('order-1', 'item-2'),
+        '/api/v1/catering/orders/order-1/pack_items/item-2/acknowledge_removal',
+      );
+
+      final updateReq = UpdateCateringOrderRequest(
+        clientName: 'Red River College',
+        fulfillmentType: FulfillmentType.delivery,
+        deliveryAddress: '2055 Notre Dame Ave',
+        handoffAtUtc: DateTime.utc(2026, 12, 18, 17, 30),
+        confirmReopenPacked: true,
+        lines: const <CateringOrderLineInput>[
+          CateringOrderLineInput(menuItemId: 'menu-1', quantity: 35),
+        ],
+      );
+      expect(validateUpdateCateringOrderRequest(updateReq), isNull);
+      expect(
+        UpdateCateringOrderRequest.fromJson(updateReq.toJson()),
+        updateReq,
+      );
+
+      const adHocReq = CreateAdHocPackItemRequest(
+        componentName: 'Extra Napkins',
+        quantity: 2,
+        unitLabel: 'packs',
+        zone: PackZone.dry,
+        prepHorizon: PackPrepHorizon.advance,
+        dietaryTags: <String>['Nut-Free'],
+        packNotes: 'Include cocktail napkins',
+      );
+      expect(validateCreateAdHocPackItemRequest(adHocReq), isNull);
+      expect(
+        CreateAdHocPackItemRequest.fromJson(adHocReq.toJson()),
+        adHocReq,
+      );
+
+      final invalidAdHoc = validateCreateAdHocPackItemRequest(
+        const CreateAdHocPackItemRequest(
+          componentName: ' ',
+          quantity: 0,
+          unitLabel: '',
+          zone: PackZone.dry,
+          prepHorizon: PackPrepHorizon.advance,
+        ),
+      );
+      expect(invalidAdHoc, isNotNull);
+
+      final diffedItem = PackItem(
+        id: 'pack-diff-1',
+        sortOrder: 0,
+        sourceKey: 'key-1',
+        componentName: 'Cutlery',
+        zone: PackZone.dry,
+        prepHorizon: PackPrepHorizon.advance,
+        quantity: 630,
+        unitLabel: 'g',
+        status: PackItemStatus.needsUpdate,
+        isAdHoc: false,
+        previousQuantity: 450,
+        deltaQuantity: 180,
+        previousSummary: 'Dietary: None → Gluten-Free',
+        removedAcknowledged: true,
+        removedAcknowledgedAtUtc: DateTime.utc(2026, 12, 18, 13),
+        removedAcknowledgedByStaffId: 'staff-1',
+        removedAcknowledgedByStationId: 'station-1',
+        updatedByStaffId: 'staff-2',
+        updatedByStationId: 'station-2',
+        createdAtUtc: DateTime.utc(2026, 12, 18, 12),
+        updatedAtUtc: DateTime.utc(2026, 12, 18, 13),
+      );
+      expect(
+        diffedItem.formattedDeltaBadge,
+        'Was 450g → Now 630g (+180g) • Dietary: None → Gluten-Free',
+      );
+      expect(PackItem.fromJson(diffedItem.toJson()), diffedItem);
+    });
   });
 }

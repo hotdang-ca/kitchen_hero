@@ -59,6 +59,16 @@ class CateringOrderException implements ApiHttpException {
     );
   }
 
+  factory CateringOrderException.orderReopenConfirmationRequired() {
+    return const CateringOrderException(
+      statusCode: HttpStatus.conflict,
+      code: ApiErrorCodes.orderReopenConfirmationRequired,
+      message: 'This Catering Order is already packed. Explicit confirmation '
+          '(confirmReopenPacked: true) is required to reopen it to in_prep '
+          'and apply edits.',
+    );
+  }
+
   factory CateringOrderException.conflict(String message) {
     return CateringOrderException(
       statusCode: HttpStatus.conflict,
