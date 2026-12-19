@@ -1,6 +1,6 @@
 # Sprint 0: Foundation, Workspace, Infrastructure & Auth Skeleton
 
-**Status:** ready-for-agent
+**Status:** done
 
 ## Problem Statement
 

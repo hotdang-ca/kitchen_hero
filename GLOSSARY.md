@@ -60,7 +60,7 @@ A bistro-owned delivery vehicle (such as the catering van) tracked across **Trip
 _Avoid_: Van, car, fleet unit
 
 **Trip**:
-A single start-to-park outing of a **Vehicle** driven by a **Staff Member**, carrying a **Trip Purpose**, monotonic odometer readings, start and end condition checks, and one or more **Trip Stops**.
+A single start-to-park outing of a **Vehicle** driven by a **Staff Member**, carrying a **Trip Purpose**, monotonic odometer readings, start and end condition checks, and zero or more **Trip Stops** (one or more for Catering Delivery).
 _Avoid_: Run, route, delivery
 
 **Trip Purpose**:

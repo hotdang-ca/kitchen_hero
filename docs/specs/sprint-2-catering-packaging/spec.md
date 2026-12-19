@@ -1,6 +1,6 @@
 # Sprint 2: Menu Catalog, Pack Rules, Catering Orders & Packaging
 
-**Status:** ready-for-agent
+**Status:** done
 
 ## Problem Statement
 
