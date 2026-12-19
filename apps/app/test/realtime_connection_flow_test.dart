@@ -274,6 +274,7 @@ void main() {
             equals(const <EventTopic>{
               EventTopic.checklists,
               EventTopic.orders,
+              EventTopic.packaging,
               EventTopic.trips,
               EventTopic.alerts,
             }),
@@ -462,8 +463,8 @@ void main() {
       );
 
       testWidgets(
-        'subscribes individual Packaging sessions to the checklists topic '
-        'alongside their existing topics',
+        'subscribes individual Packaging sessions to trips alongside '
+        'checklists, orders, packaging, and alerts',
         (tester) async {
           final transport = InMemoryKitchenHeroTransport.healthy(
             readiness: _healthyReadiness(),
@@ -491,6 +492,7 @@ void main() {
               EventTopic.checklists,
               EventTopic.orders,
               EventTopic.packaging,
+              EventTopic.trips,
               EventTopic.alerts,
             }),
           );
@@ -498,8 +500,8 @@ void main() {
       );
 
       testWidgets(
-        'subscribes paired Packaging Stations to the checklists topic '
-        'alongside their existing topics',
+        'subscribes paired Packaging Stations to trips alongside checklists, '
+        'orders, packaging, and alerts',
         (tester) async {
           final transport = InMemoryKitchenHeroTransport.healthy(
             readiness: _healthyReadiness(),
@@ -529,6 +531,7 @@ void main() {
               EventTopic.checklists,
               EventTopic.orders,
               EventTopic.packaging,
+              EventTopic.trips,
               EventTopic.alerts,
             }),
           );

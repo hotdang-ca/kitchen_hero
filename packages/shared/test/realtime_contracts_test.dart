@@ -301,5 +301,64 @@ void main() {
         );
       }
     });
+
+    test(
+        'defines canonical Sprint 3 vehicle, condition report, handoff, trip, '
+        'and alert wire event types and round-trips them inside '
+        'RealtimeEventEnvelope', () {
+      const expectedEventTypes = <String, String>{
+        'vehicleUpdated': 'vehicle.updated',
+        'conditionReportCreated': 'condition_report.created',
+        'conditionReportUpdated': 'condition_report.updated',
+        'handoffRecorded': 'handoff.recorded',
+        'tripCreated': 'trip.created',
+        'tripUpdated': 'trip.updated',
+        'tripStarted': 'trip.started',
+        'tripStopUpdated': 'trip.stop_updated',
+        'tripParked': 'trip.parked',
+        'tripForceClosed': 'trip.force_closed',
+        'tripCancelled': 'trip.cancelled',
+        'alertConditionReportCreated': 'alert.condition_report_created',
+        'alertVehicleOutOfService': 'alert.vehicle_out_of_service',
+      };
+
+      const actualEventTypes = <String, String>{
+        'vehicleUpdated': RealtimeEventTypes.vehicleUpdated,
+        'conditionReportCreated': RealtimeEventTypes.conditionReportCreated,
+        'conditionReportUpdated': RealtimeEventTypes.conditionReportUpdated,
+        'handoffRecorded': RealtimeEventTypes.handoffRecorded,
+        'tripCreated': RealtimeEventTypes.tripCreated,
+        'tripUpdated': RealtimeEventTypes.tripUpdated,
+        'tripStarted': RealtimeEventTypes.tripStarted,
+        'tripStopUpdated': RealtimeEventTypes.tripStopUpdated,
+        'tripParked': RealtimeEventTypes.tripParked,
+        'tripForceClosed': RealtimeEventTypes.tripForceClosed,
+        'tripCancelled': RealtimeEventTypes.tripCancelled,
+        'alertConditionReportCreated':
+            RealtimeEventTypes.alertConditionReportCreated,
+        'alertVehicleOutOfService': RealtimeEventTypes.alertVehicleOutOfService,
+      };
+
+      expect(actualEventTypes, equals(expectedEventTypes));
+
+      for (final entry in actualEventTypes.entries) {
+        final topic = entry.value.startsWith('alert.')
+            ? EventTopic.alerts
+            : entry.value.startsWith('handoff.')
+                ? EventTopic.orders
+                : EventTopic.trips;
+        final envelope = RealtimeEventEnvelope(
+          id: 'evt-${entry.key}',
+          topic: topic,
+          eventType: entry.value,
+          timestampUtc: DateTime.utc(2026, 12, 18, 20, 30),
+          payload: const <String, Object?>{'tripId': 'trip-1'},
+        );
+        expect(
+          RealtimeEventEnvelope.fromJson(envelope.toJson()),
+          equals(envelope),
+        );
+      }
+    });
   });
 }

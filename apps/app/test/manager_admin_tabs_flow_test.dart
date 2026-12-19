@@ -77,13 +77,13 @@ Future<StationSummary> _seedActiveStation(
 
 void main() {
   group(
-    'Manager/Admin 6-Tab Workspace & Stations RBAC '
+    'Manager/Admin 8-Tab Workspace & Stations RBAC '
     '(Seam 2: in-memory transport fake)',
     () {
       testWidgets(
         'Admin navigates across Orders, Catalog, Checklists, Templates, '
-        'Staff, and Stations tabs on Web, Tablet, and Mobile and sees full '
-        'Station management actions in the Stations tab',
+        'Staff, Stations, Trips, and Fleet tabs on Web, Tablet, and Mobile '
+        'and sees full Station management actions in the Stations tab',
         (tester) async {
           final transport = InMemoryKitchenHeroTransport.healthy(
             readiness: _healthyReadiness(),
@@ -131,6 +131,14 @@ void main() {
           );
           expect(
             find.byKey(const Key('manager_admin_tab_stations')),
+            findsOneWidget,
+          );
+          expect(
+            find.byKey(const Key('manager_admin_tab_trips')),
+            findsOneWidget,
+          );
+          expect(
+            find.byKey(const Key('manager_admin_tab_fleet')),
             findsOneWidget,
           );
 
@@ -182,6 +190,16 @@ void main() {
             findsOneWidget,
           );
 
+          // Navigate to Trips tab.
+          await tester.tap(find.byKey(const Key('manager_admin_tab_trips')));
+          await tester.pumpAndSettle();
+          expect(find.text('Vehicle Trips'), findsOneWidget);
+
+          // Navigate to Fleet tab.
+          await tester.tap(find.byKey(const Key('manager_admin_tab_fleet')));
+          await tester.pumpAndSettle();
+          expect(find.text('Fleet & Condition Reports'), findsOneWidget);
+
           // Renders cleanly on Tablet (800x1024) and Mobile (390x844) without
           // layout overflow.
           await harness.pumpApp(tester, viewportSize: const Size(800, 1024));
@@ -195,7 +213,7 @@ void main() {
       );
 
       testWidgets(
-        'Manager navigates all six Manager/Admin sub-tabs and sees a clean '
+        'Manager navigates all eight Manager/Admin sub-tabs and sees a clean '
         'read-only Stations list with create, pairing-code, and revoke '
         'controls hidden',
         (tester) async {
@@ -302,6 +320,15 @@ void main() {
             findsNothing,
           );
           expect(find.text('Main Kitchen'), findsOneWidget);
+
+          // Navigate to Trips and Fleet tabs as Manager.
+          await tester.tap(find.byKey(const Key('manager_admin_tab_trips')));
+          await tester.pumpAndSettle();
+          expect(find.text('Vehicle Trips'), findsOneWidget);
+
+          await tester.tap(find.byKey(const Key('manager_admin_tab_fleet')));
+          await tester.pumpAndSettle();
+          expect(find.text('Fleet & Condition Reports'), findsOneWidget);
         },
       );
     },

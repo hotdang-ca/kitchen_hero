@@ -95,6 +95,7 @@ class _PackagingBoardViewState extends State<PackagingBoardView> {
     if (!mounted) return;
     if (event.topic == EventTopic.packaging ||
         event.topic == EventTopic.orders ||
+        event.topic == EventTopic.trips ||
         event.topic == EventTopic.alerts) {
       if (event.eventType == RealtimeEventTypes.orderMidFlightEdited ||
           event.eventType == RealtimeEventTypes.alertOrderMidFlightEdited) {

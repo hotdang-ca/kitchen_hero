@@ -85,6 +85,20 @@ abstract final class RealtimeEventTypes {
       'alert.order_mid_flight_edited';
   static const String alertKitchenDelayEta = 'alert.kitchen_delay_eta';
   static const String alertVarianceCreated = 'alert.variance_created';
+  static const String vehicleUpdated = 'vehicle.updated';
+  static const String conditionReportCreated = 'condition_report.created';
+  static const String conditionReportUpdated = 'condition_report.updated';
+  static const String handoffRecorded = 'handoff.recorded';
+  static const String tripCreated = 'trip.created';
+  static const String tripUpdated = 'trip.updated';
+  static const String tripStarted = 'trip.started';
+  static const String tripStopUpdated = 'trip.stop_updated';
+  static const String tripParked = 'trip.parked';
+  static const String tripForceClosed = 'trip.force_closed';
+  static const String tripCancelled = 'trip.cancelled';
+  static const String alertConditionReportCreated =
+      'alert.condition_report_created';
+  static const String alertVehicleOutOfService = 'alert.vehicle_out_of_service';
 }
 
 /// Client-visible WebSocket connection lifecycle states rendered by the app

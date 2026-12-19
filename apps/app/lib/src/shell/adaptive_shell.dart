@@ -1,4 +1,4 @@
-import 'package:kitchen_hero_app/src/media/media_upload_preview_card.dart';
+import 'package:kitchen_hero_app/src/driver/driver_workspace.dart';
 import 'package:kitchen_hero_app/src/realtime/connection_status_indicator.dart';
 import 'package:kitchen_hero_app/src/shell/manager_admin_workspace.dart';
 import 'package:kitchen_hero_app/src/shell/operational_tabbed_workspace.dart';
@@ -299,31 +299,26 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
   }
 
   Widget _buildSectionContent(OperationalSection section) {
-    if (section == OperationalSection.managerAdmin) {
-      return ManagerAdminWorkspace(
-        transport: widget.transport,
-        accessToken: widget.accessToken,
-        staffMember: widget.staffMember,
-      );
-    }
-    if (section == OperationalSection.kitchen) {
-      return KitchenWorkspace(
-        transport: widget.transport,
-        accessToken: widget.accessToken,
-      );
-    }
-    if (section == OperationalSection.packaging) {
-      return PackagingWorkspace(
-        transport: widget.transport,
-        accessToken: widget.accessToken,
-      );
-    }
-    return _OperationalPlaceholderView(
-      section: section,
-      staffMember: widget.staffMember,
-      transport: widget.transport,
-      accessToken: widget.accessToken,
-    );
+    return switch (section) {
+      OperationalSection.managerAdmin => ManagerAdminWorkspace(
+          transport: widget.transport,
+          accessToken: widget.accessToken,
+          staffMember: widget.staffMember,
+        ),
+      OperationalSection.kitchen => KitchenWorkspace(
+          transport: widget.transport,
+          accessToken: widget.accessToken,
+        ),
+      OperationalSection.packaging => PackagingWorkspace(
+          transport: widget.transport,
+          accessToken: widget.accessToken,
+        ),
+      OperationalSection.driver => DriverWorkspace(
+          transport: widget.transport,
+          accessToken: widget.accessToken,
+          staffMember: widget.staffMember,
+        ),
+    };
   }
 
   void _selectSection(OperationalSection section) {
@@ -339,87 +334,6 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
       OperationalSection.driver => Icons.local_shipping_outlined,
       OperationalSection.managerAdmin => Icons.admin_panel_settings_outlined,
     };
-  }
-}
-
-class _OperationalPlaceholderView extends StatelessWidget {
-  const _OperationalPlaceholderView({
-    required this.section,
-    required this.staffMember,
-    required this.transport,
-    required this.accessToken,
-  });
-
-  final OperationalSection section;
-  final StaffMemberProfile staffMember;
-  final KitchenHeroTransport transport;
-  final String accessToken;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final description = switch (section) {
-      OperationalSection.kitchen =>
-        'Kitchen checklists and prep runs will appear here.',
-      OperationalSection.packaging =>
-        'Catering Pack Lists, labeling, and Handoff confirmation will appear '
-            'here.',
-      OperationalSection.driver =>
-        'Vehicle Trips, Trip Stops, and Condition Reports will appear here.',
-      OperationalSection.managerAdmin =>
-        'Live bistro operations, Station provisioning, and Staff Member '
-            'administration will appear here.',
-    };
-
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 540),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      Text(
-                        '${section.label} Workspace',
-                        style: theme.textTheme.headlineSmall,
-                      ),
-                      const SizedBox(height: 12),
-                      Text(description, style: theme.textTheme.bodyLarge),
-                      const Divider(height: 28),
-                      Text(
-                        'Signed in as ${staffMember.displayName}',
-                        style: theme.textTheme.titleSmall,
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        'Roles: '
-                        '${staffMember.roles.map(
-                              (role) => role.displayName,
-                            ).join(', ')}',
-                        style: theme.textTheme.bodyMedium,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
-              MediaUploadPreviewCard(
-                transport: transport,
-                authToken: accessToken,
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
   }
 }
 

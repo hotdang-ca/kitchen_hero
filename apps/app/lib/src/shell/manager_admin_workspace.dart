@@ -2,16 +2,19 @@ import 'package:kitchen_hero_app/src/catering/manager_orders_tab.dart';
 import 'package:kitchen_hero_app/src/catering/menu_catalog_tab.dart';
 import 'package:kitchen_hero_app/src/checklists/checklist_templates_tab.dart';
 import 'package:kitchen_hero_app/src/checklists/manager_checklists_tab.dart';
+import 'package:kitchen_hero_app/src/fleet/manager_fleet_tab.dart';
 import 'package:kitchen_hero_app/src/staff/staff_admin_tab.dart';
 import 'package:kitchen_hero_app/src/stations/station_provisioning_view.dart';
+import 'package:kitchen_hero_app/src/trips/manager_trips_tab.dart';
 import 'package:kitchen_hero_shared/kitchen_hero_shared.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Six-tab `Manager/Admin` workspace inside `AdaptiveShell`.
+/// Eight-tab `Manager/Admin` workspace inside `AdaptiveShell`.
 ///
 /// Each sub-tab (**Orders**, **Catalog**, **Checklists**, **Templates**,
-/// **Staff**, **Stations**) is backed by its own isolated widget so feature
-/// tickets evolve their panes independently without shell wiring conflicts.
+/// **Staff**, **Stations**, **Trips**, **Fleet**) is backed by its own isolated
+/// widget so feature tickets evolve their panes independently without shell
+/// wiring conflicts.
 class ManagerAdminWorkspace extends StatelessWidget {
   const ManagerAdminWorkspace({
     required this.transport,
@@ -31,7 +34,7 @@ class ManagerAdminWorkspace extends StatelessWidget {
     final stationsReadOnly = !staffMember.hasRole(StaffRole.admin);
 
     return DefaultTabController(
-      length: 6,
+      length: 8,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
@@ -85,6 +88,14 @@ class ManagerAdminWorkspace extends StatelessWidget {
                       key: Key('manager_admin_tab_stations'),
                       text: 'Stations',
                     ),
+                    Tab(
+                      key: Key('manager_admin_tab_trips'),
+                      text: 'Trips',
+                    ),
+                    Tab(
+                      key: Key('manager_admin_tab_fleet'),
+                      text: 'Fleet',
+                    ),
                   ],
                 ),
               ],
@@ -122,6 +133,16 @@ class ManagerAdminWorkspace extends StatelessWidget {
                   accessToken: accessToken,
                   staffMember: staffMember,
                   readOnly: stationsReadOnly,
+                ),
+                ManagerTripsTab(
+                  transport: transport,
+                  accessToken: accessToken,
+                  staffMember: staffMember,
+                ),
+                ManagerFleetTab(
+                  transport: transport,
+                  accessToken: accessToken,
+                  staffMember: staffMember,
                 ),
               ],
             ),
