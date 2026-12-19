@@ -41,6 +41,9 @@ abstract final class ApiErrorCodes {
       'removed_items_unacknowledged';
   static const String varianceReasonRequired = 'variance_reason_required';
   static const String invalidContainerCount = 'invalid_container_count';
+  static const String vehicleUnsafeReportsOpen = 'vehicle_unsafe_reports_open';
+  static const String vehicleInTransit = 'vehicle_in_transit';
+  static const String resolutionNoteRequired = 'resolution_note_required';
   static const String conflict = 'conflict';
   static const String serviceUnavailable = 'service_unavailable';
   static const String notFound = 'not_found';

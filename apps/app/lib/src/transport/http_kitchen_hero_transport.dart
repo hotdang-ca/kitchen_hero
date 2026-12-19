@@ -940,6 +940,162 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
   }
 
   @override
+  Future<List<Vehicle>> listVehicles({
+    required String accessToken,
+    bool includeInactive = false,
+  }) async {
+    final path = includeInactive
+        ? Uri(
+            path: vehiclesPath,
+            queryParameters: const <String, String>{'includeInactive': 'true'},
+          ).toString()
+        : vehiclesPath;
+    final json = await _sendJson(
+      method: 'GET',
+      path: path,
+      accessToken: accessToken,
+    );
+    return VehicleListResponse.fromJson(json).vehicles;
+  }
+
+  @override
+  Future<Vehicle> fetchVehicle({
+    required String accessToken,
+    required String vehicleId,
+  }) async {
+    final json = await _sendJson(
+      method: 'GET',
+      path: vehiclePath(vehicleId),
+      accessToken: accessToken,
+    );
+    return Vehicle.fromJson(json);
+  }
+
+  @override
+  Future<Vehicle> createVehicle({
+    required String accessToken,
+    required CreateVehicleRequest request,
+  }) async {
+    final json = await _sendJson(
+      method: 'POST',
+      path: vehiclesPath,
+      body: request.toJson(),
+      accessToken: accessToken,
+    );
+    return Vehicle.fromJson(json);
+  }
+
+  @override
+  Future<Vehicle> updateVehicle({
+    required String accessToken,
+    required String vehicleId,
+    required UpdateVehicleRequest request,
+  }) async {
+    final json = await _sendJson(
+      method: 'PUT',
+      path: vehiclePath(vehicleId),
+      body: request.toJson(),
+      accessToken: accessToken,
+    );
+    return Vehicle.fromJson(json);
+  }
+
+  @override
+  Future<Vehicle> deactivateVehicle({
+    required String accessToken,
+    required String vehicleId,
+  }) async {
+    final json = await _sendJson(
+      method: 'POST',
+      path: vehicleDeactivatePath(vehicleId),
+      accessToken: accessToken,
+    );
+    return Vehicle.fromJson(json);
+  }
+
+  @override
+  Future<Vehicle> reactivateVehicle({
+    required String accessToken,
+    required String vehicleId,
+  }) async {
+    final json = await _sendJson(
+      method: 'POST',
+      path: vehicleReactivatePath(vehicleId),
+      accessToken: accessToken,
+    );
+    return Vehicle.fromJson(json);
+  }
+
+  @override
+  Future<List<ConditionReport>> listConditionReports({
+    required String accessToken,
+    ConditionReportAssetType? assetType,
+    String? assetId,
+    ConditionReportStatus? status,
+    ConditionReportSeverity? severity,
+  }) async {
+    final queryParams = <String, String>{
+      if (assetType != null) 'assetType': assetType.wireValue,
+      if (assetId != null && assetId.trim().isNotEmpty)
+        'assetId': assetId.trim(),
+      if (status != null) 'status': status.wireValue,
+      if (severity != null) 'severity': severity.wireValue,
+    };
+    final path = queryParams.isEmpty
+        ? conditionReportsPath
+        : Uri(path: conditionReportsPath, queryParameters: queryParams)
+            .toString();
+    final json = await _sendJson(
+      method: 'GET',
+      path: path,
+      accessToken: accessToken,
+    );
+    return ConditionReportListResponse.fromJson(json).conditionReports;
+  }
+
+  @override
+  Future<ConditionReport> fetchConditionReport({
+    required String accessToken,
+    required String reportId,
+  }) async {
+    final json = await _sendJson(
+      method: 'GET',
+      path: conditionReportPath(reportId),
+      accessToken: accessToken,
+    );
+    return ConditionReport.fromJson(json);
+  }
+
+  @override
+  Future<ConditionReport> createConditionReport({
+    required String accessToken,
+    required CreateConditionReportRequest request,
+  }) async {
+    final json = await _sendJson(
+      method: 'POST',
+      path: conditionReportsPath,
+      body: request.toJson(),
+      accessToken: accessToken,
+    );
+    return ConditionReport.fromJson(json);
+  }
+
+  @override
+  Future<ConditionReport> updateConditionReport({
+    required String accessToken,
+    required String reportId,
+    required UpdateConditionReportRequest request,
+  }) async {
+    final json = await _sendJson(
+      method: 'PATCH',
+      path: conditionReportPath(reportId),
+      body: request.toJson(),
+      accessToken: accessToken,
+    );
+    return ConditionReport.fromJson(json);
+  }
+
+  @override
   void dispose() {
     if (_ownsClient) {
       _httpClient.close();

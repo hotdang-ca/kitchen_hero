@@ -14,6 +14,8 @@ import 'package:kitchen_hero_api/src/clock.dart';
 import 'package:kitchen_hero_api/src/config/api_config.dart';
 import 'package:kitchen_hero_api/src/database/bistro_settings_store.dart';
 import 'package:kitchen_hero_api/src/database/migration_runner.dart';
+import 'package:kitchen_hero_api/src/fleet/condition_report_service.dart';
+import 'package:kitchen_hero_api/src/fleet/vehicle_service.dart';
 import 'package:kitchen_hero_api/src/health/health_service.dart';
 import 'package:kitchen_hero_api/src/media/media_service.dart';
 import 'package:kitchen_hero_api/src/realtime/event_broadcaster.dart';
@@ -42,6 +44,8 @@ class ApiDependencies {
     required this.checklistRunScheduler,
     required this.menuCatalogService,
     required this.cateringOrderService,
+    required this.vehicleService,
+    required this.conditionReportService,
     required this.objectStorage,
     required this.mediaService,
     required this.healthService,
@@ -65,6 +69,8 @@ class ApiDependencies {
   final ChecklistRunScheduler checklistRunScheduler;
   final MenuCatalogService menuCatalogService;
   final CateringOrderService cateringOrderService;
+  final VehicleService vehicleService;
+  final ConditionReportService conditionReportService;
   final ObjectStorageClient objectStorage;
   final MediaService mediaService;
   final HealthService healthService;
@@ -159,6 +165,16 @@ class ApiDependencies {
       eventBroadcaster: eventHub,
       clock: resolvedClock,
     );
+    final vehicleService = VehicleService(
+      pool: pool,
+      eventBroadcaster: eventHub,
+      clock: resolvedClock,
+    );
+    final conditionReportService = ConditionReportService(
+      pool: pool,
+      eventBroadcaster: eventHub,
+      clock: resolvedClock,
+    );
     final objectStorage = ObjectStorageClient.fromConfig(config.objectStorage);
     final mediaService = MediaService(
       pool: pool,
@@ -209,6 +225,8 @@ class ApiDependencies {
       checklistRunScheduler: checklistRunScheduler,
       menuCatalogService: menuCatalogService,
       cateringOrderService: cateringOrderService,
+      vehicleService: vehicleService,
+      conditionReportService: conditionReportService,
       objectStorage: objectStorage,
       mediaService: mediaService,
       healthService: healthService,

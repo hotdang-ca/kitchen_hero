@@ -2,6 +2,7 @@ import 'package:kitchen_hero_shared/src/contracts/auth_contracts.dart';
 import 'package:kitchen_hero_shared/src/contracts/catering_order_contracts.dart';
 import 'package:kitchen_hero_shared/src/contracts/checklist_run_contracts.dart';
 import 'package:kitchen_hero_shared/src/contracts/checklist_template_contracts.dart';
+import 'package:kitchen_hero_shared/src/contracts/fleet_contracts.dart';
 import 'package:kitchen_hero_shared/src/contracts/health_contracts.dart';
 import 'package:kitchen_hero_shared/src/contracts/media_contracts.dart';
 import 'package:kitchen_hero_shared/src/contracts/menu_catalog_contracts.dart';
@@ -428,6 +429,79 @@ abstract interface class KitchenHeroTransport {
     required String orderId,
     required MarkOrderPackedRequest request,
     String? actingStaffToken,
+  });
+
+  /// Lists bistro **Vehicles** (individual Admin, Manager, or Driver session
+  /// required; Station tokens rejected).
+  Future<List<Vehicle>> listVehicles({
+    required String accessToken,
+    bool includeInactive = false,
+  });
+
+  /// Fetches a single **Vehicle** by ID (individual Admin, Manager, or Driver
+  /// session required).
+  Future<Vehicle> fetchVehicle({
+    required String accessToken,
+    required String vehicleId,
+  });
+
+  /// Creates a new bistro **Vehicle** (individual Admin session required).
+  Future<Vehicle> createVehicle({
+    required String accessToken,
+    required CreateVehicleRequest request,
+  });
+
+  /// Updates an existing **Vehicle** (individual Admin session required).
+  Future<Vehicle> updateVehicle({
+    required String accessToken,
+    required String vehicleId,
+    required UpdateVehicleRequest request,
+  });
+
+  /// Deactivates a **Vehicle** (individual Admin session required; rejected if
+  /// `in_transit`).
+  Future<Vehicle> deactivateVehicle({
+    required String accessToken,
+    required String vehicleId,
+  });
+
+  /// Reactivates a previously deactivated **Vehicle** (individual Admin
+  /// session required).
+  Future<Vehicle> reactivateVehicle({
+    required String accessToken,
+    required String vehicleId,
+  });
+
+  /// Lists polymorphic **Condition Reports** (individual Admin, Manager, or
+  /// Driver session required).
+  Future<List<ConditionReport>> listConditionReports({
+    required String accessToken,
+    ConditionReportAssetType? assetType,
+    String? assetId,
+    ConditionReportStatus? status,
+    ConditionReportSeverity? severity,
+  });
+
+  /// Fetches a single **Condition Report** by ID (individual Admin, Manager,
+  /// or Driver session required).
+  Future<ConditionReport> fetchConditionReport({
+    required String accessToken,
+    required String reportId,
+  });
+
+  /// Creates a standalone **Condition Report** (individual Admin, Manager, or
+  /// Driver session required).
+  Future<ConditionReport> createConditionReport({
+    required String accessToken,
+    required CreateConditionReportRequest request,
+  });
+
+  /// Acknowledges or resolves a **Condition Report** (individual Admin or
+  /// Manager session required).
+  Future<ConditionReport> updateConditionReport({
+    required String accessToken,
+    required String reportId,
+    required UpdateConditionReportRequest request,
   });
 
   void dispose();

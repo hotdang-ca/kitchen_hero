@@ -77,6 +77,10 @@ import '../../routes/api/v1/checklists/templates/[id]/reactivate.dart'
     as checklist_template_reactivate_route;
 import '../../routes/api/v1/checklists/templates/index.dart'
     as checklist_templates_route;
+import '../../routes/api/v1/condition_reports/[id]/index.dart'
+    as condition_report_by_id_route;
+import '../../routes/api/v1/condition_reports/index.dart'
+    as condition_reports_route;
 import '../../routes/api/v1/health/live.dart' as health_live_route;
 import '../../routes/api/v1/health/ready.dart' as health_ready_route;
 import '../../routes/api/v1/media/[id]/content.dart' as media_content_route;
@@ -87,6 +91,12 @@ import '../../routes/api/v1/stations/pair.dart' as station_pair_route;
 import '../../routes/api/v1/stations/pin/verify.dart'
     as station_pin_verify_route;
 import '../../routes/api/v1/stations/roster.dart' as station_roster_route;
+import '../../routes/api/v1/vehicles/[id]/deactivate.dart'
+    as vehicle_deactivate_route;
+import '../../routes/api/v1/vehicles/[id]/index.dart' as vehicle_by_id_route;
+import '../../routes/api/v1/vehicles/[id]/reactivate.dart'
+    as vehicle_reactivate_route;
+import '../../routes/api/v1/vehicles/index.dart' as vehicles_route;
 import '../../routes/ws/v1/events.dart' as ws_events_route;
 
 /// Seam 1 canonical backend integration harness:
@@ -363,6 +373,30 @@ class ApiTestHarness {
     'api/v1/stations/roster.dart': (
       path: '/api/v1/stations/roster',
       handler: station_roster_route.onRequest,
+    ),
+    'api/v1/vehicles/index.dart': (
+      path: '/api/v1/vehicles',
+      handler: vehicles_route.onRequest,
+    ),
+    'api/v1/vehicles/[id]/index.dart': (
+      path: '/api/v1/vehicles/<id>',
+      handler: vehicle_by_id_route.onRequest,
+    ),
+    'api/v1/vehicles/[id]/deactivate.dart': (
+      path: '/api/v1/vehicles/<id>/deactivate',
+      handler: vehicle_deactivate_route.onRequest,
+    ),
+    'api/v1/vehicles/[id]/reactivate.dart': (
+      path: '/api/v1/vehicles/<id>/reactivate',
+      handler: vehicle_reactivate_route.onRequest,
+    ),
+    'api/v1/condition_reports/index.dart': (
+      path: '/api/v1/condition_reports',
+      handler: condition_reports_route.onRequest,
+    ),
+    'api/v1/condition_reports/[id]/index.dart': (
+      path: '/api/v1/condition_reports/<id>',
+      handler: condition_report_by_id_route.onRequest,
     ),
     'ws/v1/events.dart': (
       path: '/ws/v1/events',

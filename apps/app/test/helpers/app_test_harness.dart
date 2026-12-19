@@ -253,6 +253,11 @@ class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
   int logoutCount = 0;
   bool failAuthWithNetworkError = false;
   bool failRealtimeConnect = false;
+  final Map<String, Vehicle> _vehiclesById = <String, Vehicle>{};
+  final Map<String, ConditionReport> _conditionReportsById =
+      <String, ConditionReport>{};
+  int _vehicleSequence = 0;
+  int _conditionReportSequence = 0;
   bool respondToRealtimePings = true;
   int realtimeConnectCount = 0;
   final List<FakeRealtimeSocket> _activeRealtimeSockets =
@@ -5344,6 +5349,572 @@ class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
     final m = u.month.toString().padLeft(2, '0');
     final d = u.day.toString().padLeft(2, '0');
     return '$y-$m-$d';
+  }
+
+  /// Seeds a bistro **Vehicle** directly into the in-memory store for Seam 2
+  /// tests.
+  Vehicle seedVehicle({
+    required String name,
+    required String licensePlate,
+    int currentOdometer = 0,
+    VehicleStatus status = VehicleStatus.parked,
+    bool isActive = true,
+  }) {
+    final id = 'veh-${++_vehicleSequence}';
+    final nowUtc = fakeNowUtc;
+    final vehicle = Vehicle(
+      id: id,
+      name: name,
+      licensePlate: licensePlate,
+      currentOdometer: currentOdometer,
+      status: status,
+      isActive: isActive,
+      createdAtUtc: nowUtc,
+      updatedAtUtc: nowUtc,
+    );
+    _vehiclesById[id] = vehicle;
+    return vehicle;
+  }
+
+  int _countOpenUnsafeReportsForVehicle(String vehicleId) {
+    return _conditionReportsById.values
+        .where(
+          (r) =>
+              r.assetType == ConditionReportAssetType.vehicle &&
+              r.assetId == vehicleId &&
+              r.severity == ConditionReportSeverity.unsafeDoNotUse &&
+              r.status != ConditionReportStatus.resolved,
+        )
+        .length;
+  }
+
+  Vehicle _withComputedUnsafeCount(Vehicle vehicle) {
+    return vehicle.copyWith(
+      openUnsafeReportCount: _countOpenUnsafeReportsForVehicle(vehicle.id),
+    );
+  }
+
+  @override
+  Future<List<Vehicle>> listVehicles({
+    required String accessToken,
+    bool includeInactive = false,
+  }) async {
+    _requireIndividualRoleAccessToken(
+      accessToken,
+      const <StaffRole>{StaffRole.admin, StaffRole.manager, StaffRole.driver},
+    );
+    final vehicles = _vehiclesById.values
+        .where((v) => includeInactive || v.isActive)
+        .map(_withComputedUnsafeCount)
+        .toList()
+      ..sort((a, b) => a.name.compareTo(b.name));
+    return vehicles;
+  }
+
+  @override
+  Future<Vehicle> fetchVehicle({
+    required String accessToken,
+    required String vehicleId,
+  }) async {
+    _requireIndividualRoleAccessToken(
+      accessToken,
+      const <StaffRole>{StaffRole.admin, StaffRole.manager, StaffRole.driver},
+    );
+    final vehicle = _vehiclesById[vehicleId];
+    if (vehicle == null) {
+      throw const ApiException(
+        statusCode: 404,
+        error: ApiError(
+          code: ApiErrorCodes.notFound,
+          message: 'Vehicle not found.',
+        ),
+      );
+    }
+    return _withComputedUnsafeCount(vehicle);
+  }
+
+  @override
+  Future<Vehicle> createVehicle({
+    required String accessToken,
+    required CreateVehicleRequest request,
+  }) async {
+    final actor = _requireAdminAccessToken(accessToken);
+    final name = request.name.trim();
+    final plate = request.licensePlate.trim();
+    if (name.isEmpty || plate.isEmpty || request.currentOdometer < 0) {
+      throw const ApiException(
+        statusCode: 400,
+        error: ApiError(
+          code: ApiErrorCodes.validationError,
+          message: 'Vehicle name, license plate, and odometer >= 0 are '
+              'required.',
+        ),
+      );
+    }
+    final id = 'veh-${++_vehicleSequence}';
+    final nowUtc = fakeNowUtc;
+    final vehicle = Vehicle(
+      id: id,
+      name: name,
+      licensePlate: plate,
+      currentOdometer: request.currentOdometer,
+      status: VehicleStatus.parked,
+      isActive: true,
+      createdByStaffId: actor.profile.id,
+      updatedByStaffId: actor.profile.id,
+      createdAtUtc: nowUtc,
+      updatedAtUtc: nowUtc,
+    );
+    _vehiclesById[id] = vehicle;
+    broadcastTopicEvent(
+      topic: EventTopic.trips,
+      eventType: RealtimeEventTypes.vehicleUpdated,
+      payload: <String, Object?>{
+        'vehicleId': id,
+        'status': vehicle.status.wireValue,
+        'isActive': vehicle.isActive,
+      },
+    );
+    return vehicle;
+  }
+
+  @override
+  Future<Vehicle> updateVehicle({
+    required String accessToken,
+    required String vehicleId,
+    required UpdateVehicleRequest request,
+  }) async {
+    final actor = _requireAdminAccessToken(accessToken);
+    final existing = _vehiclesById[vehicleId];
+    if (existing == null) {
+      throw const ApiException(
+        statusCode: 404,
+        error: ApiError(
+          code: ApiErrorCodes.notFound,
+          message: 'Vehicle not found.',
+        ),
+      );
+    }
+    final name = request.name.trim();
+    final plate = request.licensePlate.trim();
+    if (name.isEmpty ||
+        plate.isEmpty ||
+        (request.currentOdometer != null && request.currentOdometer! < 0)) {
+      throw const ApiException(
+        statusCode: 400,
+        error: ApiError(
+          code: ApiErrorCodes.validationError,
+          message: 'Vehicle name, license plate, and non-negative odometer are '
+              'required.',
+        ),
+      );
+    }
+    if (request.status == VehicleStatus.inTransit) {
+      throw const ApiException(
+        statusCode: 400,
+        error: ApiError(
+          code: ApiErrorCodes.validationError,
+          message: 'Vehicle status "in_transit" is managed automatically by '
+              'Trips.',
+        ),
+      );
+    }
+    final nextStatus = request.status ?? existing.status;
+    if (request.status != null &&
+        existing.status == VehicleStatus.inTransit &&
+        nextStatus != VehicleStatus.inTransit) {
+      throw const ApiException(
+        statusCode: 409,
+        error: ApiError(
+          code: ApiErrorCodes.vehicleInTransit,
+          message: 'Cannot change status of an in-transit Vehicle.',
+        ),
+      );
+    }
+    if (request.status == VehicleStatus.parked &&
+        _countOpenUnsafeReportsForVehicle(vehicleId) > 0) {
+      throw const ApiException(
+        statusCode: 409,
+        error: ApiError(
+          code: ApiErrorCodes.vehicleUnsafeReportsOpen,
+          message: 'Cannot return Vehicle to Parked while unsafe_do_not_use '
+              'Condition Reports remain open.',
+        ),
+      );
+    }
+    final updated = existing.copyWith(
+      name: name,
+      licensePlate: plate,
+      currentOdometer: request.currentOdometer ?? existing.currentOdometer,
+      status: nextStatus,
+      updatedByStaffId: actor.profile.id,
+      updatedAtUtc: fakeNowUtc,
+    );
+    _vehiclesById[vehicleId] = updated;
+    broadcastTopicEvent(
+      topic: EventTopic.trips,
+      eventType: RealtimeEventTypes.vehicleUpdated,
+      payload: <String, Object?>{
+        'vehicleId': vehicleId,
+        'status': updated.status.wireValue,
+        'isActive': updated.isActive,
+      },
+    );
+    return _withComputedUnsafeCount(updated);
+  }
+
+  @override
+  Future<Vehicle> deactivateVehicle({
+    required String accessToken,
+    required String vehicleId,
+  }) async {
+    final actor = _requireAdminAccessToken(accessToken);
+    final existing = _vehiclesById[vehicleId];
+    if (existing == null) {
+      throw const ApiException(
+        statusCode: 404,
+        error: ApiError(
+          code: ApiErrorCodes.notFound,
+          message: 'Vehicle not found.',
+        ),
+      );
+    }
+    if (existing.status == VehicleStatus.inTransit) {
+      throw const ApiException(
+        statusCode: 409,
+        error: ApiError(
+          code: ApiErrorCodes.vehicleInTransit,
+          message: 'Cannot deactivate a Vehicle while it is in transit.',
+        ),
+      );
+    }
+    final updated = existing.copyWith(
+      isActive: false,
+      updatedByStaffId: actor.profile.id,
+      updatedAtUtc: fakeNowUtc,
+    );
+    _vehiclesById[vehicleId] = updated;
+    return _withComputedUnsafeCount(updated);
+  }
+
+  @override
+  Future<Vehicle> reactivateVehicle({
+    required String accessToken,
+    required String vehicleId,
+  }) async {
+    final actor = _requireAdminAccessToken(accessToken);
+    final existing = _vehiclesById[vehicleId];
+    if (existing == null) {
+      throw const ApiException(
+        statusCode: 404,
+        error: ApiError(
+          code: ApiErrorCodes.notFound,
+          message: 'Vehicle not found.',
+        ),
+      );
+    }
+    final updated = existing.copyWith(
+      isActive: true,
+      updatedByStaffId: actor.profile.id,
+      updatedAtUtc: fakeNowUtc,
+    );
+    _vehiclesById[vehicleId] = updated;
+    return _withComputedUnsafeCount(updated);
+  }
+
+  @override
+  Future<List<ConditionReport>> listConditionReports({
+    required String accessToken,
+    ConditionReportAssetType? assetType,
+    String? assetId,
+    ConditionReportStatus? status,
+    ConditionReportSeverity? severity,
+  }) async {
+    _requireIndividualRoleAccessToken(
+      accessToken,
+      const <StaffRole>{StaffRole.admin, StaffRole.manager, StaffRole.driver},
+    );
+    final reports = _conditionReportsById.values.where((r) {
+      if (assetType != null && r.assetType != assetType) return false;
+      if (assetId != null && r.assetId != assetId) return false;
+      if (status != null && r.status != status) return false;
+      if (severity != null && r.severity != severity) return false;
+      return true;
+    }).toList()
+      ..sort((a, b) => b.createdAtUtc.compareTo(a.createdAtUtc));
+    return reports;
+  }
+
+  @override
+  Future<ConditionReport> fetchConditionReport({
+    required String accessToken,
+    required String reportId,
+  }) async {
+    _requireIndividualRoleAccessToken(
+      accessToken,
+      const <StaffRole>{StaffRole.admin, StaffRole.manager, StaffRole.driver},
+    );
+    final report = _conditionReportsById[reportId];
+    if (report == null) {
+      throw const ApiException(
+        statusCode: 404,
+        error: ApiError(
+          code: ApiErrorCodes.notFound,
+          message: 'Condition Report not found.',
+        ),
+      );
+    }
+    return report;
+  }
+
+  @override
+  Future<ConditionReport> createConditionReport({
+    required String accessToken,
+    required CreateConditionReportRequest request,
+  }) async {
+    final actor = _requireIndividualRoleAccessToken(
+      accessToken,
+      const <StaffRole>{StaffRole.admin, StaffRole.manager, StaffRole.driver},
+    );
+    final vehicle = _vehiclesById[request.assetId];
+    if (vehicle == null) {
+      throw const ApiException(
+        statusCode: 404,
+        error: ApiError(
+          code: ApiErrorCodes.notFound,
+          message: 'Vehicle not found.',
+        ),
+      );
+    }
+    final description = request.description.trim();
+    if (description.isEmpty) {
+      throw const ApiException(
+        statusCode: 400,
+        error: ApiError(
+          code: ApiErrorCodes.validationError,
+          message: 'Condition Report description is required.',
+        ),
+      );
+    }
+    String? photoDownloadUrl;
+    if (request.photoMediaId != null) {
+      final media = _mediaById[request.photoMediaId];
+      if (media == null) {
+        throw const ApiException(
+          statusCode: 404,
+          error: ApiError(
+            code: ApiErrorCodes.notFound,
+            message: 'Photo media object not found.',
+          ),
+        );
+      }
+      if (!media.summary.contentType.isImage) {
+        throw const ApiException(
+          statusCode: 400,
+          error: ApiError(
+            code: ApiErrorCodes.invalidMediaType,
+            message: 'Only image media objects can be attached.',
+          ),
+        );
+      }
+      photoDownloadUrl = media.summary.downloadUrl;
+    }
+
+    final id = 'cr-${++_conditionReportSequence}';
+    final nowUtc = fakeNowUtc.add(Duration(seconds: _conditionReportSequence));
+    final report = ConditionReport(
+      id: id,
+      assetType: request.assetType,
+      assetId: request.assetId,
+      assetLabel: '${vehicle.name} (${vehicle.licensePlate})',
+      checkPhase: ConditionReportCheckPhase.standalone,
+      reportedByStaffId: actor.profile.id,
+      reportedByStaffName: actor.profile.displayName,
+      severity: request.severity,
+      description: description,
+      photoMediaId: request.photoMediaId,
+      photoDownloadUrl: photoDownloadUrl,
+      status: ConditionReportStatus.open,
+      createdAtUtc: nowUtc,
+      updatedAtUtc: nowUtc,
+    );
+    _conditionReportsById[id] = report;
+
+    if (request.severity == ConditionReportSeverity.unsafeDoNotUse) {
+      _vehiclesById[vehicle.id] = vehicle.copyWith(
+        status: VehicleStatus.outOfService,
+        updatedByStaffId: actor.profile.id,
+        updatedAtUtc: nowUtc,
+      );
+      broadcastTopicEvent(
+        topic: EventTopic.trips,
+        eventType: RealtimeEventTypes.vehicleUpdated,
+        payload: <String, Object?>{
+          'vehicleId': vehicle.id,
+          'status': VehicleStatus.outOfService.wireValue,
+        },
+      );
+      broadcastTopicEvent(
+        topic: EventTopic.alerts,
+        eventType: RealtimeEventTypes.alertVehicleOutOfService,
+        payload: <String, Object?>{
+          'vehicleId': vehicle.id,
+          'conditionReportId': id,
+        },
+      );
+    }
+
+    broadcastTopicEvent(
+      topic: EventTopic.trips,
+      eventType: RealtimeEventTypes.conditionReportCreated,
+      payload: <String, Object?>{
+        'conditionReportId': id,
+        'assetId': vehicle.id,
+        'severity': report.severity.wireValue,
+      },
+    );
+    broadcastTopicEvent(
+      topic: EventTopic.alerts,
+      eventType: RealtimeEventTypes.alertConditionReportCreated,
+      payload: <String, Object?>{
+        'conditionReportId': id,
+        'assetId': vehicle.id,
+        'severity': report.severity.wireValue,
+      },
+    );
+    return report;
+  }
+
+  @override
+  Future<ConditionReport> updateConditionReport({
+    required String accessToken,
+    required String reportId,
+    required UpdateConditionReportRequest request,
+  }) async {
+    final actor = _requireIndividualRoleAccessToken(
+      accessToken,
+      const <StaffRole>{StaffRole.admin, StaffRole.manager},
+    );
+    final validationError = validateUpdateConditionReportRequest(request);
+    if (validationError != null) {
+      throw ApiException(
+        statusCode: 400,
+        error: ApiError(
+          code: validationError.code,
+          message: validationError.message,
+        ),
+      );
+    }
+    final existing = _conditionReportsById[reportId];
+    if (existing == null) {
+      throw const ApiException(
+        statusCode: 404,
+        error: ApiError(
+          code: ApiErrorCodes.notFound,
+          message: 'Condition Report not found.',
+        ),
+      );
+    }
+    if (existing.status == ConditionReportStatus.resolved) {
+      throw const ApiException(
+        statusCode: 409,
+        error: ApiError(
+          code: ApiErrorCodes.conflict,
+          message: 'This Condition Report is already resolved.',
+        ),
+      );
+    }
+    if (request.returnVehicleToParked &&
+        (request.status != ConditionReportStatus.resolved ||
+            existing.severity != ConditionReportSeverity.unsafeDoNotUse)) {
+      throw const ApiException(
+        statusCode: 400,
+        error: ApiError(
+          code: ApiErrorCodes.validationError,
+          message: 'returnVehicleToParked is only allowed when resolving an '
+              'unsafe_do_not_use Condition Report.',
+        ),
+      );
+    }
+
+    final nowUtc = fakeNowUtc;
+    final updated = ConditionReport(
+      id: existing.id,
+      assetType: existing.assetType,
+      assetId: existing.assetId,
+      assetLabel: existing.assetLabel,
+      tripId: existing.tripId,
+      checkPhase: existing.checkPhase,
+      reportedByStaffId: existing.reportedByStaffId,
+      reportedByStaffName: existing.reportedByStaffName,
+      severity: existing.severity,
+      description: existing.description,
+      photoMediaId: existing.photoMediaId,
+      photoDownloadUrl: existing.photoDownloadUrl,
+      status: request.status,
+      acknowledgedByStaffId: existing.acknowledgedByStaffId ?? actor.profile.id,
+      acknowledgedByStaffName:
+          existing.acknowledgedByStaffName ?? actor.profile.displayName,
+      acknowledgedAtUtc: existing.acknowledgedAtUtc ?? nowUtc,
+      resolvedByStaffId: request.status == ConditionReportStatus.resolved
+          ? actor.profile.id
+          : existing.resolvedByStaffId,
+      resolvedByStaffName: request.status == ConditionReportStatus.resolved
+          ? actor.profile.displayName
+          : existing.resolvedByStaffName,
+      resolvedAtUtc: request.status == ConditionReportStatus.resolved
+          ? nowUtc
+          : existing.resolvedAtUtc,
+      resolutionNote: request.status == ConditionReportStatus.resolved
+          ? request.resolutionNote!.trim()
+          : existing.resolutionNote,
+      createdAtUtc: existing.createdAtUtc,
+      updatedAtUtc: nowUtc,
+    );
+    _conditionReportsById[reportId] = updated;
+
+    if (request.status == ConditionReportStatus.resolved &&
+        request.returnVehicleToParked &&
+        existing.assetType == ConditionReportAssetType.vehicle) {
+      final vehicle = _vehiclesById[existing.assetId];
+      if (vehicle != null) {
+        if (_countOpenUnsafeReportsForVehicle(vehicle.id) > 0) {
+          _conditionReportsById[reportId] = existing;
+          throw const ApiException(
+            statusCode: 409,
+            error: ApiError(
+              code: ApiErrorCodes.vehicleUnsafeReportsOpen,
+              message: 'Other unsafe_do_not_use Condition Reports remain open.',
+            ),
+          );
+        }
+        if (vehicle.status == VehicleStatus.outOfService) {
+          _vehiclesById[vehicle.id] = vehicle.copyWith(
+            status: VehicleStatus.parked,
+            updatedByStaffId: actor.profile.id,
+            updatedAtUtc: nowUtc,
+          );
+          broadcastTopicEvent(
+            topic: EventTopic.trips,
+            eventType: RealtimeEventTypes.vehicleUpdated,
+            payload: <String, Object?>{
+              'vehicleId': vehicle.id,
+              'status': VehicleStatus.parked.wireValue,
+            },
+          );
+        }
+      }
+    }
+
+    broadcastTopicEvent(
+      topic: EventTopic.trips,
+      eventType: RealtimeEventTypes.conditionReportUpdated,
+      payload: <String, Object?>{
+        'conditionReportId': reportId,
+        'status': updated.status.wireValue,
+      },
+    );
+    return updated;
   }
 
   @override

@@ -7,6 +7,7 @@ export 'src/contracts/auth_contracts.dart';
 export 'src/contracts/catering_order_contracts.dart';
 export 'src/contracts/checklist_run_contracts.dart';
 export 'src/contracts/checklist_template_contracts.dart';
+export 'src/contracts/fleet_contracts.dart';
 export 'src/contracts/health_contracts.dart';
 export 'src/contracts/media_contracts.dart';
 export 'src/contracts/menu_catalog_contracts.dart';
