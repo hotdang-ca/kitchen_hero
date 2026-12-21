@@ -27,3 +27,6 @@ apps/app/android/gradlew.bat
 .vscode/
 *.log
 coverage/
+
+# Local questionnaires
+questionnaires/
