@@ -8,7 +8,7 @@ ReadinessStatus _healthyReadiness() {
   return ReadinessStatus(
     status: HealthStatuses.ok,
     service: 'kitchen_hero_api',
-    bistroName: "Shelly's Indigenous Bistro",
+    bistroName: 'The Restaurant',
     bistroTimezone: 'America/Winnipeg',
     timestampUtc: DateTime.utc(2026, 12, 18, 14),
     postgres: const DependencyHealth(healthy: true),
@@ -19,7 +19,7 @@ ReadinessStatus _healthyReadiness() {
 const StaffMemberProfile _adminStaff = StaffMemberProfile(
   id: '11111111-1111-4111-8111-111111111111',
   displayName: 'Bistro Admin',
-  email: 'admin@shellysbistro.local',
+  email: 'admin@restaurant.local',
   roles: <StaffRole>[StaffRole.admin],
   isActive: true,
 );
@@ -27,7 +27,7 @@ const StaffMemberProfile _adminStaff = StaffMemberProfile(
 const StaffMemberProfile _managerStaff = StaffMemberProfile(
   id: '22222222-2222-4222-8222-222222222222',
   displayName: 'Morgan Manager',
-  email: 'morgan@shellysbistro.local',
+  email: 'morgan@restaurant.local',
   roles: <StaffRole>[StaffRole.manager],
   isActive: true,
 );
@@ -35,7 +35,7 @@ const StaffMemberProfile _managerStaff = StaffMemberProfile(
 const StaffMemberProfile _cookStaff = StaffMemberProfile(
   id: '33333333-3333-4333-8333-333333333333',
   displayName: 'Casey Cook',
-  email: 'casey@shellysbistro.local',
+  email: 'casey@restaurant.local',
   roles: <StaffRole>[StaffRole.cook],
   isActive: true,
 );
@@ -43,7 +43,7 @@ const StaffMemberProfile _cookStaff = StaffMemberProfile(
 const StaffMemberProfile _packagerStaff = StaffMemberProfile(
   id: '44444444-4444-4444-8444-444444444444',
   displayName: 'Jordan Packager',
-  email: 'jordan@shellysbistro.local',
+  email: 'jordan@restaurant.local',
   roles: <StaffRole>[StaffRole.packager],
   isActive: true,
 );
@@ -118,19 +118,19 @@ void main() {
 
           final adminSession = await transport.loginIndividual(
             const IndividualLoginRequest(
-              email: 'admin@shellysbistro.local',
+              email: 'admin@restaurant.local',
               password: 'admin-password',
             ),
           );
           final managerSession = await transport.loginIndividual(
             const IndividualLoginRequest(
-              email: 'morgan@shellysbistro.local',
+              email: 'morgan@restaurant.local',
               password: 'manager-password',
             ),
           );
           final cookSession = await transport.loginIndividual(
             const IndividualLoginRequest(
-              email: 'casey@shellysbistro.local',
+              email: 'casey@restaurant.local',
               password: 'cook-password',
             ),
           );
@@ -229,7 +229,7 @@ void main() {
           // Pump app as Packager.
           final packagerStorage = await _loginStorage(
             transport,
-            email: 'jordan@shellysbistro.local',
+            email: 'jordan@restaurant.local',
             password: 'packager-password',
           );
           final harness = AppTestHarness(
@@ -489,7 +489,7 @@ void main() {
           // Orders tab.
           final managerStorage = await _loginStorage(
             transport,
-            email: 'morgan@shellysbistro.local',
+            email: 'morgan@restaurant.local',
             password: 'manager-password',
           );
           final managerHarness = AppTestHarness(
@@ -560,7 +560,7 @@ void main() {
 
           final adminSession = await transport.loginIndividual(
             const IndividualLoginRequest(
-              email: 'admin@shellysbistro.local',
+              email: 'admin@restaurant.local',
               password: 'admin-password',
             ),
           );

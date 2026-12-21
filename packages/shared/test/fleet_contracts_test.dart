@@ -83,7 +83,7 @@ void main() {
       final vehicle = Vehicle(
         id: 'veh-1',
         name: 'Catering Sprinter #1',
-        licensePlate: 'SHLY-101',
+        licensePlate: 'KH-101',
         currentOdometer: 45210,
         status: VehicleStatus.parked,
         isActive: true,
@@ -113,7 +113,7 @@ void main() {
     test('CreateVehicleRequest and UpdateVehicleRequest round-trip', () {
       const createRequest = CreateVehicleRequest(
         name: 'Catering Cargo #2',
-        licensePlate: 'SHLY-202',
+        licensePlate: 'KH-202',
         currentOdometer: 12000,
       );
       expect(
@@ -123,7 +123,7 @@ void main() {
 
       const updateRequest = UpdateVehicleRequest(
         name: 'Catering Cargo #2 (Refitted)',
-        licensePlate: 'SHLY-202',
+        licensePlate: 'KH-202',
         currentOdometer: 12345,
         status: VehicleStatus.outOfService,
       );
@@ -140,7 +140,7 @@ void main() {
         id: 'cr-1',
         assetType: ConditionReportAssetType.vehicle,
         assetId: 'veh-1',
-        assetLabel: 'Catering Sprinter #1 (SHLY-101)',
+        assetLabel: 'Catering Sprinter #1 (KH-101)',
         checkPhase: ConditionReportCheckPhase.standalone,
         reportedByStaffId: 'staff-driver',
         reportedByStaffName: 'Alex Driver',

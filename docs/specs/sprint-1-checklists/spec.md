@@ -4,7 +4,7 @@
 
 ## Problem Statement
 
-Shelly's Indigenous Bistro currently relies on paper opening, line, and closing checklists that go unused or lack clear accountability when multiple **Staff Members** share kitchen and packaging duties across a shift. In addition, Sprint 0 established authentication, **Station** pairing, real-time WebSockets, and media storage, but **Admins** still cannot create or manage **Staff Members**, reset PINs or passwords, edit or re-pair **Stations**, or author reusable **Checklist Templates**. Without self-service staff/station administration and live, collaborative **Checklist Runs**, managers cannot see what is completed, overdue, or out of temperature range in real time.
+The Restaurant currently relies on paper opening, line, and closing checklists that go unused or lack clear accountability when multiple **Staff Members** share kitchen and packaging duties across a shift. In addition, Sprint 0 established authentication, **Station** pairing, real-time WebSockets, and media storage, but **Admins** still cannot create or manage **Staff Members**, reset PINs or passwords, edit or re-pair **Stations**, or author reusable **Checklist Templates**. Without self-service staff/station administration and live, collaborative **Checklist Runs**, managers cannot see what is completed, overdue, or out of temperature range in real time.
 
 ## Solution
 

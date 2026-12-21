@@ -4,7 +4,7 @@
 
 ## Problem Statement
 
-Shelly's Indigenous Bistro needs an operational platform that works reliably across Manager web browsers, shared Kitchen and Packaging counter tablets, and Driver mobile devices, while keeping every action attributable to a real **Staff Member**. Today there is no runnable codebase, no local database or media-storage environment, no shared contract layer between the Flutter client and the Dart Frog backend, and no authentication mechanism that supports both individual logins (for Managers, Admins, and Drivers) and frictionless shared-tablet PIN attribution (for busy kitchen and packaging **Stations**). Without this foundation in place, no operational module—Checklists, Packaging, or Delivery Tracking—can be built or verified end-to-end.
+The Restaurant needs an operational platform that works reliably across Manager web browsers, shared Kitchen and Packaging counter tablets, and Driver mobile devices, while keeping every action attributable to a real **Staff Member**. Today there is no runnable codebase, no local database or media-storage environment, no shared contract layer between the Flutter client and the Dart Frog backend, and no authentication mechanism that supports both individual logins (for Managers, Admins, and Drivers) and frictionless shared-tablet PIN attribution (for busy kitchen and packaging **Stations**). Without this foundation in place, no operational module—Checklists, Packaging, or Delivery Tracking—can be built or verified end-to-end.
 
 ## Solution
 
@@ -111,7 +111,7 @@ Establish the complete, runnable technical and authentication skeleton for Kitch
 - **Full Staff CRUD UI:** Sprint 1 delivers the full Manager/Admin Staff & Station management UI; Sprint 0 includes only the Admin seed/bootstrap and the minimal Station creation + pairing-code endpoint/screen needed to demonstrate end-to-end Station pairing and PIN switching.
 - **Offline persistent write-queue:** Hardened local write-queue and reconnect replay live in Sprint 4 (Sprint 0 focuses on clean transport abstractions and WebSocket reconnection).
 - **Phase 2 modules:** `Equipment` & guided self-training, `Shift Schedule`, `Corrective Action`, Cook Recipes, native OS push notifications (FCM/APNs), automated invoice PDF/CSV parsing, and physical thermal label printers.
-- **Multi-tenant SaaS & external auth providers:** Single-tenant for Shelly's Indigenous Bistro only; self-hosted Dart Frog auth only.
+- **Multi-tenant SaaS & external auth providers:** Single-tenant for The Restaurant only; self-hosted Dart Frog auth only.
 
 ## Further Notes
 

@@ -286,7 +286,7 @@ void main() {
             harness,
             displayName: 'Sam Cook',
             roles: const <StaffRole>[StaffRole.cook],
-            email: 'sam@shellysbistro.local',
+            email: 'sam@restaurant.local',
             password: 'cook-password-1',
             pin: '1111',
           );
@@ -294,7 +294,7 @@ void main() {
             harness,
             displayName: 'Pat Packager',
             roles: const <StaffRole>[StaffRole.packager],
-            email: 'pat@shellysbistro.local',
+            email: 'pat@restaurant.local',
             password: 'pack-password-1',
             pin: '2222',
           );
@@ -302,7 +302,7 @@ void main() {
             harness,
             displayName: 'Jordan Manager',
             roles: const <StaffRole>[StaffRole.manager],
-            email: 'jordan@shellysbistro.local',
+            email: 'jordan@restaurant.local',
             password: 'mgr-password-1',
           );
 
@@ -492,7 +492,7 @@ void main() {
             harness,
             displayName: 'Alex Cook',
             roles: const <StaffRole>[StaffRole.cook],
-            email: 'alex@shellysbistro.local',
+            email: 'alex@restaurant.local',
             password: 'alex-password-1',
           );
           final cookB = await _insertStaff(
@@ -705,7 +705,7 @@ void main() {
             harness,
             displayName: 'Sam Cook',
             roles: const <StaffRole>[StaffRole.cook],
-            email: 'sam@shellysbistro.local',
+            email: 'sam@restaurant.local',
             password: 'cook-password-1',
           );
 
@@ -920,7 +920,7 @@ void main() {
             harness,
             displayName: 'Sam Cook',
             roles: const <StaffRole>[StaffRole.cook],
-            email: 'sam@shellysbistro.local',
+            email: 'sam@restaurant.local',
             password: 'cook-password-1',
           );
 
@@ -968,7 +968,7 @@ void main() {
           ) async {
             final freshCook = await _loginStaff(
               harness,
-              email: 'sam@shellysbistro.local',
+              email: 'sam@restaurant.local',
               password: 'cook-password-1',
             );
             final resp = await harness.httpClient.patch(
@@ -1061,7 +1061,7 @@ void main() {
           harness.clock.set(DateTime.utc(2026, 7, 7, 5, 5));
           final nextDayCook = await _loginStaff(
             harness,
-            email: 'sam@shellysbistro.local',
+            email: 'sam@restaurant.local',
             password: 'cook-password-1',
           );
           final lockedResp = await harness.httpClient.patch(
@@ -1095,7 +1095,7 @@ void main() {
             harness,
             displayName: 'Alex Cook',
             roles: const <StaffRole>[StaffRole.cook],
-            email: 'alex@shellysbistro.local',
+            email: 'alex@restaurant.local',
             password: 'alex-password-1',
           );
           final stationCook = await _insertStaff(
@@ -1108,7 +1108,7 @@ void main() {
             harness,
             displayName: 'Pat Packager',
             roles: const <StaffRole>[StaffRole.packager],
-            email: 'pat@shellysbistro.local',
+            email: 'pat@restaurant.local',
             password: 'pat-password-1',
           );
           final station = await _createAndPairStation(

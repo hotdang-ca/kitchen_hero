@@ -27,7 +27,7 @@ void main() {
       final original = ReadinessStatus(
         status: 'ok',
         service: 'kitchen_hero_api',
-        bistroName: "Shelly's Indigenous Bistro",
+        bistroName: 'The Restaurant',
         bistroTimezone: 'America/Winnipeg',
         timestampUtc: DateTime.utc(2026, 12, 6, 16),
         postgres: const DependencyHealth(healthy: true),
@@ -38,7 +38,7 @@ void main() {
       expect(json, <String, Object?>{
         'status': 'ok',
         'service': 'kitchen_hero_api',
-        'bistroName': "Shelly's Indigenous Bistro",
+        'bistroName': 'The Restaurant',
         'bistroTimezone': 'America/Winnipeg',
         'timestampUtc': '2026-12-06T16:00:00.000Z',
         'dependencies': <String, Object?>{

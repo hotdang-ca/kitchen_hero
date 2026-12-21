@@ -231,13 +231,13 @@ void main() {
           harness,
           adminToken: admin.accessToken,
           displayName: 'Jordan Manager',
-          email: 'manager@shellysbistro.local',
+          email: 'manager@restaurant.local',
           password: 'manager-password',
           roles: const <StaffRole>[StaffRole.manager],
         );
         final manager = await _loginIndividual(
           harness,
-          email: 'manager@shellysbistro.local',
+          email: 'manager@restaurant.local',
           password: 'manager-password',
         );
 
@@ -610,7 +610,7 @@ void main() {
           harness,
           adminToken: admin.accessToken,
           displayName: 'Sam Cook',
-          email: 'cook@shellysbistro.local',
+          email: 'cook@restaurant.local',
           password: 'cook-password',
           roles: const <StaffRole>[StaffRole.cook],
         );
@@ -618,7 +618,7 @@ void main() {
           harness,
           adminToken: admin.accessToken,
           displayName: 'Alex Packager',
-          email: 'packager@shellysbistro.local',
+          email: 'packager@restaurant.local',
           password: 'packager-password',
           roles: const <StaffRole>[StaffRole.packager],
         );
@@ -626,24 +626,24 @@ void main() {
           harness,
           adminToken: admin.accessToken,
           displayName: 'Devon Driver',
-          email: 'driver@shellysbistro.local',
+          email: 'driver@restaurant.local',
           password: 'driver-password',
           roles: const <StaffRole>[StaffRole.driver],
         );
 
         final cook = await _loginIndividual(
           harness,
-          email: 'cook@shellysbistro.local',
+          email: 'cook@restaurant.local',
           password: 'cook-password',
         );
         final packager = await _loginIndividual(
           harness,
-          email: 'packager@shellysbistro.local',
+          email: 'packager@restaurant.local',
           password: 'packager-password',
         );
         final driver = await _loginIndividual(
           harness,
-          email: 'driver@shellysbistro.local',
+          email: 'driver@restaurant.local',
           password: 'driver-password',
         );
 

@@ -18,7 +18,7 @@ void main() {
           jsonEncode(<String, Object?>{
             'status': 'ok',
             'service': 'kitchen_hero_api',
-            'bistroName': "Shelly's Indigenous Bistro",
+            'bistroName': 'The Restaurant',
             'bistroTimezone': 'America/Winnipeg',
             'timestampUtc': '2026-12-06T16:30:00.000Z',
             'dependencies': <String, Object?>{
@@ -37,7 +37,7 @@ void main() {
 
       final readiness = await transport.checkReadiness();
       expect(readiness.isReady, isTrue);
-      expect(readiness.bistroName, "Shelly's Indigenous Bistro");
+      expect(readiness.bistroName, 'The Restaurant');
       expect(readiness.bistroTimezone, 'America/Winnipeg');
     });
 
@@ -103,7 +103,7 @@ void main() {
         seenRequests.add('${request.method} ${request.url.path}');
         if (request.url.path == '/api/v1/auth/login') {
           final body = jsonDecode(request.body) as Map<String, Object?>;
-          expect(body['email'], 'admin@shellysbistro.local');
+          expect(body['email'], 'admin@restaurant.local');
           expect(body['password'], 'secret');
           return http.Response(
             jsonEncode(
@@ -115,7 +115,7 @@ void main() {
                 staffMember: const StaffMemberProfile(
                   id: 'staff-1',
                   displayName: 'Bistro Admin',
-                  email: 'admin@shellysbistro.local',
+                  email: 'admin@restaurant.local',
                   roles: <StaffRole>[StaffRole.admin],
                   isActive: true,
                 ),
@@ -137,7 +137,7 @@ void main() {
                 staffMember: const StaffMemberProfile(
                   id: 'staff-1',
                   displayName: 'Bistro Admin',
-                  email: 'admin@shellysbistro.local',
+                  email: 'admin@restaurant.local',
                   roles: <StaffRole>[StaffRole.admin],
                   isActive: true,
                 ),
@@ -155,7 +155,7 @@ void main() {
                 staffMember: StaffMemberProfile(
                   id: 'staff-1',
                   displayName: 'Bistro Admin',
-                  email: 'admin@shellysbistro.local',
+                  email: 'admin@restaurant.local',
                   roles: <StaffRole>[StaffRole.admin],
                   isActive: true,
                 ),
@@ -179,7 +179,7 @@ void main() {
 
       final loggedIn = await transport.loginIndividual(
         const IndividualLoginRequest(
-          email: 'admin@shellysbistro.local',
+          email: 'admin@restaurant.local',
           password: 'secret',
         ),
       );
@@ -734,7 +734,7 @@ void main() {
       final updatedStaff = StaffMemberSummary(
         id: 'staff-1',
         displayName: 'Sam Senior Cook',
-        email: 'sam@shellysbistro.local',
+        email: 'sam@restaurant.local',
         roles: const <StaffRole>[StaffRole.cook, StaffRole.packager],
         isActive: true,
         hasPassword: true,
@@ -745,7 +745,7 @@ void main() {
       final deactivatedStaff = StaffMemberSummary(
         id: 'staff-1',
         displayName: 'Sam Senior Cook',
-        email: 'sam@shellysbistro.local',
+        email: 'sam@restaurant.local',
         roles: const <StaffRole>[StaffRole.cook, StaffRole.packager],
         isActive: false,
         hasPassword: true,
@@ -791,7 +791,7 @@ void main() {
             request.url.path == '/api/v1/admin/staff/staff-1') {
           final body = jsonDecode(request.body) as Map<String, Object?>;
           expect(body['displayName'], 'Sam Senior Cook');
-          expect(body['email'], 'sam@shellysbistro.local');
+          expect(body['email'], 'sam@restaurant.local');
           return http.Response(
             jsonEncode(updatedStaff.toJson()),
             HttpStatus.ok,
@@ -869,7 +869,7 @@ void main() {
           staffMemberId: 'staff-1',
           request: const UpdateStaffMemberRequest(
             displayName: 'Sam Senior Cook',
-            email: 'sam@shellysbistro.local',
+            email: 'sam@restaurant.local',
             roles: <StaffRole>[StaffRole.cook, StaffRole.packager],
           ),
         ),

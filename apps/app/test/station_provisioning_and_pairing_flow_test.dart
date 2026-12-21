@@ -8,7 +8,7 @@ ReadinessStatus _healthyReadiness() {
   return ReadinessStatus(
     status: HealthStatuses.ok,
     service: 'kitchen_hero_api',
-    bistroName: "Shelly's Indigenous Bistro",
+    bistroName: 'The Restaurant',
     bistroTimezone: 'America/Winnipeg',
     timestampUtc: DateTime.utc(2026, 12, 6, 16, 30),
     postgres: const DependencyHealth(healthy: true),
@@ -19,7 +19,7 @@ ReadinessStatus _healthyReadiness() {
 const StaffMemberProfile _adminStaff = StaffMemberProfile(
   id: '11111111-1111-4111-8111-111111111111',
   displayName: 'Bistro Admin',
-  email: 'admin@shellysbistro.local',
+  email: 'admin@restaurant.local',
   roles: <StaffRole>[StaffRole.admin],
   isActive: true,
 );
@@ -27,7 +27,7 @@ const StaffMemberProfile _adminStaff = StaffMemberProfile(
 Future<void> _signInAdmin(WidgetTester tester) async {
   await tester.enterText(
     find.byKey(const Key('login_email_field')),
-    'admin@shellysbistro.local',
+    'admin@restaurant.local',
   );
   await tester.enterText(
     find.byKey(const Key('login_password_field')),

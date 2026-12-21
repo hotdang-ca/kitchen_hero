@@ -10,7 +10,7 @@ ReadinessStatus _healthyReadiness() {
   return ReadinessStatus(
     status: HealthStatuses.ok,
     service: 'kitchen_hero_api',
-    bistroName: "Shelly's Indigenous Bistro",
+    bistroName: 'The Restaurant',
     bistroTimezone: 'America/Winnipeg',
     timestampUtc: DateTime.utc(2026, 7, 6, 14),
     postgres: const DependencyHealth(healthy: true),
@@ -33,7 +33,7 @@ final Uint8List _validPngBytes = Uint8List.fromList(<int>[
 const StaffMemberProfile _adminStaff = StaffMemberProfile(
   id: '11111111-1111-4111-8111-111111111111',
   displayName: 'Bistro Admin',
-  email: 'admin@shellysbistro.local',
+  email: 'admin@restaurant.local',
   roles: <StaffRole>[StaffRole.admin],
   isActive: true,
 );
@@ -60,7 +60,7 @@ Future<InMemorySessionStorage> _createPairedStationStorage(
 }) async {
   final adminSession = await transport.loginIndividual(
     const IndividualLoginRequest(
-      email: 'admin@shellysbistro.local',
+      email: 'admin@restaurant.local',
       password: 'admin-password',
     ),
   );
@@ -114,7 +114,7 @@ void main() {
 
           final adminSession = await transport.loginIndividual(
             const IndividualLoginRequest(
-              email: 'admin@shellysbistro.local',
+              email: 'admin@restaurant.local',
               password: 'admin-password',
             ),
           );

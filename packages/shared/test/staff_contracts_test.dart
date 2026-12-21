@@ -66,7 +66,7 @@ void main() {
     });
 
     test('isValidStaffEmail validates email syntax cleanly', () {
-      expect(isValidStaffEmail('cook@shellysbistro.local'), isTrue);
+      expect(isValidStaffEmail('cook@restaurant.local'), isTrue);
       expect(isValidStaffEmail('  Admin.One+test@bistro.ca  '), isTrue);
       expect(isValidStaffEmail(''), isFalse);
       expect(isValidStaffEmail('   '), isFalse);
@@ -106,7 +106,7 @@ void main() {
         final emailDriver = StaffMemberSummary(
           id: '22222222-2222-4222-8222-222222222222',
           displayName: 'Maya Driver',
-          email: 'maya@shellysbistro.local',
+          email: 'maya@restaurant.local',
           roles: const <StaffRole>[StaffRole.driver],
           isActive: false,
           hasPassword: true,
@@ -148,7 +148,7 @@ void main() {
 
         const fullCreate = CreateStaffMemberRequest(
           displayName: 'Jordan Manager',
-          email: 'jordan@shellysbistro.local',
+          email: 'jordan@restaurant.local',
           password: 'manager-password',
           pin: '1234',
           roles: <StaffRole>[StaffRole.manager, StaffRole.cook],
@@ -160,7 +160,7 @@ void main() {
 
         const updateRequest = UpdateStaffMemberRequest(
           displayName: 'Jordan Senior Manager',
-          email: 'jordan.new@shellysbistro.local',
+          email: 'jordan.new@restaurant.local',
           roles: <StaffRole>[StaffRole.manager, StaffRole.packager],
         );
         expect(

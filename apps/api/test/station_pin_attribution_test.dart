@@ -186,7 +186,7 @@ void main() {
           final samId = await _insertStaffMember(
             harness,
             displayName: 'Sam Cook',
-            email: 'sam@shellysbistro.local',
+            email: 'sam@restaurant.local',
             pin: '1234',
             roles: const <StaffRole>[StaffRole.packager, StaffRole.cook],
           );
@@ -200,7 +200,7 @@ void main() {
           await _insertStaffMember(
             harness,
             displayName: 'Former Cook',
-            email: 'former@shellysbistro.local',
+            email: 'former@restaurant.local',
             pin: '9999',
             roles: const <StaffRole>[StaffRole.cook],
             isActive: false,
@@ -209,7 +209,7 @@ void main() {
           await _insertStaffMember(
             harness,
             displayName: 'Driver Without PIN',
-            email: 'driver@shellysbistro.local',
+            email: 'driver@restaurant.local',
             password: 'driver-password',
             roles: const <StaffRole>[StaffRole.driver],
           );

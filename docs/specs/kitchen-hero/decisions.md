@@ -4,10 +4,10 @@ _Captured during `/grill-with-docs` sessions._
 
 ## Round 1 — Scope, External Boundaries, Core Tech & Actors (Settled)
 
-1. **Single-tenant first**: Build single-tenant for Shelly's Indigenous Bistro first; keep domain concepts clean and generic enough to generalize later without paying multi-tenant SaaS overhead upfront.
+1. **Single-tenant first**: Build single-tenant for The Restaurant first; keep domain concepts clean and generic enough to generalize later without paying multi-tenant SaaS overhead upfront.
 2. **Phase 1 module scope**: Prioritize **Core (Staff/Roles/Stations) + Checklists + Packaging + Delivery Tracking** for Phase 1 sprints. Keep **Equipment/Training**, **Manager Scheduling & Corrective Actions**, and **Cook Recipes** (pending cook interviews) scoped at clean domain boundaries for Phase 2.
 3. **Catering-only for Packaging & Delivery**: Scope Order/Packaging/Delivery to Catering orders first (client pick-up and van delivery), leaving walk-in and SkipTheDishes (20%) on existing POS/Skip tablets. Checklists, Equipment, and Scheduling span the whole bistro.
-4. **External invoicing remains source of truth**: Kitchen Hero does not replace Shelly's existing invoicing/POS system. It ingests Catering Orders (manual entry or PDF/CSV import initially; API integration later if supported) and owns operational pack-list expansion.
+4. **External invoicing remains source of truth**: Kitchen Hero does not replace The Restaurant's existing invoicing/POS system. It ingests Catering Orders (manual entry or PDF/CSV import initially; API integration later if supported) and owns operational pack-list expansion.
 5. **Station-bound shared tablets + PIN switching**: Kitchen and packaging tablets stay signed into a **Station** with fast tap-avatar + 4-digit PIN switching for per-person attribution. Manager web and driver mobile devices use individual logins.
 6. **Online-first with local write-queue**: Brief Wi-Fi or cellular dead zones queue actions locally and sync on reconnect; no full offline-first multi-editor CRDT resolution in v1.
 7. **Stage-based driver tracking**: Track drivers via explicit stage transitions (`en route`, `second stop`, `returning`, `authorized non-delivery`, `parked`) with optional one-shot GPS coordinates captured at each transition — no continuous background GPS streaming in v1.

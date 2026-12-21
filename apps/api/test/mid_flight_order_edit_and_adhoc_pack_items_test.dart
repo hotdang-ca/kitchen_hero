@@ -225,14 +225,14 @@ void main() {
       harness,
       adminToken: adminToken,
       displayName: 'Maya Manager',
-      email: 'maya@shellys.ca',
+      email: 'maya@restaurant.local',
       password: 'Password123!',
       pin: '2222',
       roles: const <StaffRole>[StaffRole.manager],
     );
     managerToken = (await _loginIndividual(
       harness,
-      email: 'maya@shellys.ca',
+      email: 'maya@restaurant.local',
       password: 'Password123!',
     ))
         .accessToken;
@@ -241,14 +241,14 @@ void main() {
       harness,
       adminToken: adminToken,
       displayName: 'Sam Packager',
-      email: 'sam@shellys.ca',
+      email: 'sam@restaurant.local',
       password: 'Password123!',
       pin: '3333',
       roles: const <StaffRole>[StaffRole.packager],
     );
     packagerToken = (await _loginIndividual(
       harness,
-      email: 'sam@shellys.ca',
+      email: 'sam@restaurant.local',
       password: 'Password123!',
     ))
         .accessToken;
@@ -257,14 +257,14 @@ void main() {
       harness,
       adminToken: adminToken,
       displayName: 'Alex Cook',
-      email: 'alex@shellys.ca',
+      email: 'alex@restaurant.local',
       password: 'Password123!',
       pin: '4444',
       roles: const <StaffRole>[StaffRole.cook],
     );
     cookToken = (await _loginIndividual(
       harness,
-      email: 'alex@shellys.ca',
+      email: 'alex@restaurant.local',
       password: 'Password123!',
     ))
         .accessToken;

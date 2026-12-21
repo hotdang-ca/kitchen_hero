@@ -23,7 +23,7 @@ class _DevStaffSeed {
 const List<_DevStaffSeed> _devStaffSeeds = <_DevStaffSeed>[
   _DevStaffSeed(
     displayName: 'Sam Cook',
-    email: 'sam@shellysbistro.local',
+    email: 'sam@restaurant.local',
     pin: '4829',
     roles: <StaffRole>[StaffRole.cook, StaffRole.packager],
   ),
@@ -34,14 +34,14 @@ const List<_DevStaffSeed> _devStaffSeeds = <_DevStaffSeed>[
   ),
   _DevStaffSeed(
     displayName: 'Jordan Manager',
-    email: 'manager@shellysbistro.local',
+    email: 'manager@restaurant.local',
     password: 'manager-dev-password',
     pin: '2468',
     roles: <StaffRole>[StaffRole.manager],
   ),
   _DevStaffSeed(
     displayName: 'Devon Driver',
-    email: 'driver@shellysbistro.local',
+    email: 'driver@restaurant.local',
     password: 'driver-dev-password',
     roles: <StaffRole>[StaffRole.driver],
   ),

@@ -228,13 +228,13 @@ void main() {
       harness,
       adminToken: adminToken,
       displayName: 'Jordan Manager',
-      email: 'manager@shellys.test',
+      email: 'manager@restaurant.test',
       password: 'Password123!',
       roles: const <StaffRole>[StaffRole.manager],
     );
     managerToken = (await _login(
       harness,
-      email: 'manager@shellys.test',
+      email: 'manager@restaurant.test',
       password: 'Password123!',
     ))
         .accessToken;
@@ -243,13 +243,13 @@ void main() {
       harness,
       adminToken: adminToken,
       displayName: 'Alex Driver',
-      email: 'driver@shellys.test',
+      email: 'driver@restaurant.test',
       password: 'Password123!',
       roles: const <StaffRole>[StaffRole.driver],
     );
     driverToken = (await _login(
       harness,
-      email: 'driver@shellys.test',
+      email: 'driver@restaurant.test',
       password: 'Password123!',
     ))
         .accessToken;
@@ -258,13 +258,13 @@ void main() {
       harness,
       adminToken: adminToken,
       displayName: 'Sam Cook',
-      email: 'cook@shellys.test',
+      email: 'cook@restaurant.test',
       password: 'Password123!',
       roles: const <StaffRole>[StaffRole.cook],
     );
     cookToken = (await _login(
       harness,
-      email: 'cook@shellys.test',
+      email: 'cook@restaurant.test',
       password: 'Password123!',
     ))
         .accessToken;
@@ -291,7 +291,7 @@ void main() {
           body: jsonEncode(
             const CreateVehicleRequest(
               name: 'Catering Sprinter #1',
-              licensePlate: 'SHLY-101',
+              licensePlate: 'KH-101',
               currentOdometer: 45200,
             ).toJson(),
           ),
@@ -303,7 +303,7 @@ void main() {
         );
         final created = Vehicle.fromJson(_decodeJson(createResp.body));
         expect(created.name, equals('Catering Sprinter #1'));
-        expect(created.licensePlate, equals('SHLY-101'));
+        expect(created.licensePlate, equals('KH-101'));
         expect(created.currentOdometer, equals(45200));
         expect(created.status, equals(VehicleStatus.parked));
         expect(created.isActive, isTrue);
@@ -357,7 +357,7 @@ void main() {
             body: jsonEncode(
               const UpdateVehicleRequest(
                 name: 'Tampered',
-                licensePlate: 'SHLY-101',
+                licensePlate: 'KH-101',
               ).toJson(),
             ),
           );
@@ -387,7 +387,7 @@ void main() {
           body: jsonEncode(
             const UpdateVehicleRequest(
               name: 'Catering Sprinter #1 (Refitted)',
-              licensePlate: 'SHLY-101A',
+              licensePlate: 'KH-101A',
               currentOdometer: 45300,
               status: VehicleStatus.outOfService,
             ).toJson(),
@@ -396,7 +396,7 @@ void main() {
         expect(updateResp.statusCode, HttpStatus.ok, reason: updateResp.body);
         final updated = Vehicle.fromJson(_decodeJson(updateResp.body));
         expect(updated.name, equals('Catering Sprinter #1 (Refitted)'));
-        expect(updated.licensePlate, equals('SHLY-101A'));
+        expect(updated.licensePlate, equals('KH-101A'));
         expect(updated.currentOdometer, equals(45300));
         expect(updated.status, equals(VehicleStatus.outOfService));
 
@@ -410,7 +410,7 @@ void main() {
           body: jsonEncode(
             const UpdateVehicleRequest(
               name: 'Catering Sprinter #1 (Refitted)',
-              licensePlate: 'SHLY-101A',
+              licensePlate: 'KH-101A',
               status: VehicleStatus.parked,
             ).toJson(),
           ),
@@ -483,7 +483,7 @@ void main() {
           body: jsonEncode(
             const CreateVehicleRequest(
               name: 'Catering Cargo #2',
-              licensePlate: 'SHLY-202',
+              licensePlate: 'KH-202',
               currentOdometer: 10000,
             ).toJson(),
           ),
@@ -631,7 +631,7 @@ void main() {
           body: jsonEncode(
             const UpdateVehicleRequest(
               name: 'Catering Cargo #2',
-              licensePlate: 'SHLY-202',
+              licensePlate: 'KH-202',
               status: VehicleStatus.parked,
             ).toJson(),
           ),

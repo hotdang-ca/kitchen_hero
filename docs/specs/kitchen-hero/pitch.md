@@ -6,7 +6,7 @@ _Recorded verbatim from the initial `/grill-with-docs` session on 2026-12-05._
 
 Keep this in mind -- this is a large project. We will iterate over several sprints, each of which will have several issues generated. 
 
-Kitchen Hero will be a Flutter app (for web on some tasks, for Tablet on other tasks, and even iPhone/Android for yet other tasks). The general idea is that it helps maintain accuracy, accountability, visibility, and profitability within a general Restaurant/Catering company. We are building specifically for Shelly's Indigenous Bistro, which offers about 20% of it's business for walk-in and SkipTheDishes traffic, and 80% of its business to catering clients.
+Kitchen Hero will be a Flutter app (for web on some tasks, for Tablet on other tasks, and even iPhone/Android for yet other tasks). The general idea is that it helps maintain accuracy, accountability, visibility, and profitability within a general Restaurant/Catering company. We are building specifically for The Restaurant, which offers about 20% of its business for walk-in and SkipTheDishes traffic, and 80% of its business to catering clients.
 
 The focus of this app, at least initially, is to help workers of various roles complete prep/cook/package/deliver tasks accurately, communicate accountability between roles, help drive down costs due to waste and missed orders/refunds, and increase visibility between roles on how each part contributes to the overall success of the company. 
 

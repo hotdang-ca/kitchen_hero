@@ -8,7 +8,7 @@ ReadinessStatus _healthyReadiness() {
   return ReadinessStatus(
     status: HealthStatuses.ok,
     service: 'kitchen_hero_api',
-    bistroName: "Shelly's Indigenous Bistro",
+    bistroName: 'The Restaurant',
     bistroTimezone: 'America/Winnipeg',
     timestampUtc: DateTime.utc(2026, 12, 6, 16, 30),
     postgres: const DependencyHealth(healthy: true),
@@ -19,7 +19,7 @@ ReadinessStatus _healthyReadiness() {
 const StaffMemberProfile _adminStaff = StaffMemberProfile(
   id: '11111111-1111-4111-8111-111111111111',
   displayName: 'Bistro Admin',
-  email: 'admin@shellysbistro.local',
+  email: 'admin@restaurant.local',
   roles: <StaffRole>[StaffRole.admin],
   isActive: true,
 );
@@ -27,7 +27,7 @@ const StaffMemberProfile _adminStaff = StaffMemberProfile(
 const StaffMemberProfile _multiRoleKitchenStaff = StaffMemberProfile(
   id: '22222222-2222-4222-8222-222222222222',
   displayName: 'Sam Multi',
-  email: 'sam@shellysbistro.local',
+  email: 'sam@restaurant.local',
   roles: <StaffRole>[StaffRole.cook, StaffRole.packager],
   isActive: true,
 );
@@ -35,7 +35,7 @@ const StaffMemberProfile _multiRoleKitchenStaff = StaffMemberProfile(
 const StaffMemberProfile _driverStaff = StaffMemberProfile(
   id: '33333333-3333-4333-8333-333333333333',
   displayName: 'Maya Driver',
-  email: 'maya@shellysbistro.local',
+  email: 'maya@restaurant.local',
   roles: <StaffRole>[StaffRole.driver],
   isActive: true,
 );
@@ -43,7 +43,7 @@ const StaffMemberProfile _driverStaff = StaffMemberProfile(
 const StaffMemberProfile _managerDriverStaff = StaffMemberProfile(
   id: '44444444-4444-4444-8444-444444444444',
   displayName: 'Jordan Manager',
-  email: 'jordan@shellysbistro.local',
+  email: 'jordan@restaurant.local',
   roles: <StaffRole>[StaffRole.manager, StaffRole.driver],
   isActive: true,
 );
@@ -90,7 +90,7 @@ void main() {
           // Invalid credentials show clear feedback and stay on login screen.
           await _submitLogin(
             tester,
-            email: 'admin@shellysbistro.local',
+            email: 'admin@restaurant.local',
             password: 'wrong-password',
           );
           expect(find.text('Invalid email or password.'), findsOneWidget);
@@ -101,7 +101,7 @@ void main() {
           // Manager/Admin for Admin-only Staff Member.
           await _submitLogin(
             tester,
-            email: 'admin@shellysbistro.local',
+            email: 'admin@restaurant.local',
             password: 'admin-password',
           );
           final webDrawer = find.byType(NavigationDrawer);
@@ -161,7 +161,7 @@ void main() {
 
           await _submitLogin(
             tester,
-            email: 'maya@shellysbistro.local',
+            email: 'maya@restaurant.local',
             password: 'driver-password',
           );
           expect(find.text('Driver Workspace'), findsOneWidget);
@@ -213,7 +213,7 @@ void main() {
           // clears local storage and shows clear expired-session feedback.
           await _submitLogin(
             tester,
-            email: 'maya@shellysbistro.local',
+            email: 'maya@restaurant.local',
             password: 'driver-password',
           );
           expect(find.text('Driver Workspace'), findsOneWidget);
@@ -235,7 +235,7 @@ void main() {
           // session and shows deactivated notice.
           await _submitLogin(
             tester,
-            email: 'maya@shellysbistro.local',
+            email: 'maya@restaurant.local',
             password: 'driver-password',
           );
           expect(find.text('Driver Workspace'), findsOneWidget);
@@ -276,7 +276,7 @@ void main() {
           await tester.pumpAndSettle();
           await _submitLogin(
             tester,
-            email: 'sam@shellysbistro.local',
+            email: 'sam@restaurant.local',
             password: 'sam-password',
           );
 
@@ -331,7 +331,7 @@ void main() {
           await tester.pumpAndSettle();
           await _submitLogin(
             tester,
-            email: 'jordan@shellysbistro.local',
+            email: 'jordan@restaurant.local',
             password: 'jordan-password',
           );
 

@@ -8,7 +8,7 @@ ReadinessStatus _healthyReadiness() {
   return ReadinessStatus(
     status: HealthStatuses.ok,
     service: 'kitchen_hero_api',
-    bistroName: "Shelly's Indigenous Bistro",
+    bistroName: 'The Restaurant',
     bistroTimezone: 'America/Winnipeg',
     timestampUtc: DateTime.utc(2026, 12, 9, 14),
     postgres: const DependencyHealth(healthy: true),
@@ -19,7 +19,7 @@ ReadinessStatus _healthyReadiness() {
 const StaffMemberProfile _adminStaff = StaffMemberProfile(
   id: '11111111-1111-4111-8111-111111111111',
   displayName: 'Bistro Admin',
-  email: 'admin@shellysbistro.local',
+  email: 'admin@restaurant.local',
   roles: <StaffRole>[StaffRole.admin],
   isActive: true,
 );
@@ -27,7 +27,7 @@ const StaffMemberProfile _adminStaff = StaffMemberProfile(
 const StaffMemberProfile _managerStaff = StaffMemberProfile(
   id: '22222222-2222-4222-8222-222222222222',
   displayName: 'Jordan Manager',
-  email: 'manager@shellysbistro.local',
+  email: 'manager@restaurant.local',
   roles: <StaffRole>[StaffRole.manager],
   isActive: true,
 );
@@ -78,7 +78,7 @@ void main() {
 
           final adminStorage = await _signedInStorage(
             transport,
-            email: 'admin@shellysbistro.local',
+            email: 'admin@restaurant.local',
             password: 'admin-password',
           );
           final harness = AppTestHarness(
@@ -144,7 +144,7 @@ void main() {
           );
           await tester.enterText(
             find.byKey(const Key('create_staff_email_field')),
-            'maya@shellysbistro.local',
+            'maya@restaurant.local',
           );
           await tester.enterText(
             find.byKey(const Key('create_staff_password_field')),
@@ -156,7 +156,7 @@ void main() {
           );
 
           expect(find.text('Maya Driver'), findsOneWidget);
-          expect(find.text('maya@shellysbistro.local'), findsOneWidget);
+          expect(find.text('maya@restaurant.local'), findsOneWidget);
 
           // 3. Duplicate case-insensitive email shows error inside dialog.
           await _tapVisible(
@@ -173,7 +173,7 @@ void main() {
           );
           await tester.enterText(
             find.byKey(const Key('create_staff_email_field')),
-            'MAYA@shellysbistro.local',
+            'MAYA@restaurant.local',
           );
           await tester.enterText(
             find.byKey(const Key('create_staff_password_field')),
@@ -261,7 +261,7 @@ void main() {
           );
           final mayaRelogin = await transport.loginIndividual(
             const IndividualLoginRequest(
-              email: 'maya@shellysbistro.local',
+              email: 'maya@restaurant.local',
               password: 'new-driver-pass-2',
             ),
           );
@@ -308,7 +308,7 @@ void main() {
 
           final adminStorage = await _signedInStorage(
             transport,
-            email: 'admin@shellysbistro.local',
+            email: 'admin@restaurant.local',
             password: 'admin-password',
           );
           final adminHarness = AppTestHarness(
@@ -446,7 +446,7 @@ void main() {
 
           final adminSession = await transport.loginIndividual(
             const IndividualLoginRequest(
-              email: 'admin@shellysbistro.local',
+              email: 'admin@restaurant.local',
               password: 'admin-password',
             ),
           );
@@ -460,7 +460,7 @@ void main() {
 
           final managerStorage = await _signedInStorage(
             transport,
-            email: 'manager@shellysbistro.local',
+            email: 'manager@restaurant.local',
             password: 'manager-password',
           );
           final harness = AppTestHarness(

@@ -83,12 +83,12 @@ void main() {
 
         final store = BistroSettingsStore(pool: pool, clock: clock.nowUtc);
         await store.ensureConfigured(
-          bistroName: "Shelly's Indigenous Bistro",
+          bistroName: 'The Restaurant',
           bistroTimezone: 'America/Winnipeg',
         );
 
         final stored = await store.getSettings();
-        expect(stored.bistroName, "Shelly's Indigenous Bistro");
+        expect(stored.bistroName, 'The Restaurant');
         expect(stored.bistroTimezone, 'America/Winnipeg');
         expect(stored.defaultColdLeadMinutes, 60);
         expect(stored.defaultHotLeadMinutes, 30);
@@ -101,7 +101,7 @@ void main() {
         // preserving createdAtUtc and custom lead-time offsets.
         clock.advance(const Duration(minutes: 5));
         await store.ensureConfigured(
-          bistroName: "Shelly's Indigenous Bistro",
+          bistroName: 'The Restaurant',
           bistroTimezone: 'America/Toronto',
           defaultColdLeadMinutes: 90,
           defaultHotLeadMinutes: 45,
@@ -117,7 +117,7 @@ void main() {
         // Re-configuring without explicit lead times preserves stored offsets.
         clock.advance(const Duration(minutes: 5));
         await store.ensureConfigured(
-          bistroName: "Shelly's Indigenous Bistro",
+          bistroName: 'The Restaurant',
           bistroTimezone: 'America/Winnipeg',
         );
 
@@ -141,7 +141,7 @@ void main() {
         final store = BistroSettingsStore(pool: pool, clock: clock.nowUtc);
         await expectLater(
           () => store.ensureConfigured(
-            bistroName: "Shelly's Indigenous Bistro",
+            bistroName: 'The Restaurant',
             bistroTimezone: 'America/Winnipeg',
             defaultColdLeadMinutes: 0,
           ),
@@ -149,7 +149,7 @@ void main() {
         );
         await expectLater(
           () => store.ensureConfigured(
-            bistroName: "Shelly's Indigenous Bistro",
+            bistroName: 'The Restaurant',
             bistroTimezone: 'America/Winnipeg',
             defaultHotLeadMinutes: -10,
           ),
@@ -157,7 +157,7 @@ void main() {
         );
 
         await store.ensureConfigured(
-          bistroName: "Shelly's Indigenous Bistro",
+          bistroName: 'The Restaurant',
           bistroTimezone: 'America/Winnipeg',
         );
 
@@ -188,7 +188,7 @@ void main() {
       final store = BistroSettingsStore(pool: pool, clock: clock.nowUtc);
       await expectLater(
         () => store.ensureConfigured(
-          bistroName: "Shelly's Indigenous Bistro",
+          bistroName: 'The Restaurant',
           bistroTimezone: 'Not/A_Real_Timezone',
         ),
         throwsA(isA<InvalidTimezoneException>()),
@@ -213,8 +213,8 @@ void main() {
         );
 
         await bootstrap.ensureBootstrapped(
-          adminName: 'Shelly Admin',
-          adminEmail: 'Admin@ShellysBistro.local',
+          adminName: 'Restaurant Admin',
+          adminEmail: 'Admin@Restaurant.local',
           adminPassword: 'initial-bootstrap-password',
         );
 
@@ -223,13 +223,13 @@ void main() {
             'SELECT id, display_name, email, password_hash, is_active '
             'FROM staff_members WHERE LOWER(email) = @email',
           ),
-          parameters: <String, Object?>{'email': 'admin@shellysbistro.local'},
+          parameters: <String, Object?>{'email': 'admin@restaurant.local'},
         );
         expect(firstStaffRows, hasLength(1));
         final adminId = firstStaffRows.first[0]! as String;
         final initialPasswordHash = firstStaffRows.first[3]! as String;
-        expect(firstStaffRows.first[1], 'Shelly Admin');
-        expect(firstStaffRows.first[2], 'admin@shellysbistro.local');
+        expect(firstStaffRows.first[1], 'Restaurant Admin');
+        expect(firstStaffRows.first[2], 'admin@restaurant.local');
         expect(firstStaffRows.first[4], isTrue);
         expect(initialPasswordHash, isNot('initial-bootstrap-password'));
         expect(initialPasswordHash, startsWith(r'$2'));
@@ -265,7 +265,7 @@ void main() {
         // Staff Member record and password hash.
         await bootstrap.ensureBootstrapped(
           adminName: 'Different Name',
-          adminEmail: 'admin@shellysbistro.local',
+          adminEmail: 'admin@restaurant.local',
           adminPassword: 'different-password',
         );
 

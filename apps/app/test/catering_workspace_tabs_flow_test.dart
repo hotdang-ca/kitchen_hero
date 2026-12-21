@@ -8,7 +8,7 @@ ReadinessStatus _healthyReadiness() {
   return ReadinessStatus(
     status: HealthStatuses.ok,
     service: 'kitchen_hero_api',
-    bistroName: "Shelly's Indigenous Bistro",
+    bistroName: 'The Restaurant',
     bistroTimezone: 'America/Winnipeg',
     timestampUtc: DateTime.utc(2026, 12, 17, 14),
     postgres: const DependencyHealth(healthy: true),
@@ -19,7 +19,7 @@ ReadinessStatus _healthyReadiness() {
 const StaffMemberProfile _adminStaff = StaffMemberProfile(
   id: '11111111-1111-4111-8111-111111111111',
   displayName: 'Bistro Admin',
-  email: 'admin@shellysbistro.local',
+  email: 'admin@restaurant.local',
   roles: <StaffRole>[StaffRole.admin],
   isActive: true,
 );
@@ -27,7 +27,7 @@ const StaffMemberProfile _adminStaff = StaffMemberProfile(
 const StaffMemberProfile _cookAndPackagerStaff = StaffMemberProfile(
   id: '22222222-2222-4222-8222-222222222222',
   displayName: 'Sam Cook',
-  email: 'sam@shellysbistro.local',
+  email: 'sam@restaurant.local',
   roles: <StaffRole>[StaffRole.cook, StaffRole.packager],
   isActive: true,
 );
@@ -35,7 +35,7 @@ const StaffMemberProfile _cookAndPackagerStaff = StaffMemberProfile(
 const StaffMemberProfile _alexPackager = StaffMemberProfile(
   id: '33333333-3333-4333-8333-333333333333',
   displayName: 'Alex Packager',
-  email: 'alex@shellysbistro.local',
+  email: 'alex@restaurant.local',
   roles: <StaffRole>[StaffRole.packager],
   isActive: true,
 );
@@ -60,7 +60,7 @@ Future<InMemorySessionStorage> _createPairedStationStorage(
 }) async {
   final adminSession = await transport.loginIndividual(
     const IndividualLoginRequest(
-      email: 'admin@shellysbistro.local',
+      email: 'admin@restaurant.local',
       password: 'admin-password',
     ),
   );
@@ -107,7 +107,7 @@ void main() {
 
           final storage = await _createLoggedInStorage(
             transport,
-            email: 'sam@shellysbistro.local',
+            email: 'sam@restaurant.local',
             password: 'sam-password',
           );
           final harness = AppTestHarness(

@@ -253,7 +253,7 @@ void main() {
         harness,
         adminToken: admin.accessToken,
         displayName: 'Sam Cook',
-        email: 'cook@shellys.test',
+        email: 'cook@restaurant.test',
         password: 'CookPassword123!',
         pin: '4829',
         roles: const <StaffRole>[StaffRole.cook],
@@ -512,7 +512,7 @@ void main() {
         harness,
         adminToken: admin.accessToken,
         displayName: 'Pat Packager',
-        email: 'packager@shellys.test',
+        email: 'packager@restaurant.test',
         password: 'PackPassword123!',
         pin: '1234',
         roles: const <StaffRole>[StaffRole.packager],
@@ -521,19 +521,19 @@ void main() {
         harness,
         adminToken: admin.accessToken,
         displayName: 'Dan Driver',
-        email: 'driver@shellys.test',
+        email: 'driver@restaurant.test',
         password: 'DriverPassword123!',
         pin: '5678',
         roles: const <StaffRole>[StaffRole.driver],
       );
       final packagerSession = await _loginIndividual(
         harness,
-        email: 'packager@shellys.test',
+        email: 'packager@restaurant.test',
         password: 'PackPassword123!',
       );
       final driverSession = await _loginIndividual(
         harness,
-        email: 'driver@shellys.test',
+        email: 'driver@restaurant.test',
         password: 'DriverPassword123!',
       );
       final kitchenStation = await _provisionAndPairStation(
@@ -681,14 +681,14 @@ void main() {
         harness,
         adminToken: admin.accessToken,
         displayName: 'Sam Cook',
-        email: 'cook2@shellys.test',
+        email: 'cook2@restaurant.test',
         password: 'CookPassword123!',
         pin: '4829',
         roles: const <StaffRole>[StaffRole.cook],
       );
       final cookSession = await _loginIndividual(
         harness,
-        email: 'cook2@shellys.test',
+        email: 'cook2@restaurant.test',
         password: 'CookPassword123!',
       );
       final menuItem = await _createMenuItem(

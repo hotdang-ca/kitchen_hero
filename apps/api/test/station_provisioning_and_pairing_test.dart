@@ -120,14 +120,14 @@ void main() {
           final managerSession = await _insertAndLoginStaff(
             harness,
             displayName: 'Jordan Manager',
-            email: 'jordan@shellysbistro.local',
+            email: 'jordan@restaurant.local',
             password: 'manager-password',
             roles: const <StaffRole>[StaffRole.manager],
           );
           final driverSession = await _insertAndLoginStaff(
             harness,
             displayName: 'Maya Driver',
-            email: 'maya@shellysbistro.local',
+            email: 'maya@restaurant.local',
             password: 'driver-password',
             roles: const <StaffRole>[StaffRole.driver],
           );

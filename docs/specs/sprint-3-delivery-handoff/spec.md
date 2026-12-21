@@ -4,7 +4,7 @@
 
 ## Problem Statement
 
-Even when **Packagers** pack a **Catering Order** accurately and record its container count, Shelly's Indigenous Bistro still has a blind spot between the packaging counter and the client's door. Containers can be left behind on the counter during loading, pick-up clients can collect orders without a recorded custody transfer, and **Managers** have no live visibility into which **Vehicle** is out, which **Staff Member** is driving, whether a multi-stop delivery or non-delivery supply outing is still in progress, or whether the **Vehicle** was returned with a safety defect. Without monotonic odometer tracking, pre- and post-trip condition checks, and a way to reconcile forgotten unparked outings, fleet logs remain incomplete and delivery accountability breaks down at the door.
+Even when **Packagers** pack a **Catering Order** accurately and record its container count, The Restaurant still has a blind spot between the packaging counter and the client's door. Containers can be left behind on the counter during loading, pick-up clients can collect orders without a recorded custody transfer, and **Managers** have no live visibility into which **Vehicle** is out, which **Staff Member** is driving, whether a multi-stop delivery or non-delivery supply outing is still in progress, or whether the **Vehicle** was returned with a safety defect. Without monotonic odometer tracking, pre- and post-trip condition checks, and a way to reconcile forgotten unparked outings, fleet logs remain incomplete and delivery accountability breaks down at the door.
 
 ## Solution
 

@@ -256,7 +256,7 @@ class ApiConfig {
         ),
         bootstrapAdminName: read('BOOTSTRAP_ADMIN_NAME', 'Bistro Admin'),
         bootstrapAdminEmail:
-            read('BOOTSTRAP_ADMIN_EMAIL', 'admin@shellysbistro.local'),
+            read('BOOTSTRAP_ADMIN_EMAIL', 'admin@restaurant.local'),
         bootstrapAdminPassword:
             read('BOOTSTRAP_ADMIN_PASSWORD', 'admin-dev-password'),
       ),
@@ -265,7 +265,7 @@ class ApiConfig {
           read('MEDIA_MAX_UPLOAD_BYTES', '$defaultMediaMaxBytes'),
         ),
       ),
-      bistroName: read('BISTRO_NAME', "Shelly's Indigenous Bistro"),
+      bistroName: read('BISTRO_NAME', 'The Restaurant'),
       bistroTimezone: read('BISTRO_TIMEZONE', 'America/Winnipeg'),
     );
   }

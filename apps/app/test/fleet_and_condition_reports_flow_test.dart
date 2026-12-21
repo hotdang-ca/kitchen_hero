@@ -8,7 +8,7 @@ import 'helpers/app_test_harness.dart';
 ReadinessStatus _readyStatus() => ReadinessStatus(
       status: HealthStatuses.ok,
       service: 'kitchen_hero_api',
-      bistroName: "Shelly's Indigenous Bistro",
+      bistroName: 'The Restaurant',
       bistroTimezone: 'America/Winnipeg',
       timestampUtc: DateTime.utc(2026, 12, 18, 12),
       postgres: const DependencyHealth(healthy: true),
@@ -18,7 +18,7 @@ ReadinessStatus _readyStatus() => ReadinessStatus(
 const StaffMemberProfile _adminStaff = StaffMemberProfile(
   id: '11111111-1111-4111-8111-111111111111',
   displayName: 'Bistro Admin',
-  email: 'admin@shellys.local',
+  email: 'admin@restaurant.local',
   roles: <StaffRole>[StaffRole.admin],
   isActive: true,
 );
@@ -26,7 +26,7 @@ const StaffMemberProfile _adminStaff = StaffMemberProfile(
 const StaffMemberProfile _managerStaff = StaffMemberProfile(
   id: '22222222-2222-4222-8222-222222222222',
   displayName: 'Jordan Manager',
-  email: 'manager@shellys.test',
+  email: 'manager@restaurant.test',
   roles: <StaffRole>[StaffRole.manager],
   isActive: true,
 );
@@ -34,7 +34,7 @@ const StaffMemberProfile _managerStaff = StaffMemberProfile(
 const StaffMemberProfile _driverStaff = StaffMemberProfile(
   id: '33333333-3333-4333-8333-333333333333',
   displayName: 'Alex Driver',
-  email: 'driver@shellys.test',
+  email: 'driver@restaurant.test',
   roles: <StaffRole>[StaffRole.driver],
   isActive: true,
 );
@@ -75,7 +75,7 @@ void main() {
 
         await _signIn(
           tester,
-          email: 'admin@shellys.local',
+          email: 'admin@restaurant.local',
           password: 'ChangeMe123!',
         );
 
@@ -94,7 +94,7 @@ void main() {
         );
         await tester.enterText(
           find.byKey(const Key('vehicle_license_plate_field')),
-          'SHLY-101',
+          'KH-101',
         );
         await tester.enterText(
           find.byKey(const Key('vehicle_odometer_field')),
@@ -104,7 +104,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('Catering Sprinter #1'), findsOneWidget);
-        expect(find.textContaining('SHLY-101'), findsOneWidget);
+        expect(find.textContaining('KH-101'), findsOneWidget);
         expect(find.textContaining('42100 km'), findsOneWidget);
         expect(find.text('Parked'), findsWidgets);
 
@@ -234,7 +234,7 @@ void main() {
           ..registerStaffMember(_driverStaff, password: 'Password123!')
           ..seedVehicle(
             name: 'Catering Cargo #2',
-            licensePlate: 'SHLY-202',
+            licensePlate: 'KH-202',
             currentOdometer: 18500,
           );
 
@@ -249,7 +249,7 @@ void main() {
         // Driver logs in and reports a Vehicle issue.
         await _signIn(
           tester,
-          email: 'driver@shellys.test',
+          email: 'driver@restaurant.test',
           password: 'Password123!',
         );
         expect(find.text('Driver Workspace'), findsOneWidget);
@@ -284,7 +284,7 @@ void main() {
 
         await _signIn(
           tester,
-          email: 'manager@shellys.test',
+          email: 'manager@restaurant.test',
           password: 'Password123!',
         );
 

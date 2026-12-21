@@ -6,10 +6,10 @@ _Recorded on 2026-12-05 for human reference. This captures every question posed 
 
 ## Round 1 — Scope, External Boundaries, Core Tech & Actors
 
-### Q1 — Single-tenant for Shelly's first
-**Question:** Your pitch frames Kitchen Hero for a general restaurant/catering company, built specifically for Shelly's Indigenous Bistro. Building true multi-tenant SaaS from Sprint 1 (tenant isolation, onboarding, billing, per-tenant feature flags) adds heavy tax before Shelly's gets value. Should we build **single-tenant for Shelly's first** while keeping domain names generic (avoiding hardcoding Shelly's-only assumptions where cheap)?
+### Q1 — Single-tenant for The Restaurant first
+**Question:** Your pitch frames Kitchen Hero for a general restaurant/catering company, built specifically for The Restaurant. Building true multi-tenant SaaS from Sprint 1 (tenant isolation, onboarding, billing, per-tenant feature flags) adds heavy tax before The Restaurant gets value. Should we build **single-tenant for The Restaurant first** while keeping domain names generic (avoiding hardcoding single-tenant assumptions where cheap)?
 
-**Recommended answer:** Yes — build single-tenant for Shelly's Indigenous Bistro first, keeping domain concepts clean enough to generalize later if a second restaurant comes along.
+**Recommended answer:** Yes — build single-tenant for The Restaurant first, keeping domain concepts clean enough to generalize later if a second restaurant comes along.
 
 ### Q2 — Phase 1 module scope
 **Question:** You listed six distinct modules (Checklists, Equipment/Training, Packaging, Delivery Tracking, Cook Recipes/Checklists pending interviews, and Manager Scheduling/Corrective Actions). Should we focus our deep design and **Phase 1 sprints** on **Core (Staff/Roles) + Checklists + Packaging + Delivery Tracking**—the modules that directly build shift accountability, stop missed catering items, and meet the new driver reporting rules—while sketching clean boundaries for **Equipment/Training**, **Manager Scheduling/Corrective Actions**, and **Cook Recipes** (deferred to Phase 2 / post-interviews)?
@@ -22,9 +22,9 @@ _Recorded on 2026-12-05 for human reference. This captures every question posed 
 **Recommended answer:** Yes — scope Packaging and Delivery to Catering orders first (pick-up and delivery), while Checklists, Equipment, and Scheduling span the whole bistro.
 
 ### Q4 — Source of truth for Orders & Invoices
-**Question:** Packagers currently read from an "invoice" whose line items imply extra side dishes, utensils, cutlery-by-weight, and add-ons. Should Kitchen Hero **not** replace Shelly's existing invoicing/POS software, and instead ingest Catering Orders from it (starting with manual entry or PDF/CSV import, with API integration later if the existing tool supports it) and expand line items using Kitchen Hero's own packaging rules?
+**Question:** Packagers currently read from an "invoice" whose line items imply extra side dishes, utensils, cutlery-by-weight, and add-ons. Should Kitchen Hero **not** replace The Restaurant's existing invoicing/POS software, and instead ingest Catering Orders from it (starting with manual entry or PDF/CSV import, with API integration later if the existing tool supports it) and expand line items using Kitchen Hero's own packaging rules?
 
-**Recommended answer:** Yes — keep Shelly's existing invoicing/POS system as the financial source of truth and have Kitchen Hero ingest orders and own the operational pack-list expansion.
+**Recommended answer:** Yes — keep The Restaurant's existing invoicing/POS system as the financial source of truth and have Kitchen Hero ingest orders and own the operational pack-list expansion.
 
 ### Q5 — Shared kitchen devices vs. individual logins
 **Question:** On shared kitchen and packaging tablets, email/password logins kill adoption (especially with gloved or wet hands). Should shared tablets stay authenticated to a **Station** (e.g., *Packaging Station*, *Main Kitchen*) and let staff attribute actions with a **fast tap-avatar + 4-digit PIN**, while managers on web and drivers on personal/van mobile devices sign in with individual accounts?

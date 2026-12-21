@@ -9,7 +9,7 @@
 
 ## 1. Overview & Goals
 
-Kitchen Hero is a cross-platform operational platform (Flutter for Web, Tablet, and iOS/Android + Dart Frog API) designed to improve **accuracy, accountability, cross-role visibility, and profitability** in a restaurant and catering operation. It is built first as a **single-tenant** deployment for **Shelly's Indigenous Bistro** (~80% catering, ~20% walk-in and SkipTheDishes), while keeping domain concepts generic enough to expand later without paying multi-tenant SaaS overhead upfront.
+Kitchen Hero is a cross-platform operational platform (Flutter for Web, Tablet, and iOS/Android + Dart Frog API) designed to improve **accuracy, accountability, cross-role visibility, and profitability** in a restaurant and catering operation. It is built first as a **single-tenant** deployment for **The Restaurant** (~80% catering, ~20% walk-in and SkipTheDishes), while keeping domain concepts generic enough to expand later without paying multi-tenant SaaS overhead upfront.
 
 ### Primary Objectives (Phase 1)
 
@@ -184,7 +184,7 @@ Self-hosted inside Dart Frog (zero external IdP lock-in):
 ### 4.4 Delivery & Fleet
 
 #### `Vehicle` & `Condition Report`
-- `Vehicle`: `id`, `name` (e.g., *"Shelly's Catering Van"*), `license_plate`, `current_odometer`, `status` (`parked` | `in_transit` | `out_of_service`), `is_active`.
+- `Vehicle`: `id`, `name` (e.g., *"Catering Van #1"*), `license_plate`, `current_odometer`, `status` (`parked` | `in_transit` | `out_of_service`), `is_active`.
 - `Condition Report` (polymorphic `asset_type` = `'vehicle'` in Phase 1; `'equipment'` in Phase 2): `id`, `asset_type`, `asset_id`, `trip_id?`, `reported_by_staff_id`, `severity` (`minor` | `needs_attention` | `unsafe_do_not_use`), `description`, `photo_url?`, `status` (`open` | `acknowledged` | `resolved`), `resolved_by_staff_id?`, `resolution_note?`, timestamps.
 
 #### `Trip` & `Trip Stops`
@@ -241,7 +241,7 @@ Each sprint delivers a deployable, testable vertical slice (API + shared contrac
 - **Exit Criteria:** A developer runs `docker compose up`, logs into Manager Web as `Admin`, pairs a Kitchen Tablet `Station`, and switches acting `Staff Member` via 4-digit PIN end-to-end.
 
 ### Sprint 1 — Staff/Station Admin & Collaborative Checklists
-**Goal:** Replace paper checklists at Shelly's with live, multi-person, item-attributed `Checklist Runs`.
+**Goal:** Replace paper checklists at The Restaurant with live, multi-person, item-attributed `Checklist Runs`.
 - **1.1** Manager/Admin CRUD for `Staff Members`, `Roles`, PIN resets, and `Stations` (API + Web UI).
 - **1.2** `Checklist Template` schema, versioning, and Admin Template Builder UI (checkbox & measurement items, min/max bounds, photo options, schedule rules).
 - **1.3** `Checklist Run` scheduler (bistro timezone) + ad-hoc run creation with template snapshotting and `overdue` status transition.
@@ -269,10 +269,10 @@ Each sprint delivers a deployable, testable vertical slice (API + shared contrac
 - **Exit Criteria:** A Driver loads a 4-container catering order, verifies count, logs start odometer & condition pass, completes a 2-stop delivery + a separate supply run with monotonic odometers, and parks the van—or a Manager reconciles an unparked trip cleanly.
 
 ### Sprint 4 — Live Operations Dashboard, Alerts, History/CSV Exports & Offline Hardening
-**Goal:** Deliver full Manager visibility, auditable exports, and kitchen/van network resilience ready for live Shelly's pilot.
+**Goal:** Deliver full Manager visibility, auditable exports, and kitchen/van network resilience ready for live pilot at The Restaurant.
 - **4.1** Manager Live Operations Dashboard (Web + Tablet): unified view of overdue/active checklists, today's catering pipeline (`Prepping → Packed → Loaded → Delivered`), live `Vehicle` stage & last odometer, and open `Variances` & `Condition Reports` resolution workflows.
 - **4.2** In-app WebSocket alert banners + toggleable audible chime on Kitchen/Packaging tablets.
 - **4.3** Filterable read-only History tables + CSV exports in Manager Web: Checklists, Trips & Mileage, and Catering Order Fulfillment & Variances.
 - **4.4** Flutter local write-queue & reconnect sync hardening (idempotency keys, "Queued (N pending)" indicator, conflict surfacing) tested against simulated Wi-Fi/cellular drops.
-- **4.5** Pilot readiness: seed scripts for Shelly's initial roles/stations/templates, end-to-end smoke suite, and production container deployment guide.
-- **Exit Criteria:** Shelly's Managers monitor a full simulated catering day live from one dashboard, export clean CSVs for checklists/mileage/variances, and tablets/phones survive brief network drops without losing ticks or odometer readings.
+- **4.5** Pilot readiness: seed scripts for The Restaurant's initial roles/stations/templates, end-to-end smoke suite, and production container deployment guide.
+- **Exit Criteria:** The Restaurant's Managers monitor a full simulated catering day live from one dashboard, export clean CSVs for checklists/mileage/variances, and tablets/phones survive brief network drops without losing ticks or odometer readings.

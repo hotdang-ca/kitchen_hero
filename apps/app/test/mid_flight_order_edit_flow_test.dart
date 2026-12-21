@@ -8,7 +8,7 @@ ReadinessStatus _healthyReadiness() {
   return ReadinessStatus(
     status: HealthStatuses.ok,
     service: 'kitchen_hero_api',
-    bistroName: "Shelly's Indigenous Bistro",
+    bistroName: 'The Restaurant',
     bistroTimezone: 'America/Winnipeg',
     timestampUtc: DateTime.utc(2026, 12, 18, 15),
     postgres: const DependencyHealth(healthy: true),
@@ -19,7 +19,7 @@ ReadinessStatus _healthyReadiness() {
 const StaffMemberProfile _adminStaff = StaffMemberProfile(
   id: '11111111-1111-4111-8111-111111111111',
   displayName: 'Bistro Admin',
-  email: 'admin@shellysbistro.local',
+  email: 'admin@restaurant.local',
   roles: <StaffRole>[StaffRole.admin],
   isActive: true,
 );
@@ -27,7 +27,7 @@ const StaffMemberProfile _adminStaff = StaffMemberProfile(
 const StaffMemberProfile _managerStaff = StaffMemberProfile(
   id: '22222222-2222-4222-8222-222222222222',
   displayName: 'Jordan Manager',
-  email: 'manager@shellysbistro.local',
+  email: 'manager@restaurant.local',
   roles: <StaffRole>[StaffRole.manager],
   isActive: true,
 );
@@ -62,7 +62,7 @@ void main() {
 
           final adminSession = await transport.loginIndividual(
             const IndividualLoginRequest(
-              email: 'admin@shellysbistro.local',
+              email: 'admin@restaurant.local',
               password: 'admin-password',
             ),
           );
@@ -109,7 +109,7 @@ void main() {
 
           final managerSession = await transport.loginIndividual(
             const IndividualLoginRequest(
-              email: 'manager@shellysbistro.local',
+              email: 'manager@restaurant.local',
               password: 'manager-password',
             ),
           );
@@ -234,7 +234,7 @@ void main() {
 
           final adminSession = await transport.loginIndividual(
             const IndividualLoginRequest(
-              email: 'admin@shellysbistro.local',
+              email: 'admin@restaurant.local',
               password: 'admin-password',
             ),
           );
@@ -257,7 +257,7 @@ void main() {
 
           final managerStorage = await _createLoggedInStorage(
             transport,
-            email: 'manager@shellysbistro.local',
+            email: 'manager@restaurant.local',
             password: 'manager-password',
           );
           final managerSession = (await managerStorage.readSession())!;

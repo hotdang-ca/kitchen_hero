@@ -9,7 +9,7 @@ ReadinessStatus _healthyReadiness() {
   return ReadinessStatus(
     status: HealthStatuses.ok,
     service: 'kitchen_hero_api',
-    bistroName: "Shelly's Indigenous Bistro",
+    bistroName: 'The Restaurant',
     bistroTimezone: 'America/Winnipeg',
     timestampUtc: DateTime.utc(2026, 12, 6, 17),
     postgres: const DependencyHealth(healthy: true),
@@ -20,7 +20,7 @@ ReadinessStatus _healthyReadiness() {
 const StaffMemberProfile _adminStaff = StaffMemberProfile(
   id: '11111111-1111-4111-8111-111111111111',
   displayName: 'Bistro Admin',
-  email: 'admin@shellysbistro.local',
+  email: 'admin@restaurant.local',
   roles: <StaffRole>[StaffRole.admin],
   isActive: true,
 );
@@ -49,7 +49,7 @@ const StaffMemberProfile _deactivatedStaff = StaffMemberProfile(
 const StaffMemberProfile _driverNoPin = StaffMemberProfile(
   id: '55555555-5555-4555-8555-555555555555',
   displayName: 'Driver NoPin',
-  email: 'driver@shellysbistro.local',
+  email: 'driver@restaurant.local',
   roles: <StaffRole>[StaffRole.driver],
   isActive: true,
 );
@@ -62,7 +62,7 @@ Future<InMemorySessionStorage> _createPairedStationStorage(
 }) async {
   final adminSession = await transport.loginIndividual(
     const IndividualLoginRequest(
-      email: 'admin@shellysbistro.local',
+      email: 'admin@restaurant.local',
       password: 'admin-password',
     ),
   );

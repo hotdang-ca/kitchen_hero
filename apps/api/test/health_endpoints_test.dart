@@ -74,7 +74,7 @@ void main() {
 
         expect(readiness.isReady, isTrue);
         expect(readiness.service, 'kitchen_hero_api');
-        expect(readiness.bistroName, "Shelly's Indigenous Bistro");
+        expect(readiness.bistroName, 'The Restaurant');
         expect(readiness.bistroTimezone, 'America/Winnipeg');
         expect(
           readiness.timestampUtc,

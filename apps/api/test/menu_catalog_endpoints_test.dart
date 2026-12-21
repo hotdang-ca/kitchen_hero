@@ -356,13 +356,13 @@ void main() {
           harness,
           adminToken: adminToken,
           displayName: 'Jordan Manager',
-          email: 'manager@shellysbistro.local',
+          email: 'manager@restaurant.local',
           password: 'manager-password',
           roles: const <StaffRole>[StaffRole.manager],
         );
         final managerSession = await _login(
           harness,
-          email: 'manager@shellysbistro.local',
+          email: 'manager@restaurant.local',
           password: 'manager-password',
         );
 
@@ -370,13 +370,13 @@ void main() {
           harness,
           adminToken: adminToken,
           displayName: 'Sam Cook',
-          email: 'cook@shellysbistro.local',
+          email: 'cook@restaurant.local',
           password: 'cook-password',
           roles: const <StaffRole>[StaffRole.cook],
         );
         final cookSession = await _login(
           harness,
-          email: 'cook@shellysbistro.local',
+          email: 'cook@restaurant.local',
           password: 'cook-password',
         );
 

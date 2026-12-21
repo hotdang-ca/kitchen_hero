@@ -1,4 +1,4 @@
-package com.shellysbistro.kitchen_hero_app
+package com.kitchenhero.kitchen_hero_app
 
 import io.flutter.embedding.android.FlutterActivity
 

@@ -200,7 +200,7 @@ void main() {
             },
             body: jsonEncode(
               const IndividualLoginRequest(
-                email: 'nobody@shellysbistro.local',
+                email: 'nobody@restaurant.local',
                 password: 'wrong-password',
               ).toJson(),
             ),
@@ -440,7 +440,7 @@ void main() {
           final staffId = await _insertStaffMember(
             harness,
             displayName: 'Maya Driver',
-            email: 'maya@shellysbistro.local',
+            email: 'maya@restaurant.local',
             password: 'driver-password',
             roles: const <StaffRole>[StaffRole.driver],
           );
@@ -452,7 +452,7 @@ void main() {
             },
             body: jsonEncode(
               const IndividualLoginRequest(
-                email: 'maya@shellysbistro.local',
+                email: 'maya@restaurant.local',
                 password: 'driver-password',
               ).toJson(),
             ),
@@ -543,14 +543,14 @@ void main() {
           await _insertStaffMember(
             harness,
             displayName: 'Jordan Manager',
-            email: 'manager@shellysbistro.local',
+            email: 'manager@restaurant.local',
             password: 'manager-password',
             roles: const <StaffRole>[StaffRole.manager],
           );
           await _insertStaffMember(
             harness,
             displayName: 'Sam Multi',
-            email: 'sam@shellysbistro.local',
+            email: 'sam@restaurant.local',
             password: 'sam-password',
             roles: const <StaffRole>[StaffRole.cook, StaffRole.packager],
           );
@@ -560,11 +560,11 @@ void main() {
             authConfig.bootstrapAdminPassword,
           );
           final managerSession = await signIn(
-            'manager@shellysbistro.local',
+            'manager@restaurant.local',
             'manager-password',
           );
           final cookPackagerSession = await signIn(
-            'sam@shellysbistro.local',
+            'sam@restaurant.local',
             'sam-password',
           );
 

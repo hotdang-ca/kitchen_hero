@@ -1,6 +1,6 @@
 # Kitchen Hero
 
-Operational accuracy, accountability, and cross-role visibility for a restaurant and catering business (built first for Shelly's Indigenous Bistro).
+Operational accuracy, accountability, and cross-role visibility for a restaurant and catering business (built first for The Restaurant).
 
 ## Language
 

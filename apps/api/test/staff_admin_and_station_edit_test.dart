@@ -345,7 +345,7 @@ void main() {
             body: jsonEncode(
               const CreateStaffMemberRequest(
                 displayName: 'Jordan Manager',
-                email: 'Jordan@ShellysBistro.Local',
+                email: 'Jordan@Restaurant.Local',
                 password: 'manager-password',
                 pin: '7777',
                 roles: <StaffRole>[StaffRole.manager],
@@ -356,7 +356,7 @@ void main() {
           final manager = StaffMemberSummary.fromJson(
             jsonDecode(createManagerResp.body) as Map<String, Object?>,
           );
-          expect(manager.email, 'jordan@shellysbistro.local');
+          expect(manager.email, 'jordan@restaurant.local');
           expect(manager.hasPassword, isTrue);
           expect(manager.hasPin, isTrue);
 
@@ -371,7 +371,7 @@ void main() {
             body: jsonEncode(
               const CreateStaffMemberRequest(
                 displayName: 'Duplicate Jordan',
-                email: 'JORDAN@shellysbistro.local',
+                email: 'JORDAN@restaurant.local',
                 password: 'another-password',
                 roles: <StaffRole>[StaffRole.driver],
               ).toJson(),
@@ -395,7 +395,7 @@ void main() {
             body: jsonEncode(
               const CreateStaffMemberRequest(
                 displayName: 'Maya Driver',
-                email: 'maya@shellysbistro.local',
+                email: 'maya@restaurant.local',
                 password: 'driver-password',
                 roles: <StaffRole>[StaffRole.driver],
               ).toJson(),
@@ -432,7 +432,7 @@ void main() {
 
           final managerSession = await _login(
             harness,
-            email: 'jordan@shellysbistro.local',
+            email: 'jordan@restaurant.local',
             password: 'manager-password',
           );
           final managerListResp = await harness.httpClient.get(
@@ -469,7 +469,7 @@ void main() {
           // Driver cannot list Staff Members.
           final driverSession = await _login(
             harness,
-            email: 'maya@shellysbistro.local',
+            email: 'maya@restaurant.local',
             password: 'driver-password',
           );
           final driverListResp = await harness.httpClient.get(
@@ -638,7 +638,7 @@ void main() {
             body: jsonEncode(
               const UpdateStaffMemberRequest(
                 displayName: 'Cook Alpha',
-                email: 'alpha@shellysbistro.local',
+                email: 'alpha@restaurant.local',
                 roles: <StaffRole>[StaffRole.cook, StaffRole.driver],
               ).toJson(),
             ),
@@ -656,7 +656,7 @@ void main() {
             body: jsonEncode(
               const CreateStaffMemberRequest(
                 displayName: 'Jordan Manager',
-                email: 'jordan@shellysbistro.local',
+                email: 'jordan@restaurant.local',
                 password: 'initial-password',
                 roles: <StaffRole>[StaffRole.manager],
               ).toJson(),
@@ -668,7 +668,7 @@ void main() {
 
           final managerSession1 = await _login(
             harness,
-            email: 'jordan@shellysbistro.local',
+            email: 'jordan@restaurant.local',
             password: 'initial-password',
           );
           final ws1 = await _TestWsClient.connect(
@@ -718,7 +718,7 @@ void main() {
             body: jsonEncode(
               const UpdateStaffMemberRequest(
                 displayName: 'Jordan Senior',
-                email: 'jordan@shellysbistro.local',
+                email: 'jordan@restaurant.local',
                 roles: <StaffRole>[StaffRole.manager, StaffRole.cook],
               ).toJson(),
             ),
@@ -767,7 +767,7 @@ void main() {
           // WebSocket immediately drops.
           final managerSession2 = await _login(
             harness,
-            email: 'jordan@shellysbistro.local',
+            email: 'jordan@restaurant.local',
             password: 'initial-password',
           );
           final ws2 = await _TestWsClient.connect(
@@ -815,7 +815,7 @@ void main() {
             headers: const <String, String>{'content-type': 'application/json'},
             body: jsonEncode(
               const IndividualLoginRequest(
-                email: 'jordan@shellysbistro.local',
+                email: 'jordan@restaurant.local',
                 password: 'initial-password',
               ).toJson(),
             ),
@@ -824,7 +824,7 @@ void main() {
 
           final managerSession3 = await _login(
             harness,
-            email: 'jordan@shellysbistro.local',
+            email: 'jordan@restaurant.local',
             password: 'updated-password-99',
           );
           expect(managerSession3.staffMember.id, manager.id);
@@ -851,7 +851,7 @@ void main() {
             body: jsonEncode(
               const CreateStaffMemberRequest(
                 displayName: 'Alex Line',
-                email: 'alex@shellysbistro.local',
+                email: 'alex@restaurant.local',
                 password: 'alex-password-1',
                 pin: '5678',
                 roles: <StaffRole>[StaffRole.cook, StaffRole.driver],
@@ -865,7 +865,7 @@ void main() {
 
           final staffSession = await _login(
             harness,
-            email: 'alex@shellysbistro.local',
+            email: 'alex@restaurant.local',
             password: 'alex-password-1',
           );
 
@@ -945,7 +945,7 @@ void main() {
             headers: const <String, String>{'content-type': 'application/json'},
             body: jsonEncode(
               const IndividualLoginRequest(
-                email: 'alex@shellysbistro.local',
+                email: 'alex@restaurant.local',
                 password: 'alex-password-1',
               ).toJson(),
             ),
@@ -1024,7 +1024,7 @@ void main() {
 
           final reloggedIn = await _login(
             harness,
-            email: 'alex@shellysbistro.local',
+            email: 'alex@restaurant.local',
             password: 'alex-password-1',
           );
           expect(reloggedIn.staffMember.id, staff.id);
@@ -1121,7 +1121,7 @@ void main() {
             body: jsonEncode(
               const CreateStaffMemberRequest(
                 displayName: 'Second Admin',
-                email: 'admin2@shellysbistro.local',
+                email: 'admin2@restaurant.local',
                 password: 'admin2-password',
                 roles: <StaffRole>[StaffRole.admin],
               ).toJson(),
@@ -1192,7 +1192,7 @@ void main() {
             body: jsonEncode(
               const CreateStaffMemberRequest(
                 displayName: 'Read-Only Manager',
-                email: 'manager@shellysbistro.local',
+                email: 'manager@restaurant.local',
                 password: 'manager-password',
                 roles: <StaffRole>[StaffRole.manager],
               ).toJson(),
@@ -1203,7 +1203,7 @@ void main() {
           );
           final managerSession = await _login(
             harness,
-            email: 'manager@shellysbistro.local',
+            email: 'manager@restaurant.local',
             password: 'manager-password',
           );
 
@@ -1221,7 +1221,7 @@ void main() {
                 body: jsonEncode(
                   const UpdateStaffMemberRequest(
                     displayName: 'Tampered',
-                    email: 'manager@shellysbistro.local',
+                    email: 'manager@restaurant.local',
                     roles: <StaffRole>[StaffRole.manager],
                   ).toJson(),
                 ),
@@ -1300,7 +1300,7 @@ void main() {
             body: jsonEncode(
               const CreateStaffMemberRequest(
                 displayName: 'Station Viewer',
-                email: 'viewer@shellysbistro.local',
+                email: 'viewer@restaurant.local',
                 password: 'viewer-password-1',
                 roles: <StaffRole>[StaffRole.manager],
               ).toJson(),
@@ -1308,7 +1308,7 @@ void main() {
           );
           final managerSession = await _login(
             harness,
-            email: 'viewer@shellysbistro.local',
+            email: 'viewer@restaurant.local',
             password: 'viewer-password-1',
           );
 
@@ -1503,7 +1503,7 @@ void main() {
             body: jsonEncode(
               const CreateStaffMemberRequest(
                 displayName: 'Email Only Manager',
-                email: 'email-only-manager@shellysbistro.local',
+                email: 'email-only-manager@restaurant.local',
                 password: 'manager-password-1',
                 roles: <StaffRole>[StaffRole.manager],
               ).toJson(),

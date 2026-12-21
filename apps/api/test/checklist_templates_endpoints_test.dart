@@ -618,21 +618,21 @@ void main() {
           final manager = await _insertAndLoginStaff(
             harness,
             displayName: 'Jordan Manager',
-            email: 'manager@shellysbistro.local',
+            email: 'manager@restaurant.local',
             password: 'manager-password',
             roles: const <StaffRole>[StaffRole.manager],
           );
           final cook = await _insertAndLoginStaff(
             harness,
             displayName: 'Sam Cook',
-            email: 'cook@shellysbistro.local',
+            email: 'cook@restaurant.local',
             password: 'cook-password',
             roles: const <StaffRole>[StaffRole.cook],
           );
           final driver = await _insertAndLoginStaff(
             harness,
             displayName: 'Maya Driver',
-            email: 'driver@shellysbistro.local',
+            email: 'driver@restaurant.local',
             password: 'driver-password',
             roles: const <StaffRole>[StaffRole.driver],
           );

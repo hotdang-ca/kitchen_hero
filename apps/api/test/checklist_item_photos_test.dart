@@ -277,7 +277,7 @@ void main() {
         harness,
         displayName: 'Sam Cook',
         roles: const <StaffRole>[StaffRole.cook],
-        email: 'sam@shellysbistro.local',
+        email: 'sam@restaurant.local',
         password: 'cook-password',
         pin: '4829',
       );
@@ -515,7 +515,7 @@ void main() {
         harness,
         displayName: 'Sam Cook',
         roles: const <StaffRole>[StaffRole.cook],
-        email: 'sam@shellysbistro.local',
+        email: 'sam@restaurant.local',
         password: 'cook-password',
         pin: '4829',
       );
@@ -523,7 +523,7 @@ void main() {
         harness,
         displayName: 'Devon Driver',
         roles: const <StaffRole>[StaffRole.driver],
-        email: 'devon@shellysbistro.local',
+        email: 'devon@restaurant.local',
         password: 'driver-password',
       );
       final station = await _pairStation(
@@ -740,7 +740,7 @@ void main() {
         headers: const <String, String>{'content-type': 'application/json'},
         body: jsonEncode(
           const IndividualLoginRequest(
-            email: 'sam@shellysbistro.local',
+            email: 'sam@restaurant.local',
             password: 'cook-password',
           ).toJson(),
         ),
@@ -795,7 +795,7 @@ void main() {
         harness,
         displayName: 'Sam Cook',
         roles: const <StaffRole>[StaffRole.cook],
-        email: 'sam@shellysbistro.local',
+        email: 'sam@restaurant.local',
         password: 'cook-password',
       );
 

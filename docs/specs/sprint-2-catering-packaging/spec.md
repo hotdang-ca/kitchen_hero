@@ -4,7 +4,7 @@
 
 ## Problem Statement
 
-Shelly's Indigenous Bistro generates ~80% of its revenue from catering, yet every **Catering Order** currently relies on memory and paper invoices to translate ordered **Menu Items** into sides, serving utensils, weight-measured cutlery sets, and hot/cold/dry food trays. When a **Packager** forgets tongs, miscounts cutlery, overlooks a dietary/allergen note, or misses a last-minute guest-count change from the client, the bistro suffers costly refunds and eroded client trust. Meanwhile, **Cooks** and **Packagers** lack a shared live view of when Cold and Hot components are due or ready for packaging, and **Managers** only discover shorted or substituted items after the order has already left the building.
+The Restaurant generates ~80% of its revenue from catering, yet every **Catering Order** currently relies on memory and paper invoices to translate ordered **Menu Items** into sides, serving utensils, weight-measured cutlery sets, and hot/cold/dry food trays. When a **Packager** forgets tongs, miscounts cutlery, overlooks a dietary/allergen note, or misses a last-minute guest-count change from the client, the bistro suffers costly refunds and eroded client trust. Meanwhile, **Cooks** and **Packagers** lack a shared live view of when Cold and Hot components are due or ready for packaging, and **Managers** only discover shorted or substituted items after the order has already left the building.
 
 ## Solution
 

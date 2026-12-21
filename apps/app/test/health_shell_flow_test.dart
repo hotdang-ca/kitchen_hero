@@ -13,7 +13,7 @@ void main() {
           readiness: ReadinessStatus(
             status: 'ok',
             service: 'kitchen_hero_api',
-            bistroName: "Shelly's Indigenous Bistro",
+            bistroName: 'The Restaurant',
             bistroTimezone: 'America/Winnipeg',
             timestampUtc: DateTime.utc(2026, 12, 6, 16, 30),
             postgres: const DependencyHealth(healthy: true),
@@ -26,7 +26,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Server Healthy'), findsOneWidget);
-      expect(find.text("Shelly's Indigenous Bistro"), findsOneWidget);
+      expect(find.text('The Restaurant'), findsOneWidget);
       expect(find.text('America/Winnipeg'), findsOneWidget);
       expect(find.text('PostgreSQL: Up'), findsOneWidget);
       expect(find.text('Object Storage: Up'), findsOneWidget);
@@ -49,7 +49,7 @@ void main() {
           ReadinessStatus(
             status: 'ok',
             service: 'kitchen_hero_api',
-            bistroName: "Shelly's Indigenous Bistro",
+            bistroName: 'The Restaurant',
             bistroTimezone: 'America/Winnipeg',
             timestampUtc: DateTime.utc(2026, 12, 6, 16, 35),
             postgres: const DependencyHealth(healthy: true),
@@ -61,7 +61,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('Server Healthy'), findsOneWidget);
-        expect(find.text("Shelly's Indigenous Bistro"), findsOneWidget);
+        expect(find.text('The Restaurant'), findsOneWidget);
       },
     );
 

@@ -796,7 +796,7 @@ void main() {
           final cook = await _insertStaff(
             harness,
             displayName: 'Sam Cook',
-            email: 'sam@shellysbistro.local',
+            email: 'sam@restaurant.local',
             password: 'cook-password',
             pin: '4829',
             roles: const <StaffRole>[StaffRole.cook],
@@ -804,7 +804,7 @@ void main() {
           final packager = await _insertStaff(
             harness,
             displayName: 'Pat Packager',
-            email: 'pat@shellysbistro.local',
+            email: 'pat@restaurant.local',
             password: 'pack-password',
             roles: const <StaffRole>[StaffRole.packager],
           );
@@ -1032,28 +1032,28 @@ void main() {
           final manager = await _insertStaff(
             harness,
             displayName: 'Jordan Manager',
-            email: 'manager@shellysbistro.local',
+            email: 'manager@restaurant.local',
             password: 'manager-password',
             roles: const <StaffRole>[StaffRole.manager],
           );
           final cook = await _insertStaff(
             harness,
             displayName: 'Sam Cook',
-            email: 'cook@shellysbistro.local',
+            email: 'cook@restaurant.local',
             password: 'cook-password',
             roles: const <StaffRole>[StaffRole.cook],
           );
           final packager = await _insertStaff(
             harness,
             displayName: 'Pat Packager',
-            email: 'packager@shellysbistro.local',
+            email: 'packager@restaurant.local',
             password: 'packager-password',
             roles: const <StaffRole>[StaffRole.packager],
           );
           final driver = await _insertStaff(
             harness,
             displayName: 'Maya Driver',
-            email: 'driver@shellysbistro.local',
+            email: 'driver@restaurant.local',
             password: 'driver-password',
             roles: const <StaffRole>[StaffRole.driver],
           );

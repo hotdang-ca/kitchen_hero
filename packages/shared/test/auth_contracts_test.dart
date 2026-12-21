@@ -87,8 +87,8 @@ void main() {
         () {
       const profile = StaffMemberProfile(
         id: '11111111-1111-4111-8111-111111111111',
-        displayName: 'Shelly Cook',
-        email: 'shelly@shellysbistro.local',
+        displayName: 'Sam Cook',
+        email: 'sam@restaurant.local',
         roles: <StaffRole>[StaffRole.cook, StaffRole.packager],
         isActive: true,
       );
@@ -119,7 +119,7 @@ void main() {
         'IndividualLoginRequest, RefreshSessionRequest, and LogoutRequest '
         'round-trip through JSON', () {
       const login = IndividualLoginRequest(
-        email: 'admin@shellysbistro.local',
+        email: 'admin@restaurant.local',
         password: 'secret-password',
         deviceLabel: 'Manager Web',
       );
@@ -147,7 +147,7 @@ void main() {
         staffMember: const StaffMemberProfile(
           id: '22222222-2222-4222-8222-222222222222',
           displayName: 'Bistro Admin',
-          email: 'admin@shellysbistro.local',
+          email: 'admin@restaurant.local',
           roles: <StaffRole>[StaffRole.admin],
           isActive: true,
         ),
@@ -167,7 +167,7 @@ void main() {
         staffMember: StaffMemberProfile(
           id: '33333333-3333-4333-8333-333333333333',
           displayName: 'Delivery Driver',
-          email: 'driver@shellysbistro.local',
+          email: 'driver@restaurant.local',
           roles: <StaffRole>[StaffRole.driver],
           isActive: true,
         ),
@@ -182,7 +182,7 @@ void main() {
     test('AdminBootstrapStatus round-trips through JSON', () {
       const bootstrap = AdminBootstrapStatus(
         canonicalRoles: StaffRole.values,
-        bistroName: "Shelly's Indigenous Bistro",
+        bistroName: 'The Restaurant',
         bistroTimezone: 'America/Winnipeg',
       );
       expect(

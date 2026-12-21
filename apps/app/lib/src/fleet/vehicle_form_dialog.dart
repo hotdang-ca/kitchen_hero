@@ -158,7 +158,7 @@ class _VehicleFormDialogState extends State<VehicleFormDialog> {
                 enabled: !_isSaving,
                 decoration: const InputDecoration(
                   labelText: 'License Plate',
-                  hintText: 'e.g., SHLY-101',
+                  hintText: 'e.g., KH-101',
                   border: OutlineInputBorder(),
                 ),
               ),
