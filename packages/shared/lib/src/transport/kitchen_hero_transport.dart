@@ -431,6 +431,16 @@ abstract interface class KitchenHeroTransport {
     String? actingStaffToken,
   });
 
+  /// Records a client `Picked Up` Handoff on a `packed` pick-up Catering Order,
+  /// transitioning the order to `picked_up`. Paired Station callers must pass
+  /// [actingStaffToken] (`X-Acting-Staff-Token`).
+  Future<CateringOrderDetail> recordClientPickup({
+    required String token,
+    required String orderId,
+    required RecordClientPickupRequest request,
+    String? actingStaffToken,
+  });
+
   /// Lists bistro **Vehicles** (individual Admin, Manager, or Driver session
   /// required; Station tokens rejected).
   Future<List<Vehicle>> listVehicles({

@@ -940,6 +940,23 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
   }
 
   @override
+  Future<CateringOrderDetail> recordClientPickup({
+    required String token,
+    required String orderId,
+    required RecordClientPickupRequest request,
+    String? actingStaffToken,
+  }) async {
+    final json = await _sendJson(
+      method: 'POST',
+      path: cateringOrderClientPickupPath(orderId),
+      body: request.toJson(),
+      accessToken: token,
+      actingStaffToken: actingStaffToken,
+    );
+    return CateringOrderDetail.fromJson(json);
+  }
+
+  @override
   Future<List<Vehicle>> listVehicles({
     required String accessToken,
     bool includeInactive = false,

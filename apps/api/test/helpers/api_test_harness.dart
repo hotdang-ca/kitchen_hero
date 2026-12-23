@@ -38,6 +38,8 @@ import '../../routes/api/v1/catering/menu_items/index.dart'
     as catering_menu_items_route;
 import '../../routes/api/v1/catering/orders/[id]/cancel.dart'
     as catering_order_cancel_route;
+import '../../routes/api/v1/catering/orders/[id]/client_pickup.dart'
+    as catering_order_client_pickup_route;
 import '../../routes/api/v1/catering/orders/[id]/index.dart'
     as catering_order_by_id_route;
 import '../../routes/api/v1/catering/orders/[id]/kitchen_readiness.dart'
@@ -266,6 +268,10 @@ class ApiTestHarness {
     'api/v1/catering/orders/[id]/pack.dart': (
       path: '/api/v1/catering/orders/<id>/pack',
       handler: catering_order_pack_route.onRequest,
+    ),
+    'api/v1/catering/orders/[id]/client_pickup.dart': (
+      path: '/api/v1/catering/orders/<id>/client_pickup',
+      handler: catering_order_client_pickup_route.onRequest,
     ),
     'api/v1/catering/orders/[id]/variances/index.dart': (
       path: '/api/v1/catering/orders/<id>/variances',

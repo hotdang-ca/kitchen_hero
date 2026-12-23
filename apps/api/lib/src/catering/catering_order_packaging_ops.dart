@@ -411,7 +411,7 @@ extension CateringOrderPackagingOps on CateringOrderService {
 
       final existingRows = await session.execute(
         Sql.named('''
-          SELECT id, pack_item_id, variance_type
+          SELECT id, pack_item_id, handoff_id, variance_type
           FROM variances
           WHERE id = @varianceId AND catering_order_id = @orderId
           FOR UPDATE
@@ -425,8 +425,9 @@ extension CateringOrderPackagingOps on CateringOrderService {
         throw CateringOrderException.notFound('Variance not found.');
       }
 
-      final packItemId = existingRows.single[1]! as String;
-      final varianceType = existingRows.single[2]! as String;
+      final packItemId = existingRows.single[1] as String?;
+      final handoffId = existingRows.single[2] as String?;
+      final varianceType = existingRows.single[3]! as String;
 
       final resolvedAtUtc =
           request.status == VarianceStatus.resolved ? nowUtc : null;
@@ -462,7 +463,8 @@ extension CateringOrderPackagingOps on CateringOrderService {
         metadata: <String, Object?>{
           'orderNumber': orderNumber,
           'varianceId': varianceId,
-          'packItemId': packItemId,
+          if (packItemId != null) 'packItemId': packItemId,
+          if (handoffId != null) 'handoffId': handoffId,
           'status': request.status.wireValue,
           if (trimmedNote != null) 'resolutionNote': trimmedNote,
         },
@@ -482,7 +484,9 @@ extension CateringOrderPackagingOps on CateringOrderService {
       'varianceId': variance.id,
       'orderId': orderId,
       'orderNumber': result.orderNumber,
-      'packItemId': variance.packItemId,
+      'scope': variance.scope.wireValue,
+      if (variance.packItemId != null) 'packItemId': variance.packItemId,
+      if (variance.handoffId != null) 'handoffId': variance.handoffId,
       'status': variance.status.wireValue,
       'resolvedByStaffId': actorStaffMemberId,
       if (trimmedNote != null) 'resolutionNote': trimmedNote,
@@ -655,6 +659,182 @@ extension CateringOrderPackagingOps on CateringOrderService {
       ..publish(
         topic: EventTopic.packaging,
         eventType: RealtimeEventTypes.orderPacked,
+        payload: payload,
+      );
+
+    return detail;
+  }
+
+  /// Records a client `Picked Up` Handoff on a `packed` pick-up Catering Order,
+  /// transitions the order to `picked_up`, appends an audit event, and
+  /// broadcasts `handoff.recorded` on `orders` and `packaging`.
+  Future<CateringOrderDetail> recordClientPickup({
+    required ActingStaffAttribution attribution,
+    required String orderId,
+    required RecordClientPickupRequest request,
+  }) async {
+    _authorizePackagingAction(
+      attribution,
+      message: 'Only Packager, Manager, or Admin Staff Members may record a '
+          'Client Pickup Handoff.',
+    );
+    if (!_uuidPattern.hasMatch(orderId)) {
+      throw CateringOrderException.notFound();
+    }
+
+    final trimmedRecipient = _normalizeOptionalString(request.recipientName);
+    final trimmedNote = _normalizeOptionalString(request.note);
+    final nowUtc = _clock().toUtc();
+
+    final result = await _pool.runTx((session) async {
+      final orderRows = await session.execute(
+        Sql.named('''
+          SELECT order_number, status, fulfillment_type, packed_container_count
+          FROM catering_orders
+          WHERE id = @orderId
+          FOR UPDATE
+        '''),
+        parameters: <String, Object?>{
+          'orderId': TypedValue(Type.uuid, orderId),
+        },
+      );
+      if (orderRows.isEmpty) {
+        throw CateringOrderException.notFound();
+      }
+
+      final orderNumber = orderRows.single[0]! as String;
+      final currentStatus =
+          CateringOrderStatus.fromWireValue(orderRows.single[1]! as String);
+      final fulfillmentType =
+          FulfillmentType.fromWireValue(orderRows.single[2]! as String);
+      final packedContainerCount = (orderRows.single[3] as int?) ?? 1;
+
+      if (fulfillmentType != FulfillmentType.pickup) {
+        throw CateringOrderException.conflict(
+          'Client Picked Up Handoff is only allowed for pickup Catering '
+          'Orders.',
+        );
+      }
+      if (currentStatus != CateringOrderStatus.packed) {
+        throw CateringOrderException.conflict(
+          'Only packed Catering Orders can be marked Picked Up.',
+        );
+      }
+
+      final containerCount =
+          packedContainerCount >= 1 ? packedContainerCount : 1;
+
+      final insertedHandoff = await session.execute(
+        Sql.named('''
+          INSERT INTO handoffs (
+            catering_order_id,
+            trip_id,
+            handoff_type,
+            expected_container_count,
+            actual_container_count,
+            recipient_name,
+            note,
+            staff_member_id,
+            station_id,
+            occurred_at
+          )
+          VALUES (
+            @orderId,
+            NULL,
+            @handoffType,
+            @containerCount,
+            @containerCount,
+            @recipientName,
+            @note,
+            @actorId,
+            @stationId,
+            @nowUtc
+          )
+          RETURNING id
+        '''),
+        parameters: <String, Object?>{
+          'orderId': TypedValue(Type.uuid, orderId),
+          'handoffType': HandoffType.clientPickup.wireValue,
+          'containerCount': containerCount,
+          'recipientName': trimmedRecipient,
+          'note': trimmedNote,
+          'actorId': TypedValue(Type.uuid, attribution.actingStaffMemberId),
+          'stationId': TypedValue<String>(Type.uuid, attribution.stationId),
+          'nowUtc': nowUtc,
+        },
+      );
+      final handoffId = insertedHandoff.single[0]! as String;
+
+      await session.execute(
+        Sql.named('''
+          UPDATE catering_orders
+          SET status = @pickedUpStatus,
+              updated_by_staff_id = @actorId,
+              updated_at = @nowUtc
+          WHERE id = @orderId
+        '''),
+        parameters: <String, Object?>{
+          'orderId': TypedValue(Type.uuid, orderId),
+          'pickedUpStatus': CateringOrderStatus.pickedUp.wireValue,
+          'actorId': TypedValue(Type.uuid, attribution.actingStaffMemberId),
+          'nowUtc': nowUtc,
+        },
+      );
+
+      await _appendOrderEvent(
+        session,
+        orderId: orderId,
+        eventType: RealtimeEventTypes.handoffRecorded,
+        actorStaffMemberId: attribution.actingStaffMemberId,
+        stationId: attribution.stationId,
+        summary: trimmedRecipient != null
+            ? 'Recorded Client Pickup Handoff for $orderNumber '
+                '(Recipient: $trimmedRecipient).'
+            : 'Recorded Client Pickup Handoff for $orderNumber.',
+        metadata: <String, Object?>{
+          'orderNumber': orderNumber,
+          'handoffId': handoffId,
+          'handoffType': HandoffType.clientPickup.wireValue,
+          'expectedContainerCount': containerCount,
+          'actualContainerCount': containerCount,
+          if (trimmedRecipient != null) 'recipientName': trimmedRecipient,
+          if (trimmedNote != null) 'note': trimmedNote,
+        },
+        createdAtUtc: nowUtc,
+      );
+
+      return (
+        detail: (await _loadOrderDetail(session, orderId))!,
+        handoffId: handoffId,
+        containerCount: containerCount,
+      );
+    });
+
+    final detail = result.detail;
+    final payload = <String, Object?>{
+      'handoffId': result.handoffId,
+      'orderId': detail.order.id,
+      'orderNumber': detail.order.orderNumber,
+      'clientName': detail.order.clientName,
+      'status': detail.order.status.wireValue,
+      'handoffType': HandoffType.clientPickup.wireValue,
+      'expectedContainerCount': result.containerCount,
+      'actualContainerCount': result.containerCount,
+      if (trimmedRecipient != null) 'recipientName': trimmedRecipient,
+      if (trimmedNote != null) 'note': trimmedNote,
+      'staffMemberId': attribution.actingStaffMemberId,
+      if (attribution.stationId != null) 'stationId': attribution.stationId,
+      'occurredAtUtc': nowUtc.toIso8601String(),
+    };
+    _eventBroadcaster
+      ..publish(
+        topic: EventTopic.orders,
+        eventType: RealtimeEventTypes.handoffRecorded,
+        payload: payload,
+      )
+      ..publish(
+        topic: EventTopic.packaging,
+        eventType: RealtimeEventTypes.handoffRecorded,
         payload: payload,
       );
 

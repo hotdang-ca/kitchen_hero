@@ -1,5 +1,6 @@
 import 'package:kitchen_hero_app/src/catering/add_ad_hoc_pack_item_dialog.dart';
 import 'package:kitchen_hero_app/src/catering/catering_order_form_dialog.dart';
+import 'package:kitchen_hero_app/src/catering/client_pickup_dialog.dart';
 import 'package:kitchen_hero_shared/kitchen_hero_shared.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -192,6 +193,12 @@ class _CateringOrderDetailDialogState extends State<CateringOrderDetailDialog> {
     );
   }
 
+  String _varianceTargetLabel(CateringVariance variance) {
+    return variance.scope == VarianceScope.handoff
+        ? 'Handoff Container Variance'
+        : (variance.packItemComponentName ?? 'Pack Item');
+  }
+
   Future<void> _handleUpdateVariance(
     CateringVariance variance,
     VarianceStatus nextStatus,
@@ -201,7 +208,7 @@ class _CateringOrderDetailDialogState extends State<CateringOrderDetailDialog> {
       builder: (_) => _VarianceResolutionNoteDialog(
         varianceType: variance.varianceType,
         nextStatus: nextStatus,
-        componentName: variance.packItemComponentName ?? 'Pack Item',
+        componentName: _varianceTargetLabel(variance),
       ),
     );
     if (note == null || !mounted) return;
@@ -225,6 +232,31 @@ class _CateringOrderDetailDialogState extends State<CateringOrderDetailDialog> {
         _detail = refreshed;
       },
       fallbackError: 'Unable to update Variance right now.',
+    );
+  }
+
+  Future<void> _handleMarkPickedUp() async {
+    final request = await showDialog<RecordClientPickupRequest>(
+      context: context,
+      builder: (_) => ClientPickupDialog(
+        orderNumber: _detail.order.orderNumber,
+        clientName: _detail.order.clientName,
+        containerCount: _detail.order.packedContainerCount,
+      ),
+    );
+    if (request == null || !mounted) return;
+
+    await _runBusyAction(
+      () async {
+        final updated = await widget.transport.recordClientPickup(
+          token: widget.accessToken,
+          orderId: _detail.order.id,
+          request: request,
+        );
+        if (!mounted) return;
+        _detail = updated;
+      },
+      fallbackError: 'Unable to record Client Pickup Handoff right now.',
     );
   }
 
@@ -547,6 +579,74 @@ class _CateringOrderDetailDialogState extends State<CateringOrderDetailDialog> {
                   ),
               const Divider(height: 24),
               Text(
+                'Handoffs (${_detail.handoffs.length})',
+                key: const Key('order_detail_handoffs_heading'),
+                style: theme.textTheme.titleMedium,
+              ),
+              const SizedBox(height: 8),
+              if (_detail.handoffs.isEmpty)
+                const Text('No Handoffs recorded on this Catering Order.')
+              else
+                for (final handoff in _detail.handoffs)
+                  Card(
+                    key: Key('detail_handoff_${handoff.id}'),
+                    margin: const EdgeInsets.only(bottom: 8),
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: <Widget>[
+                              Text(
+                                handoff.handoffType.displayName,
+                                style: theme.textTheme.titleSmall?.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              Chip(
+                                label: Text(
+                                  '${handoff.actualContainerCount} / '
+                                  '${handoff.expectedContainerCount} '
+                                  'containers',
+                                ),
+                                visualDensity: VisualDensity.compact,
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            'Occurred: '
+                            '${formatOrderDateTimeInput(handoff.occurredAtUtc)}'
+                            ' UTC'
+                            '${handoff.staffMemberName != null ? ' • By: '
+                                '${handoff.staffMemberName}' : ''}',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                          if (handoff.recipientName != null &&
+                              handoff.recipientName!.isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 4),
+                              child: Text(
+                                'Recipient: ${handoff.recipientName}',
+                              ),
+                            ),
+                          if (handoff.note != null && handoff.note!.isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 4),
+                              child: Text('Note: ${handoff.note}'),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+              const Divider(height: 24),
+              Text(
                 'Variances (${_detail.variances.length})',
                 key: const Key('order_detail_variances_heading'),
                 style: theme.textTheme.titleMedium,
@@ -570,10 +670,17 @@ class _CateringOrderDetailDialogState extends State<CateringOrderDetailDialog> {
                             crossAxisAlignment: WrapCrossAlignment.center,
                             children: <Widget>[
                               Text(
-                                variance.packItemComponentName ?? 'Pack Item',
+                                _varianceTargetLabel(variance),
                                 style: theme.textTheme.titleSmall?.copyWith(
                                   fontWeight: FontWeight.w600,
                                 ),
+                              ),
+                              Chip(
+                                key: Key(
+                                  'detail_variance_scope_${variance.id}',
+                                ),
+                                label: Text(variance.scope.displayName),
+                                visualDensity: VisualDensity.compact,
                               ),
                               Chip(
                                 label: Text(variance.varianceType.displayName),
@@ -659,6 +766,13 @@ class _CateringOrderDetailDialogState extends State<CateringOrderDetailDialog> {
         ),
       ),
       actions: <Widget>[
+        if (order.canRecordClientPickup)
+          FilledButton.icon(
+            key: const Key('order_detail_mark_picked_up_button'),
+            onPressed: _isBusy ? null : _handleMarkPickedUp,
+            icon: const Icon(Icons.hail_outlined),
+            label: const Text('Mark Picked Up'),
+          ),
         if (order.status.isEditable)
           OutlinedButton.icon(
             key: const Key('order_detail_edit_button'),

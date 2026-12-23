@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:kitchen_hero_app/src/catering/add_ad_hoc_pack_item_dialog.dart';
+import 'package:kitchen_hero_app/src/catering/client_pickup_dialog.dart';
 import 'package:kitchen_hero_app/src/checklists/checklist_time_formatting.dart';
 import 'package:kitchen_hero_app/src/realtime/realtime_connection_controller.dart';
 import 'package:kitchen_hero_app/src/widgets/tablet_controls.dart';
@@ -383,6 +384,53 @@ class _PackagingBoardViewState extends State<PackagingBoardView> {
       setState(() {
         _busyOrderIds.remove(detail.order.id);
         _errorMessage = 'Unable to mark Catering Order Packed right now.';
+      });
+    }
+  }
+
+  Future<void> _handleMarkPickedUp(CateringOrderDetail detail) async {
+    if (!_requireWritable()) return;
+
+    final request = await showDialog<RecordClientPickupRequest>(
+      context: context,
+      builder: (_) => ClientPickupDialog(
+        orderNumber: detail.order.orderNumber,
+        clientName: detail.order.clientName,
+        containerCount: detail.order.packedContainerCount,
+      ),
+    );
+    if (request == null || !mounted) return;
+
+    setState(() {
+      _busyOrderIds.add(detail.order.id);
+      _errorMessage = null;
+    });
+
+    try {
+      await widget.transport.recordClientPickup(
+        token: widget.authToken,
+        orderId: detail.order.id,
+        actingStaffToken: widget.actingStaffToken,
+        request: request,
+      );
+      if (!mounted) return;
+      setState(() {
+        _busyOrderIds.remove(detail.order.id);
+        _orders = _orders
+            .where((o) => o.order.id != detail.order.id)
+            .toList(growable: false);
+      });
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _busyOrderIds.remove(detail.order.id);
+        _errorMessage = error.error.message;
+      });
+    } on Exception {
+      if (!mounted) return;
+      setState(() {
+        _busyOrderIds.remove(detail.order.id);
+        _errorMessage = 'Unable to record Client Pickup Handoff right now.';
       });
     }
   }
@@ -821,6 +869,22 @@ class _PackagingBoardViewState extends State<PackagingBoardView> {
                     fontWeight: FontWeight.w600,
                   ),
                 ),
+              ),
+            ],
+            if (order.canRecordClientPickup) ...<Widget>[
+              const SizedBox(height: 12),
+              FilledButton.icon(
+                key: Key('packaging_mark_picked_up_${order.id}'),
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size(196, 56),
+                ),
+                onPressed: orderBusy
+                    ? null
+                    : (widget.readOnly
+                        ? widget.onInteractionBlocked
+                        : () => _handleMarkPickedUp(detail)),
+                icon: const Icon(Icons.hail_outlined),
+                label: const Text('Mark Picked Up'),
               ),
             ],
             if (isEditableStatus) ...<Widget>[

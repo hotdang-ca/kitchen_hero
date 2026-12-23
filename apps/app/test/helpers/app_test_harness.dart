@@ -5152,6 +5152,7 @@ class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
       id: v.id,
       cateringOrderId: v.cateringOrderId,
       packItemId: v.packItemId,
+      handoffId: v.handoffId,
       packItemComponentName: v.packItemComponentName,
       varianceType: v.varianceType,
       reason: v.reason,
@@ -5312,6 +5313,122 @@ class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
       eventType: RealtimeEventTypes.orderPacked,
       payload: payload,
     );
+    return updated;
+  }
+
+  @override
+  Future<CateringOrderDetail> recordClientPickup({
+    required String token,
+    required String orderId,
+    required RecordClientPickupRequest request,
+    String? actingStaffToken,
+  }) async {
+    final actor = _authorizePackagingActor(
+      token: token,
+      actingStaffToken: actingStaffToken,
+    );
+    final existing = _cateringOrdersById[orderId];
+    if (existing == null) {
+      throw const ApiException(
+        statusCode: 404,
+        error: ApiError(
+          code: ApiErrorCodes.notFound,
+          message: 'Catering Order not found.',
+        ),
+      );
+    }
+    if (existing.order.fulfillmentType != FulfillmentType.pickup) {
+      throw const ApiException(
+        statusCode: 409,
+        error: ApiError(
+          code: ApiErrorCodes.conflict,
+          message: 'Client Picked Up Handoff is only allowed for pickup '
+              'Catering Orders.',
+        ),
+      );
+    }
+    if (existing.order.status != CateringOrderStatus.packed) {
+      throw const ApiException(
+        statusCode: 409,
+        error: ApiError(
+          code: ApiErrorCodes.conflict,
+          message: 'Only packed Catering Orders can be marked Picked Up.',
+        ),
+      );
+    }
+
+    final nowUtc = fakeNowUtc.add(Duration(minutes: ++_tokenSequence));
+    final containerCount = existing.order.packedContainerCount ?? 1;
+    final trimmedRecipient = request.recipientName?.trim();
+    final trimmedNote = request.note?.trim();
+    final handoff = Handoff(
+      id: 'handoff-${++_tokenSequence}',
+      cateringOrderId: orderId,
+      handoffType: HandoffType.clientPickup,
+      expectedContainerCount: containerCount,
+      actualContainerCount: containerCount,
+      recipientName: (trimmedRecipient == null || trimmedRecipient.isEmpty)
+          ? null
+          : trimmedRecipient,
+      note: (trimmedNote == null || trimmedNote.isEmpty) ? null : trimmedNote,
+      staffMemberId: actor.profile.id,
+      staffMemberName: actor.profile.displayName,
+      stationId: actor.stationId,
+      occurredAtUtc: nowUtc,
+    );
+
+    final updated = existing.copyWith(
+      order: existing.order.copyWith(
+        status: CateringOrderStatus.pickedUp,
+        updatedAtUtc: nowUtc,
+      ),
+      handoffs: <Handoff>[...existing.handoffs, handoff],
+    );
+    _cateringOrdersById[orderId] = updated;
+
+    final payload = <String, Object?>{
+      'handoffId': handoff.id,
+      'orderId': orderId,
+      'orderNumber': updated.order.orderNumber,
+      'status': CateringOrderStatus.pickedUp.wireValue,
+      'handoffType': HandoffType.clientPickup.wireValue,
+    };
+    broadcastTopicEvent(
+      topic: EventTopic.orders,
+      eventType: RealtimeEventTypes.handoffRecorded,
+      payload: payload,
+    );
+    broadcastTopicEvent(
+      topic: EventTopic.packaging,
+      eventType: RealtimeEventTypes.handoffRecorded,
+      payload: payload,
+    );
+    return updated;
+  }
+
+  /// Seeds a Handoff (and optional linked Handoff Variance) on an existing
+  /// Catering Order in the in-memory fake for Seam 2 Manager Orders tests.
+  CateringOrderDetail seedOrderHandoff({
+    required String orderId,
+    required Handoff handoff,
+    CateringVariance? handoffVariance,
+    CateringOrderStatus? nextStatus,
+  }) {
+    final existing = _cateringOrdersById[orderId]!;
+    final nextVariances = handoffVariance == null
+        ? existing.variances
+        : <CateringVariance>[...existing.variances, handoffVariance];
+    final openVarianceCount =
+        nextVariances.where((v) => v.status == VarianceStatus.open).length;
+    final updated = existing.copyWith(
+      order: existing.order.copyWith(
+        status: nextStatus ?? existing.order.status,
+        openVarianceCount: openVarianceCount,
+      ),
+      handoffs: <Handoff>[...existing.handoffs, handoff],
+      variances: nextVariances,
+    );
+    _cateringOrdersById[orderId] = updated;
     return updated;
   }
 

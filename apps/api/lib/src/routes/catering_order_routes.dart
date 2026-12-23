@@ -243,6 +243,32 @@ Future<Response> handleMarkCateringOrderPacked(
   );
 }
 
+Future<Response> handleRecordClientPickup(
+  RequestContext context,
+  String orderId,
+) async {
+  final rejected = rejectUnlessMethod(context, HttpMethod.post);
+  if (rejected != null) return rejected;
+
+  return withActingStaff(
+    context,
+    (authenticatedContext, attribution) async {
+      final body = await readJsonObjectBody(authenticatedContext);
+      if (body.error != null) return body.error!;
+
+      final request = _parseRecordClientPickupRequest(body.json!);
+      final dependencies = authenticatedContext.read<ApiDependencies>();
+      final updated =
+          await dependencies.cateringOrderService.recordClientPickup(
+        attribution: attribution,
+        orderId: orderId,
+        request: request,
+      );
+      return Response.json(body: updated.toJson());
+    },
+  );
+}
+
 Future<Response> handleAcknowledgeRemovedPackItem(
   RequestContext context,
   String orderId,
@@ -796,6 +822,27 @@ MarkOrderPackedRequest _parseMarkOrderPackedRequest(Map<String, Object?> json) {
     hotContainers: parseOptionalInt('hotContainers'),
     coldContainers: parseOptionalInt('coldContainers'),
     dryContainers: parseOptionalInt('dryContainers'),
+  );
+}
+
+RecordClientPickupRequest _parseRecordClientPickupRequest(
+  Map<String, Object?> json,
+) {
+  final rawRecipient = json['recipientName'];
+  if (rawRecipient != null && rawRecipient is! String) {
+    throw CateringOrderException.validation(
+      'Field "recipientName" must be a string or null.',
+    );
+  }
+  final rawNote = json['note'];
+  if (rawNote != null && rawNote is! String) {
+    throw CateringOrderException.validation(
+      'Field "note" must be a string or null.',
+    );
+  }
+  return RecordClientPickupRequest(
+    recipientName: rawRecipient as String?,
+    note: rawNote as String?,
   );
 }
 

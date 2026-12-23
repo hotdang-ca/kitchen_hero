@@ -1801,7 +1801,11 @@ class CateringOrderService {
     }
   }
 
-  void _authorizePackagingAction(ActingStaffAttribution attribution) {
+  void _authorizePackagingAction(
+    ActingStaffAttribution attribution, {
+    String message =
+        'Only Packager, Manager, or Admin Staff Members may modify Pack Items.',
+  }) {
     if (!attribution.actingStaffMember.hasAnyRole(
       const <StaffRole>{
         StaffRole.admin,
@@ -1809,9 +1813,7 @@ class CateringOrderService {
         StaffRole.packager,
       },
     )) {
-      throw CateringOrderException.forbidden(
-        'Only Packager, Manager, or Admin Staff Members may modify Pack Items.',
-      );
+      throw CateringOrderException.forbidden(message);
     }
   }
 
@@ -2315,13 +2317,63 @@ class CateringOrderService {
 
     final packItems = await _loadPackItems(session, orderId);
     final variances = await _loadVariances(session, orderId);
+    final handoffs = await _loadHandoffs(session, orderId);
 
     return CateringOrderDetail(
       order: summary,
       lines: lines,
       packItems: packItems,
       variances: variances,
+      handoffs: handoffs,
     );
+  }
+
+  Future<List<Handoff>> _loadHandoffs(
+    Session session,
+    String orderId,
+  ) async {
+    final rows = await session.execute(
+      Sql.named('''
+        SELECT
+          h.id,
+          h.catering_order_id,
+          h.trip_id,
+          h.handoff_type,
+          h.expected_container_count,
+          h.actual_container_count,
+          h.recipient_name,
+          h.note,
+          h.staff_member_id,
+          actor.display_name,
+          h.station_id,
+          h.occurred_at
+        FROM handoffs h
+        LEFT JOIN staff_members actor ON actor.id = h.staff_member_id
+        WHERE h.catering_order_id = @orderId
+        ORDER BY h.occurred_at ASC, h.id ASC
+      '''),
+      parameters: <String, Object?>{
+        'orderId': TypedValue(Type.uuid, orderId),
+      },
+    );
+    return rows
+        .map(
+          (row) => Handoff(
+            id: row[0]! as String,
+            cateringOrderId: row[1]! as String,
+            tripId: row[2] as String?,
+            handoffType: HandoffType.fromWireValue(row[3]! as String),
+            expectedContainerCount: row[4]! as int,
+            actualContainerCount: row[5]! as int,
+            recipientName: row[6] as String?,
+            note: row[7] as String?,
+            staffMemberId: row[8]! as String,
+            staffMemberName: row[9] as String?,
+            stationId: row[10] as String?,
+            occurredAtUtc: (row[11]! as DateTime).toUtc(),
+          ),
+        )
+        .toList(growable: false);
   }
 
   Future<List<CateringVariance>> _loadVariances(
@@ -2336,6 +2388,7 @@ class CateringOrderService {
           v.id,
           v.catering_order_id,
           v.pack_item_id,
+          v.handoff_id,
           p.component_name,
           v.variance_type,
           v.reason,
@@ -2368,21 +2421,22 @@ class CateringOrderService {
           (row) => CateringVariance(
             id: row[0]! as String,
             cateringOrderId: row[1]! as String,
-            packItemId: row[2]! as String,
-            packItemComponentName: row[3] as String?,
-            varianceType: VarianceType.fromWireValue(row[4]! as String),
-            reason: row[5]! as String,
-            substitutionNote: row[6] as String?,
-            staffMemberId: row[7] as String?,
-            staffMemberName: row[8] as String?,
-            stationId: row[9] as String?,
-            status: VarianceStatus.fromWireValue(row[10]! as String),
-            resolvedByStaffId: row[11] as String?,
-            resolvedByStaffName: row[12] as String?,
-            resolvedAtUtc: (row[13] as DateTime?)?.toUtc(),
-            resolutionNote: row[14] as String?,
-            createdAtUtc: (row[15]! as DateTime).toUtc(),
-            updatedAtUtc: (row[16]! as DateTime).toUtc(),
+            packItemId: row[2] as String?,
+            handoffId: row[3] as String?,
+            packItemComponentName: row[4] as String?,
+            varianceType: VarianceType.fromWireValue(row[5]! as String),
+            reason: row[6]! as String,
+            substitutionNote: row[7] as String?,
+            staffMemberId: row[8] as String?,
+            staffMemberName: row[9] as String?,
+            stationId: row[10] as String?,
+            status: VarianceStatus.fromWireValue(row[11]! as String),
+            resolvedByStaffId: row[12] as String?,
+            resolvedByStaffName: row[13] as String?,
+            resolvedAtUtc: (row[14] as DateTime?)?.toUtc(),
+            resolutionNote: row[15] as String?,
+            createdAtUtc: (row[16]! as DateTime).toUtc(),
+            updatedAtUtc: (row[17]! as DateTime).toUtc(),
           ),
         )
         .toList(growable: false);

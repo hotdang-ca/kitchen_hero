@@ -50,6 +50,11 @@ String cateringOrderVariancePath(String orderId, String varianceId) =>
 String cateringOrderPackPath(String orderId) =>
     '${cateringOrderPath(orderId)}/pack';
 
+/// REST path for recording a client `Picked Up` Handoff on a `packed` pick-up
+/// Catering Order.
+String cateringOrderClientPickupPath(String orderId) =>
+    '${cateringOrderPath(orderId)}/client_pickup';
+
 /// Lifecycle state for a Catering Order across Sprint 2 (packaging) and
 /// Sprint 3 (handoff and delivery).
 enum CateringOrderStatus {
@@ -368,6 +373,71 @@ enum VarianceStatus {
   }
 }
 
+/// Type of custody transfer recorded as a first-class Handoff.
+enum HandoffType {
+  driverLoad(wireValue: 'driver_load', displayName: 'Driver Load'),
+  clientPickup(wireValue: 'client_pickup', displayName: 'Client Pickup');
+
+  const HandoffType({
+    required this.wireValue,
+    required this.displayName,
+  });
+
+  final String wireValue;
+  final String displayName;
+
+  static HandoffType? tryFromWireValue(String value) {
+    final normalized = value.trim().toLowerCase();
+    for (final type in HandoffType.values) {
+      if (type.wireValue == normalized) {
+        return type;
+      }
+    }
+    return null;
+  }
+
+  static HandoffType fromWireValue(String value) {
+    final parsed = tryFromWireValue(value);
+    if (parsed == null) {
+      throw FormatException('Unknown HandoffType wire value: $value');
+    }
+    return parsed;
+  }
+}
+
+/// Distinguishes whether a unified Variance belongs to a Pack Item or a
+/// Handoff (mutually exclusive XOR invariant).
+enum VarianceScope {
+  packItem(wireValue: 'pack_item', displayName: 'Pack Item'),
+  handoff(wireValue: 'handoff', displayName: 'Handoff');
+
+  const VarianceScope({
+    required this.wireValue,
+    required this.displayName,
+  });
+
+  final String wireValue;
+  final String displayName;
+
+  static VarianceScope? tryFromWireValue(String value) {
+    final normalized = value.trim().toLowerCase();
+    for (final scope in VarianceScope.values) {
+      if (scope.wireValue == normalized) {
+        return scope;
+      }
+    }
+    return null;
+  }
+
+  static VarianceScope fromWireValue(String value) {
+    final parsed = tryFromWireValue(value);
+    if (parsed == null) {
+      throw FormatException('Unknown VarianceScope wire value: $value');
+    }
+    return parsed;
+  }
+}
+
 /// Computes default `coldReadyTargetAtUtc` and `hotReadyTargetAtUtc` from
 /// [handoffAtUtc] minus the maximum applicable lead time across [lineLeadTimes]
 /// (falling back to [bistroDefaultColdLeadMinutes] and
@@ -524,6 +594,24 @@ enum VarianceStatus {
     return (
       code: ApiErrorCodes.validationError,
       message: 'Variance status update must be "acknowledged" or "resolved".',
+    );
+  }
+  return null;
+}
+
+/// Validates the exclusive-XOR Variance scope invariant: exactly one of
+/// [packItemId] or [handoffId] must be non-empty.
+({String code, String message})? validateVarianceScope({
+  String? packItemId,
+  String? handoffId,
+}) {
+  final hasPackItem = packItemId != null && packItemId.trim().isNotEmpty;
+  final hasHandoff = handoffId != null && handoffId.trim().isNotEmpty;
+  if (hasPackItem == hasHandoff) {
+    return (
+      code: ApiErrorCodes.validationError,
+      message: 'Variance must reference exactly one of packItemId or '
+          'handoffId.',
     );
   }
   return null;
@@ -1100,6 +1188,12 @@ class CateringOrderSummary {
 
   bool get isHotReady => hotReadyAtUtc != null;
 
+  /// Whether a client **Picked Up** **Handoff** can currently be recorded for
+  /// this order (`packed` and `pickup`).
+  bool get canRecordClientPickup =>
+      status == CateringOrderStatus.packed &&
+      fulfillmentType == FulfillmentType.pickup;
+
   /// Earliest target ready timestamp among zones not yet marked ready, or the
   /// earlier of Cold/Hot targets when both zones are already ready.
   DateTime get earliestPendingReadyTargetAtUtc {
@@ -1406,7 +1500,7 @@ class CateringOrderSummary {
 }
 
 /// Full Catering Order detail including ordered Menu Item lines, generated
-/// Pack List items, and logged Variances.
+/// Pack List items, logged Variances, and recorded Handoffs.
 @immutable
 class CateringOrderDetail {
   const CateringOrderDetail({
@@ -1414,6 +1508,7 @@ class CateringOrderDetail {
     required this.lines,
     required this.packItems,
     this.variances = const <CateringVariance>[],
+    this.handoffs = const <Handoff>[],
   });
 
   factory CateringOrderDetail.fromJson(Map<String, Object?> json) {
@@ -1421,6 +1516,7 @@ class CateringOrderDetail {
     final rawPackItems = json['packItems']! as List<Object?>;
     final rawVariances =
         json['variances'] as List<Object?>? ?? const <Object?>[];
+    final rawHandoffs = json['handoffs'] as List<Object?>? ?? const <Object?>[];
     return CateringOrderDetail(
       order: CateringOrderSummary.fromJson(
         Map<String, Object?>.from(json['order']! as Map<Object?, Object?>),
@@ -1446,6 +1542,13 @@ class CateringOrderDetail {
             ),
           )
           .toList(growable: false),
+      handoffs: rawHandoffs
+          .map(
+            (item) => Handoff.fromJson(
+              Map<String, Object?>.from(item! as Map<Object?, Object?>),
+            ),
+          )
+          .toList(growable: false),
     );
   }
 
@@ -1453,18 +1556,21 @@ class CateringOrderDetail {
   final List<CateringOrderLine> lines;
   final List<PackItem> packItems;
   final List<CateringVariance> variances;
+  final List<Handoff> handoffs;
 
   CateringOrderDetail copyWith({
     CateringOrderSummary? order,
     List<CateringOrderLine>? lines,
     List<PackItem>? packItems,
     List<CateringVariance>? variances,
+    List<Handoff>? handoffs,
   }) {
     return CateringOrderDetail(
       order: order ?? this.order,
       lines: lines ?? this.lines,
       packItems: packItems ?? this.packItems,
       variances: variances ?? this.variances,
+      handoffs: handoffs ?? this.handoffs,
     );
   }
 
@@ -1477,6 +1583,8 @@ class CateringOrderDetail {
       'variances': variances
           .map((variance) => variance.toJson())
           .toList(growable: false),
+      'handoffs':
+          handoffs.map((handoff) => handoff.toJson()).toList(growable: false),
     };
   }
 
@@ -1487,7 +1595,8 @@ class CateringOrderDetail {
         other.order == order &&
         _listEquals(other.lines, lines) &&
         _listEquals(other.packItems, packItems) &&
-        _listEquals(other.variances, variances);
+        _listEquals(other.variances, variances) &&
+        _listEquals(other.handoffs, handoffs);
   }
 
   @override
@@ -1496,6 +1605,7 @@ class CateringOrderDetail {
         Object.hashAll(lines),
         Object.hashAll(packItems),
         Object.hashAll(variances),
+        Object.hashAll(handoffs),
       );
 }
 
@@ -1987,18 +2097,20 @@ class UpdateKitchenReadinessRequest {
       );
 }
 
-/// Persisted Variance recorded on a Catering Order's Pack Item.
+/// Persisted Variance recorded on either a Catering Order's Pack Item or a
+/// Handoff (exclusive XOR between [packItemId] and [handoffId]).
 @immutable
 class CateringVariance {
   const CateringVariance({
     required this.id,
     required this.cateringOrderId,
-    required this.packItemId,
     required this.varianceType,
     required this.reason,
     required this.status,
     required this.createdAtUtc,
     required this.updatedAtUtc,
+    this.packItemId,
+    this.handoffId,
     this.packItemComponentName,
     this.substitutionNote,
     this.staffMemberId,
@@ -2008,13 +2120,26 @@ class CateringVariance {
     this.resolvedByStaffName,
     this.resolvedAtUtc,
     this.resolutionNote,
-  });
+  }) : assert(
+          (packItemId != null) != (handoffId != null),
+          'CateringVariance requires exactly one of packItemId or handoffId.',
+        );
 
   factory CateringVariance.fromJson(Map<String, Object?> json) {
+    final packItemId = json['packItemId'] as String?;
+    final handoffId = json['handoffId'] as String?;
+    final scopeError = validateVarianceScope(
+      packItemId: packItemId,
+      handoffId: handoffId,
+    );
+    if (scopeError != null) {
+      throw FormatException(scopeError.message);
+    }
     return CateringVariance(
       id: json['id']! as String,
       cateringOrderId: json['cateringOrderId']! as String,
-      packItemId: json['packItemId']! as String,
+      packItemId: packItemId,
+      handoffId: handoffId,
       packItemComponentName: json['packItemComponentName'] as String?,
       varianceType: VarianceType.fromWireValue(json['varianceType']! as String),
       reason: json['reason']! as String,
@@ -2036,7 +2161,8 @@ class CateringVariance {
 
   final String id;
   final String cateringOrderId;
-  final String packItemId;
+  final String? packItemId;
+  final String? handoffId;
   final String? packItemComponentName;
   final VarianceType varianceType;
   final String reason;
@@ -2052,11 +2178,17 @@ class CateringVariance {
   final DateTime createdAtUtc;
   final DateTime updatedAtUtc;
 
+  /// Scope of this unified Variance (`pack_item` or `handoff`).
+  VarianceScope get scope =>
+      handoffId != null ? VarianceScope.handoff : VarianceScope.packItem;
+
   Map<String, Object?> toJson() {
     return <String, Object?>{
       'id': id,
       'cateringOrderId': cateringOrderId,
-      'packItemId': packItemId,
+      'scope': scope.wireValue,
+      if (packItemId != null) 'packItemId': packItemId,
+      if (handoffId != null) 'handoffId': handoffId,
       if (packItemComponentName != null)
         'packItemComponentName': packItemComponentName,
       'varianceType': varianceType.wireValue,
@@ -2084,6 +2216,7 @@ class CateringVariance {
         other.id == id &&
         other.cateringOrderId == cateringOrderId &&
         other.packItemId == packItemId &&
+        other.handoffId == handoffId &&
         other.packItemComponentName == packItemComponentName &&
         other.varianceType == varianceType &&
         other.reason == reason &&
@@ -2105,6 +2238,7 @@ class CateringVariance {
         id,
         cateringOrderId,
         packItemId,
+        handoffId,
         packItemComponentName,
         varianceType,
         reason,
@@ -2120,6 +2254,144 @@ class CateringVariance {
         createdAtUtc.toUtc(),
         updatedAtUtc.toUtc(),
       ]);
+}
+
+/// First-class custody transfer record (`driver_load` or `client_pickup`) for
+/// a Catering Order.
+@immutable
+class Handoff {
+  const Handoff({
+    required this.id,
+    required this.cateringOrderId,
+    required this.handoffType,
+    required this.expectedContainerCount,
+    required this.actualContainerCount,
+    required this.staffMemberId,
+    required this.occurredAtUtc,
+    this.tripId,
+    this.recipientName,
+    this.note,
+    this.staffMemberName,
+    this.stationId,
+  });
+
+  factory Handoff.fromJson(Map<String, Object?> json) {
+    return Handoff(
+      id: json['id']! as String,
+      cateringOrderId: json['cateringOrderId']! as String,
+      tripId: json['tripId'] as String?,
+      handoffType: HandoffType.fromWireValue(json['handoffType']! as String),
+      expectedContainerCount: json['expectedContainerCount']! as int,
+      actualContainerCount: json['actualContainerCount']! as int,
+      recipientName: json['recipientName'] as String?,
+      note: json['note'] as String?,
+      staffMemberId: json['staffMemberId']! as String,
+      staffMemberName: json['staffMemberName'] as String?,
+      stationId: json['stationId'] as String?,
+      occurredAtUtc: DateTime.parse(json['occurredAtUtc']! as String).toUtc(),
+    );
+  }
+
+  final String id;
+  final String cateringOrderId;
+  final String? tripId;
+  final HandoffType handoffType;
+  final int expectedContainerCount;
+  final int actualContainerCount;
+  final String? recipientName;
+  final String? note;
+  final String staffMemberId;
+  final String? staffMemberName;
+  final String? stationId;
+  final DateTime occurredAtUtc;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'id': id,
+      'cateringOrderId': cateringOrderId,
+      if (tripId != null) 'tripId': tripId,
+      'handoffType': handoffType.wireValue,
+      'expectedContainerCount': expectedContainerCount,
+      'actualContainerCount': actualContainerCount,
+      if (recipientName != null) 'recipientName': recipientName,
+      if (note != null) 'note': note,
+      'staffMemberId': staffMemberId,
+      if (staffMemberName != null) 'staffMemberName': staffMemberName,
+      if (stationId != null) 'stationId': stationId,
+      'occurredAtUtc': occurredAtUtc.toUtc().toIso8601String(),
+    };
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is Handoff &&
+        other.id == id &&
+        other.cateringOrderId == cateringOrderId &&
+        other.tripId == tripId &&
+        other.handoffType == handoffType &&
+        other.expectedContainerCount == expectedContainerCount &&
+        other.actualContainerCount == actualContainerCount &&
+        other.recipientName == recipientName &&
+        other.note == note &&
+        other.staffMemberId == staffMemberId &&
+        other.staffMemberName == staffMemberName &&
+        other.stationId == stationId &&
+        other.occurredAtUtc.toUtc() == occurredAtUtc.toUtc();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+        id,
+        cateringOrderId,
+        tripId,
+        handoffType,
+        expectedContainerCount,
+        actualContainerCount,
+        recipientName,
+        note,
+        staffMemberId,
+        staffMemberName,
+        stationId,
+        occurredAtUtc.toUtc(),
+      );
+}
+
+/// Request payload for `POST /api/v1/catering/orders/:id/client_pickup`.
+@immutable
+class RecordClientPickupRequest {
+  const RecordClientPickupRequest({
+    this.recipientName,
+    this.note,
+  });
+
+  factory RecordClientPickupRequest.fromJson(Map<String, Object?> json) {
+    return RecordClientPickupRequest(
+      recipientName: json['recipientName'] as String?,
+      note: json['note'] as String?,
+    );
+  }
+
+  final String? recipientName;
+  final String? note;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      if (recipientName != null) 'recipientName': recipientName,
+      if (note != null) 'note': note,
+    };
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is RecordClientPickupRequest &&
+        other.recipientName == recipientName &&
+        other.note == note;
+  }
+
+  @override
+  int get hashCode => Object.hash(recipientName, note);
 }
 
 /// Request payload for `PATCH /api/v1/catering/orders/:id/pack_items/:item_id`.

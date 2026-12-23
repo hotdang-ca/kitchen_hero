@@ -640,5 +640,151 @@ void main() {
       );
       expect(CateringOrderDetail.fromJson(detail.toJson()), detail);
     });
+
+    test(
+        'Handoff, unified VarianceScope (pack_item XOR handoff), and client '
+        'pickup request contracts validate and round-trip JSON', () {
+      expect(
+        cateringOrderClientPickupPath('ord 1'),
+        '/api/v1/catering/orders/ord%201/client_pickup',
+      );
+
+      for (final type in HandoffType.values) {
+        expect(HandoffType.fromWireValue(type.wireValue), type);
+      }
+      expect(HandoffType.tryFromWireValue('unknown'), isNull);
+
+      for (final scope in VarianceScope.values) {
+        expect(VarianceScope.fromWireValue(scope.wireValue), scope);
+      }
+      expect(VarianceScope.tryFromWireValue('order'), isNull);
+
+      expect(
+        validateVarianceScope(packItemId: 'item-1'),
+        isNull,
+      );
+      expect(
+        validateVarianceScope(handoffId: 'handoff-1'),
+        isNull,
+      );
+      expect(
+        validateVarianceScope()?.code,
+        ApiErrorCodes.validationError,
+      );
+      expect(
+        validateVarianceScope(
+          packItemId: 'item-1',
+          handoffId: 'handoff-1',
+        )?.code,
+        ApiErrorCodes.validationError,
+      );
+
+      const pickupReq = RecordClientPickupRequest(
+        recipientName: 'Alex Rivera',
+        note: 'Picked up at front counter',
+      );
+      expect(
+        RecordClientPickupRequest.fromJson(pickupReq.toJson()),
+        pickupReq,
+      );
+
+      const emptyPickupReq = RecordClientPickupRequest();
+      expect(
+        RecordClientPickupRequest.fromJson(emptyPickupReq.toJson()),
+        emptyPickupReq,
+      );
+
+      final clientPickupHandoff = Handoff(
+        id: 'handoff-1',
+        cateringOrderId: 'ord-1',
+        handoffType: HandoffType.clientPickup,
+        expectedContainerCount: 3,
+        actualContainerCount: 3,
+        recipientName: 'Alex Rivera',
+        note: 'Picked up at front counter',
+        staffMemberId: 'staff-1',
+        staffMemberName: 'Jordan Packager',
+        stationId: 'station-1',
+        occurredAtUtc: DateTime.utc(2026, 12, 18, 18, 5),
+      );
+      expect(
+        Handoff.fromJson(clientPickupHandoff.toJson()),
+        clientPickupHandoff,
+      );
+
+      final driverLoadHandoff = Handoff(
+        id: 'handoff-2',
+        cateringOrderId: 'ord-2',
+        tripId: 'trip-1',
+        handoffType: HandoffType.driverLoad,
+        expectedContainerCount: 4,
+        actualContainerCount: 3,
+        note: 'One cold bin left in fridge',
+        staffMemberId: 'driver-1',
+        staffMemberName: 'Sam Driver',
+        occurredAtUtc: DateTime.utc(2026, 12, 18, 17, 50),
+      );
+      expect(
+        Handoff.fromJson(driverLoadHandoff.toJson()),
+        driverLoadHandoff,
+      );
+
+      final handoffVariance = CateringVariance(
+        id: 'var-handoff-1',
+        cateringOrderId: 'ord-2',
+        handoffId: 'handoff-2',
+        varianceType: VarianceType.shorted,
+        reason: 'Only 3 of 4 containers on counter at load time',
+        staffMemberId: 'driver-1',
+        staffMemberName: 'Sam Driver',
+        status: VarianceStatus.open,
+        createdAtUtc: DateTime.utc(2026, 12, 18, 17, 50),
+        updatedAtUtc: DateTime.utc(2026, 12, 18, 17, 50),
+      );
+      expect(handoffVariance.scope, VarianceScope.handoff);
+      expect(handoffVariance.packItemId, isNull);
+      expect(handoffVariance.handoffId, 'handoff-2');
+      expect(
+        CateringVariance.fromJson(handoffVariance.toJson()),
+        handoffVariance,
+      );
+
+      expect(
+        () => CateringVariance.fromJson(const <String, Object?>{
+          'id': 'var-bad',
+          'cateringOrderId': 'ord-2',
+          'varianceType': 'shorted',
+          'reason': 'Missing both',
+          'status': 'open',
+          'createdAtUtc': '2026-12-18T17:50:00Z',
+          'updatedAtUtc': '2026-12-18T17:50:00Z',
+        }),
+        throwsFormatException,
+      );
+
+      final pickedUpSummary = CateringOrderSummary(
+        id: 'ord-1',
+        orderNumber: 'CO-1051',
+        status: CateringOrderStatus.pickedUp,
+        clientName: 'Prairie Clinic',
+        fulfillmentType: FulfillmentType.pickup,
+        handoffAtUtc: DateTime.utc(2026, 12, 18, 18),
+        coldReadyTargetAtUtc: DateTime.utc(2026, 12, 18, 17),
+        hotReadyTargetAtUtc: DateTime.utc(2026, 12, 18, 17, 30),
+        packedContainerCount: 3,
+        lineCount: 1,
+        packItemCount: 2,
+        createdAtUtc: DateTime.utc(2026, 12, 18, 12),
+        updatedAtUtc: DateTime.utc(2026, 12, 18, 18, 5),
+      );
+      final detail = CateringOrderDetail(
+        order: pickedUpSummary,
+        lines: const <CateringOrderLine>[],
+        packItems: const <PackItem>[],
+        variances: <CateringVariance>[handoffVariance],
+        handoffs: <Handoff>[clientPickupHandoff],
+      );
+      expect(CateringOrderDetail.fromJson(detail.toJson()), detail);
+    });
   });
 }
