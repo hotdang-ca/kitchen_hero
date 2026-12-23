@@ -391,5 +391,224 @@ void main() {
         isNull,
       );
     });
+
+    test('Delivery Trip REST paths and DTOs round-trip cleanly', () {
+      expect(tripReadyOrdersPath, '/api/v1/trips/ready_orders');
+      expect(tripDeliveryPath, '/api/v1/trips/delivery');
+      expect(tripStopsPath('trip/1'), '/api/v1/trips/trip%2F1/stops');
+      expect(tripStartPath('trip/1'), '/api/v1/trips/trip%2F1/start');
+      expect(
+        tripStopPath('trip/1', 'stop/2'),
+        '/api/v1/trips/trip%2F1/stops/stop%2F2',
+      );
+
+      final readyResp = ReadyDeliveryOrdersResponse(
+        orders: <TripStopOrderSummary>[
+          TripStopOrderSummary(
+            cateringOrderId: 'order-1',
+            clientName: 'Acme Corp',
+            orderStatus: CateringOrderStatus.packed,
+            deliveryOrPickupAtUtc: DateTime.utc(2026, 12, 23, 17, 30),
+            deliveryAddress: '123 Main St',
+            packedContainerCount: 4,
+            hotContainerCount: 2,
+            coldContainerCount: 1,
+            dryContainerCount: 1,
+            dietaryFlags: const <String>['Nut-Free'],
+          ),
+        ],
+      );
+      expect(
+        ReadyDeliveryOrdersResponse.fromJson(readyResp.toJson()),
+        readyResp,
+      );
+
+      const adjustReq = AdjustAssignedTripStopsRequest(
+        stops: <TripStopInput>[
+          TripStopInput(
+            destinationLabel: 'Acme HQ',
+            address: '123 Main St',
+            cateringOrderIds: <String>['order-1'],
+          ),
+        ],
+      );
+      expect(
+        AdjustAssignedTripStopsRequest.fromJson(adjustReq.toJson()),
+        adjustReq,
+      );
+
+      const loadInput = DriverOrderLoadInput(
+        cateringOrderId: 'order-1',
+        actualContainerCount: 3,
+        varianceType: VarianceType.shorted,
+        varianceReason: 'One dry box left on counter',
+        note: 'Called manager',
+      );
+      expect(DriverOrderLoadInput.fromJson(loadInput.toJson()), loadInput);
+
+      const startDeliveryReq = StartDeliveryTripRequest(
+        vehicleId: 'veh-1',
+        stops: <TripStopInput>[
+          TripStopInput(
+            destinationLabel: 'Acme HQ',
+            address: '123 Main St',
+            cateringOrderIds: <String>['order-1'],
+          ),
+        ],
+        orderLoads: <DriverOrderLoadInput>[loadInput],
+        startOdometer: 12450,
+        conditionCheck: TripConditionCheckInput.passed(),
+      );
+      expect(
+        StartDeliveryTripRequest.fromJson(startDeliveryReq.toJson()),
+        startDeliveryReq,
+      );
+
+      const startAssignedReq = StartAssignedTripRequest(
+        orderLoads: <DriverOrderLoadInput>[loadInput],
+        startOdometer: 12450,
+        conditionCheck: TripConditionCheckInput.passed(),
+      );
+      expect(
+        StartAssignedTripRequest.fromJson(startAssignedReq.toJson()),
+        startAssignedReq,
+      );
+
+      const stopUpdateReq = UpdateTripStopRequest(
+        stage: TripStopStage.completed,
+        gpsLat: 43.6532,
+        gpsLng: -79.3832,
+        deliveryNote: 'Left with front desk reception',
+        deliveryPhotoMediaId: 'media-1',
+      );
+      expect(
+        UpdateTripStopRequest.fromJson(stopUpdateReq.toJson()),
+        stopUpdateReq,
+      );
+    });
+
+    test(
+        'validateDriverOrderLoad rejects 0 containers and requires variance '
+        'details on mismatch', () {
+      final zeroError = validateDriverOrderLoad(
+        load: const DriverOrderLoadInput(
+          cateringOrderId: 'order-1',
+          actualContainerCount: 0,
+        ),
+        expectedContainerCount: 4,
+      );
+      expect(zeroError, isNotNull);
+      expect(zeroError!.code, ApiErrorCodes.invalidContainerCount);
+
+      expect(
+        validateDriverOrderLoad(
+          load: const DriverOrderLoadInput(
+            cateringOrderId: 'order-1',
+            actualContainerCount: 4,
+          ),
+          expectedContainerCount: 4,
+        ),
+        isNull,
+      );
+
+      final missingReason = validateDriverOrderLoad(
+        load: const DriverOrderLoadInput(
+          cateringOrderId: 'order-1',
+          actualContainerCount: 3,
+        ),
+        expectedContainerCount: 4,
+      );
+      expect(missingReason, isNotNull);
+      expect(missingReason!.code, ApiErrorCodes.varianceReasonRequired);
+
+      // Default varianceType to shorted when actual < expected.
+      const shortWithDefaultType = DriverOrderLoadInput(
+        cateringOrderId: 'order-1',
+        actualContainerCount: 3,
+        varianceReason: 'Missing 1 cold container',
+      );
+      expect(
+        validateDriverOrderLoad(
+          load: shortWithDefaultType,
+          expectedContainerCount: 4,
+        ),
+        isNull,
+      );
+      expect(
+        effectiveDriverLoadVarianceType(
+          load: shortWithDefaultType,
+          expectedContainerCount: 4,
+        ),
+        VarianceType.shorted,
+      );
+
+      // When actual > expected, varianceType is required.
+      final extraWithoutType = validateDriverOrderLoad(
+        load: const DriverOrderLoadInput(
+          cateringOrderId: 'order-1',
+          actualContainerCount: 5,
+          varianceReason: 'Split hot tray into two containers',
+        ),
+        expectedContainerCount: 4,
+      );
+      expect(extraWithoutType, isNotNull);
+      expect(extraWithoutType!.code, ApiErrorCodes.validationError);
+
+      expect(
+        validateDriverOrderLoad(
+          load: const DriverOrderLoadInput(
+            cateringOrderId: 'order-1',
+            actualContainerCount: 5,
+            varianceType: VarianceType.substituted,
+            varianceReason: 'Split hot tray into two containers',
+          ),
+          expectedContainerCount: 4,
+        ),
+        isNull,
+      );
+    });
+
+    test('validateUpdateTripStopRequest validates stage, odometer, and GPS',
+        () {
+      expect(
+        validateUpdateTripStopRequest(
+          const UpdateTripStopRequest(stage: TripStopStage.enRoute),
+        ),
+        isNull,
+      );
+      expect(
+        validateUpdateTripStopRequest(
+          const UpdateTripStopRequest(stage: TripStopStage.arrived),
+        )?.code,
+        ApiErrorCodes.invalidOdometer,
+      );
+      expect(
+        validateUpdateTripStopRequest(
+          const UpdateTripStopRequest(
+            stage: TripStopStage.arrived,
+            arrivalOdometer: 12500,
+            gpsLat: 43.65,
+          ),
+        )?.code,
+        ApiErrorCodes.validationError,
+      );
+      expect(
+        validateUpdateTripStopRequest(
+          const UpdateTripStopRequest(
+            stage: TripStopStage.arrived,
+            arrivalOdometer: 12500,
+            gpsLat: 43.65,
+            gpsLng: -79.38,
+          ),
+        ),
+        isNull,
+      );
+      expect(
+        validateUpdateTripStopRequest(
+          const UpdateTripStopRequest(stage: TripStopStage.skipped),
+        )?.code,
+        ApiErrorCodes.validationError,
+      );
+    });
   });
 }

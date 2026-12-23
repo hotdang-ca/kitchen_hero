@@ -524,6 +524,13 @@ abstract interface class KitchenHeroTransport {
     String? vehicleId,
   });
 
+  /// Lists `packed` unassigned delivery **Catering Orders** ready for a
+  /// **Driver** to self-start or add to an `assigned` **Trip** (individual
+  /// Admin, Manager, or Driver session required).
+  Future<List<TripStopOrderSummary>> listReadyDeliveryOrders({
+    required String accessToken,
+  });
+
   /// Fetches a single **Trip** by ID (individual Admin, Manager, or assigned
   /// Driver session required).
   Future<Trip> fetchTrip({
@@ -544,6 +551,40 @@ abstract interface class KitchenHeroTransport {
     required String accessToken,
     required String tripId,
     required UpdateAssignedTripRequest request,
+  });
+
+  /// Adjusts **Trip Stops** and attached orders on an `assigned` delivery
+  /// **Trip** pre-departure (assigned **Driver**, individual session).
+  Future<Trip> adjustAssignedTripStops({
+    required String accessToken,
+    required String tripId,
+    required AdjustAssignedTripStopsRequest request,
+  });
+
+  /// Self-starts a catering delivery **Trip** from `packed` unassigned
+  /// delivery **Catering Orders** with **Loaded** **Handoff** confirmations,
+  /// start odometer, and pre-trip condition check (individual **Driver**
+  /// session).
+  Future<Trip> startDeliveryTrip({
+    required String accessToken,
+    required StartDeliveryTripRequest request,
+  });
+
+  /// Confirms **Loaded** **Handoffs** and departs an `assigned` catering
+  /// delivery **Trip** (assigned **Driver**, individual session).
+  Future<Trip> startAssignedTrip({
+    required String accessToken,
+    required String tripId,
+    required StartAssignedTripRequest request,
+  });
+
+  /// Progresses a **Trip Stop** (`en_route`, `arrived`, or `completed`) on an
+  /// active delivery **Trip** (assigned **Driver**, individual session).
+  Future<Trip> updateTripStop({
+    required String accessToken,
+    required String tripId,
+    required String stopId,
+    required UpdateTripStopRequest request,
   });
 
   /// Cancels an `assigned` catering delivery **Trip** before departure

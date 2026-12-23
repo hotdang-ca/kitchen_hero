@@ -1138,6 +1138,18 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
   }
 
   @override
+  Future<List<TripStopOrderSummary>> listReadyDeliveryOrders({
+    required String accessToken,
+  }) async {
+    final json = await _sendJson(
+      method: 'GET',
+      path: tripReadyOrdersPath,
+      accessToken: accessToken,
+    );
+    return ReadyDeliveryOrdersResponse.fromJson(json).orders;
+  }
+
+  @override
   Future<Trip> fetchTrip({
     required String accessToken,
     required String tripId,
@@ -1173,6 +1185,66 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
     final json = await _sendJson(
       method: 'PUT',
       path: tripPath(tripId),
+      body: request.toJson(),
+      accessToken: accessToken,
+    );
+    return Trip.fromJson(json);
+  }
+
+  @override
+  Future<Trip> adjustAssignedTripStops({
+    required String accessToken,
+    required String tripId,
+    required AdjustAssignedTripStopsRequest request,
+  }) async {
+    final json = await _sendJson(
+      method: 'PUT',
+      path: tripStopsPath(tripId),
+      body: request.toJson(),
+      accessToken: accessToken,
+    );
+    return Trip.fromJson(json);
+  }
+
+  @override
+  Future<Trip> startDeliveryTrip({
+    required String accessToken,
+    required StartDeliveryTripRequest request,
+  }) async {
+    final json = await _sendJson(
+      method: 'POST',
+      path: tripDeliveryPath,
+      body: request.toJson(),
+      accessToken: accessToken,
+    );
+    return Trip.fromJson(json);
+  }
+
+  @override
+  Future<Trip> startAssignedTrip({
+    required String accessToken,
+    required String tripId,
+    required StartAssignedTripRequest request,
+  }) async {
+    final json = await _sendJson(
+      method: 'POST',
+      path: tripStartPath(tripId),
+      body: request.toJson(),
+      accessToken: accessToken,
+    );
+    return Trip.fromJson(json);
+  }
+
+  @override
+  Future<Trip> updateTripStop({
+    required String accessToken,
+    required String tripId,
+    required String stopId,
+    required UpdateTripStopRequest request,
+  }) async {
+    final json = await _sendJson(
+      method: 'PATCH',
+      path: tripStopPath(tripId, stopId),
       body: request.toJson(),
       accessToken: accessToken,
     );

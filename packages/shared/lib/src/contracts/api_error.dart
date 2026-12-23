@@ -51,6 +51,7 @@ abstract final class ApiErrorCodes {
   static const String vehicleHasActiveTrip = 'vehicle_has_active_trip';
   static const String orderAlreadyAssignedToTrip =
       'order_already_assigned_to_trip';
+  static const String orderNotPacked = 'order_not_packed';
   static const String tripNotEditable = 'trip_not_editable';
   static const String invalidTripStageTransition =
       'invalid_trip_stage_transition';

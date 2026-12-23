@@ -4,6 +4,8 @@ import 'package:kitchen_hero_api/src/trips/trip_exceptions.dart';
 import 'package:kitchen_hero_shared/kitchen_hero_shared.dart';
 import 'package:postgres/postgres.dart';
 
+part 'trip_delivery_ops.dart';
+
 final RegExp _uuidPattern = RegExp(
   '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-'
   r'[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
@@ -383,99 +385,14 @@ class TripService {
           ConditionReportSeverity? reportSeverity,
           String vehicleName,
         })>((session) async {
-      final vehicleRows = await session.execute(
-        Sql.named('''
-          SELECT id, name, status, is_active, current_odometer
-          FROM vehicles
-          WHERE id = @vehicleId
-          FOR UPDATE
-        '''),
-        parameters: <String, Object?>{
-          'vehicleId': TypedValue(Type.uuid, vehicleId),
-        },
+      final vehicleCheck = await _lockAndValidateVehicleForDeparture(
+        session,
+        vehicleId: vehicleId,
+        driverStaffMemberId: driverStaffMemberId,
+        startOdometer: request.startOdometer,
+        photoMediaId: photoMediaId,
       );
-      if (vehicleRows.isEmpty) {
-        throw TripException.notFound('Vehicle not found.');
-      }
-      final vehicleName = vehicleRows.first[1]! as String;
-      final vehicleStatus =
-          VehicleStatus.fromWireValue(vehicleRows.first[2]! as String);
-      final isActive = vehicleRows.first[3]! as bool;
-      final currentOdometer = vehicleRows.first[4]! as int;
-
-      if (!isActive) {
-        throw TripException.conflict(
-          'Cannot start a Trip with a deactivated Vehicle.',
-          code: ApiErrorCodes.vehicleNotAvailable,
-        );
-      }
-      if (vehicleStatus == VehicleStatus.outOfService) {
-        throw TripException.conflict(
-          'Cannot start a Trip on a Vehicle that is Out of Service.',
-          code: ApiErrorCodes.vehicleNotAvailable,
-        );
-      }
-      if (vehicleStatus == VehicleStatus.inTransit) {
-        throw TripException.conflict(
-          'This Vehicle is already in transit on an active Trip.',
-          code: ApiErrorCodes.vehicleHasActiveTrip,
-        );
-      }
-
-      // Check active trip for Vehicle or Driver.
-      final activeVehicleTripRows = await session.execute(
-        Sql.named('''
-          SELECT id
-          FROM trips
-          WHERE vehicle_id = @vehicleId
-            AND stage IN ('en_route', 'on_non_delivery_trip', 'returning')
-          LIMIT 1
-        '''),
-        parameters: <String, Object?>{
-          'vehicleId': TypedValue(Type.uuid, vehicleId),
-        },
-      );
-      if (activeVehicleTripRows.isNotEmpty) {
-        throw TripException.conflict(
-          'This Vehicle already has an active Trip.',
-          code: ApiErrorCodes.vehicleHasActiveTrip,
-        );
-      }
-
-      final activeDriverTripRows = await session.execute(
-        Sql.named('''
-          SELECT id
-          FROM trips
-          WHERE driver_staff_id = @driverStaffId
-            AND stage IN ('en_route', 'on_non_delivery_trip', 'returning')
-          LIMIT 1
-        '''),
-        parameters: <String, Object?>{
-          'driverStaffId': TypedValue(Type.uuid, driverStaffMemberId),
-        },
-      );
-      if (activeDriverTripRows.isNotEmpty) {
-        throw TripException.conflict(
-          'You already have an active Trip in progress.',
-          code: ApiErrorCodes.driverHasActiveTrip,
-        );
-      }
-
-      final odometerError = validateMonotonicOdometer(
-        nextOdometer: request.startOdometer,
-        minimumOdometer: currentOdometer,
-        fieldLabel: 'Start odometer',
-      );
-      if (odometerError != null) {
-        throw TripException.validation(
-          odometerError.message,
-          code: odometerError.code,
-        );
-      }
-
-      if (photoMediaId != null) {
-        await _requireImageMedia(session, photoMediaId);
-      }
+      final vehicleName = vehicleCheck.vehicleName;
 
       // If pre-trip condition check failed with unsafe_do_not_use, commit the
       // Condition Report and Vehicle lockout, then reject departure with 409
@@ -483,38 +400,19 @@ class TripService {
       if (!request.conditionCheck.passed &&
           request.conditionCheck.severity ==
               ConditionReportSeverity.unsafeDoNotUse) {
-        final reportId = await _insertConditionReport(
+        final lockout = await _commitUnsafePreTripLockout(
           session,
           vehicleId: vehicleId,
-          tripId: null,
-          checkPhase: ConditionReportCheckPhase.preTrip,
-          actorStaffMemberId: driverStaffMemberId,
-          severity: ConditionReportSeverity.unsafeDoNotUse,
+          vehicleName: vehicleName,
+          driverStaffMemberId: driverStaffMemberId,
           description: request.conditionCheck.description!.trim(),
           photoMediaId: photoMediaId,
           nowUtc: nowUtc,
         );
-
-        await session.execute(
-          Sql.named('''
-            UPDATE vehicles
-            SET
-              status = 'out_of_service',
-              updated_by_staff_id = @actorId,
-              updated_at = @now
-            WHERE id = @vehicleId
-          '''),
-          parameters: <String, Object?>{
-            'vehicleId': TypedValue(Type.uuid, vehicleId),
-            'actorId': TypedValue(Type.uuid, driverStaffMemberId),
-            'now': nowUtc,
-          },
-        );
-
         return (
           trip: null,
           lockedOutOfService: true,
-          conditionReportId: reportId,
+          conditionReportId: lockout.conditionReportId,
           reportSeverity: ConditionReportSeverity.unsafeDoNotUse,
           vehicleName: vehicleName,
         );
@@ -568,20 +466,7 @@ class TripService {
         );
         tripId = tripRows.first[0]! as String;
       } on ServerException catch (error) {
-        if (error.code == '23505') {
-          if (error.constraintName == 'idx_trips_one_active_per_driver') {
-            throw TripException.conflict(
-              'You already have an active Trip in progress.',
-              code: ApiErrorCodes.driverHasActiveTrip,
-            );
-          }
-          if (error.constraintName == 'idx_trips_one_active_per_vehicle') {
-            throw TripException.conflict(
-              'This Vehicle already has an active Trip.',
-              code: ApiErrorCodes.vehicleHasActiveTrip,
-            );
-          }
-        }
+        _rethrowActiveTripUniqueViolation(error);
         rethrow;
       }
 

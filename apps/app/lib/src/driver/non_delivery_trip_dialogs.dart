@@ -5,8 +5,8 @@ import 'package:material_ui/material_ui.dart';
 /// Shared inline pre-/post-trip **Vehicle** condition check section with
 /// Pass/Report Issue selection, severity, description, and optional photo
 /// attachment.
-class _TripConditionCheckSection extends StatelessWidget {
-  const _TripConditionCheckSection({
+class TripConditionCheckSection extends StatelessWidget {
+  const TripConditionCheckSection({
     required this.title,
     required this.keyPrefix,
     required this.conditionPassed,
@@ -19,6 +19,7 @@ class _TripConditionCheckSection extends StatelessWidget {
     required this.onSeverityChanged,
     required this.onAttachPhoto,
     required this.onRemovePhoto,
+    super.key,
   });
 
   final String title;
@@ -127,7 +128,7 @@ class _TripConditionCheckSection extends StatelessWidget {
   }
 }
 
-Widget _buildDialogErrorBanner(ThemeData theme, String message) {
+Widget buildTripDialogErrorBanner(ThemeData theme, String message) {
   return Container(
     padding: const EdgeInsets.all(12),
     decoration: BoxDecoration(
@@ -322,7 +323,7 @@ class _StartNonDeliveryTripDialogState
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
               if (_errorMessage != null) ...<Widget>[
-                _buildDialogErrorBanner(theme, _errorMessage!),
+                buildTripDialogErrorBanner(theme, _errorMessage!),
                 const SizedBox(height: 12),
               ],
               DropdownButtonFormField<String>(
@@ -407,7 +408,7 @@ class _StartNonDeliveryTripDialogState
                 ),
               ),
               const SizedBox(height: 16),
-              _TripConditionCheckSection(
+              TripConditionCheckSection(
                 title: 'Pre-Trip Vehicle Condition Check',
                 keyPrefix: 'pre_trip',
                 conditionPassed: _conditionPassed,
@@ -593,7 +594,7 @@ class _ParkTripDialogState extends State<ParkTripDialog> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
               if (_errorMessage != null) ...<Widget>[
-                _buildDialogErrorBanner(theme, _errorMessage!),
+                buildTripDialogErrorBanner(theme, _errorMessage!),
                 const SizedBox(height: 12),
               ],
               Text(
@@ -614,7 +615,7 @@ class _ParkTripDialogState extends State<ParkTripDialog> {
                 ),
               ),
               const SizedBox(height: 16),
-              _TripConditionCheckSection(
+              TripConditionCheckSection(
                 title: 'Post-Trip Vehicle Condition Check',
                 keyPrefix: 'post_trip',
                 conditionPassed: _conditionPassed,

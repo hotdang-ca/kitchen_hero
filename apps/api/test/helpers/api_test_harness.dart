@@ -96,8 +96,14 @@ import '../../routes/api/v1/stations/roster.dart' as station_roster_route;
 import '../../routes/api/v1/trips/[id]/cancel.dart' as trip_cancel_route;
 import '../../routes/api/v1/trips/[id]/index.dart' as trip_by_id_route;
 import '../../routes/api/v1/trips/[id]/park.dart' as trip_park_route;
+import '../../routes/api/v1/trips/[id]/start.dart' as trip_start_route;
+import '../../routes/api/v1/trips/[id]/stops/[stop_id]/index.dart'
+    as trip_stop_by_id_route;
+import '../../routes/api/v1/trips/[id]/stops/index.dart' as trip_stops_route;
+import '../../routes/api/v1/trips/delivery.dart' as trip_delivery_route;
 import '../../routes/api/v1/trips/index.dart' as trips_route;
 import '../../routes/api/v1/trips/non_delivery.dart' as trip_non_delivery_route;
+import '../../routes/api/v1/trips/ready_orders.dart' as trip_ready_orders_route;
 import '../../routes/api/v1/vehicles/[id]/deactivate.dart'
     as vehicle_deactivate_route;
 import '../../routes/api/v1/vehicles/[id]/index.dart' as vehicle_by_id_route;
@@ -413,6 +419,14 @@ class ApiTestHarness {
       path: '/api/v1/trips',
       handler: trips_route.onRequest,
     ),
+    'api/v1/trips/ready_orders.dart': (
+      path: '/api/v1/trips/ready_orders',
+      handler: trip_ready_orders_route.onRequest,
+    ),
+    'api/v1/trips/delivery.dart': (
+      path: '/api/v1/trips/delivery',
+      handler: trip_delivery_route.onRequest,
+    ),
     'api/v1/trips/non_delivery.dart': (
       path: '/api/v1/trips/non_delivery',
       handler: trip_non_delivery_route.onRequest,
@@ -420,6 +434,18 @@ class ApiTestHarness {
     'api/v1/trips/[id]/index.dart': (
       path: '/api/v1/trips/<id>',
       handler: trip_by_id_route.onRequest,
+    ),
+    'api/v1/trips/[id]/stops/index.dart': (
+      path: '/api/v1/trips/<id>/stops',
+      handler: trip_stops_route.onRequest,
+    ),
+    'api/v1/trips/[id]/stops/[stop_id]/index.dart': (
+      path: '/api/v1/trips/<id>/stops/<stop_id>',
+      handler: trip_stop_by_id_route.onRequest,
+    ),
+    'api/v1/trips/[id]/start.dart': (
+      path: '/api/v1/trips/<id>/start',
+      handler: trip_start_route.onRequest,
     ),
     'api/v1/trips/[id]/cancel.dart': (
       path: '/api/v1/trips/<id>/cancel',

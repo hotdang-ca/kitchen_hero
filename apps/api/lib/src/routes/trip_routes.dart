@@ -5,6 +5,7 @@ import 'package:kitchen_hero_api/src/auth/auth_middleware.dart';
 import 'package:kitchen_hero_api/src/http/api_responses.dart';
 import 'package:kitchen_hero_api/src/server/api_dependencies.dart';
 import 'package:kitchen_hero_api/src/trips/trip_exceptions.dart';
+import 'package:kitchen_hero_api/src/trips/trip_service.dart';
 import 'package:kitchen_hero_shared/kitchen_hero_shared.dart';
 
 const Set<StaffRole> _tripViewerRoles = <StaffRole>{
@@ -61,6 +62,128 @@ Future<Response> handleCancelTrip(
         tripId: tripId,
       );
       return Response.json(body: cancelled.toJson());
+    },
+  );
+}
+
+Future<Response> handleReadyDeliveryOrders(RequestContext context) async {
+  final rejected = rejectUnlessMethod(context, HttpMethod.get);
+  if (rejected != null) return rejected;
+
+  return withIndividualRole(
+    context,
+    _tripViewerRoles,
+    (authenticatedContext, _) async {
+      final dependencies = authenticatedContext.read<ApiDependencies>();
+      final orders = await dependencies.tripService.listReadyDeliveryOrders();
+      return Response.json(
+        body: ReadyDeliveryOrdersResponse(orders: orders).toJson(),
+      );
+    },
+  );
+}
+
+Future<Response> handleAdjustAssignedTripStops(
+  RequestContext context,
+  String tripId,
+) async {
+  final rejected = rejectUnlessMethod(context, HttpMethod.put);
+  if (rejected != null) return rejected;
+
+  return withIndividualRole(
+    context,
+    const <StaffRole>{StaffRole.driver},
+    (authenticatedContext, principal) async {
+      final body = await readJsonObjectBody(authenticatedContext);
+      if (body.error != null) return body.error!;
+
+      final stops = _parseTripStopInputs(body.json!['stops']);
+      final dependencies = authenticatedContext.read<ApiDependencies>();
+      final updated = await dependencies.tripService.adjustAssignedTripStops(
+        driverStaffMemberId: principal.staffMember.id,
+        tripId: tripId,
+        request: AdjustAssignedTripStopsRequest(stops: stops),
+      );
+      return Response.json(body: updated.toJson());
+    },
+  );
+}
+
+Future<Response> handleStartDeliveryTrip(RequestContext context) async {
+  final rejected = rejectUnlessMethod(context, HttpMethod.post);
+  if (rejected != null) return rejected;
+
+  return withIndividualRole(
+    context,
+    const <StaffRole>{StaffRole.driver},
+    (authenticatedContext, principal) async {
+      final body = await readJsonObjectBody(authenticatedContext);
+      if (body.error != null) return body.error!;
+
+      final request = _parseStartDeliveryTripRequest(body.json!);
+      final dependencies = authenticatedContext.read<ApiDependencies>();
+      final started = await dependencies.tripService.startDeliveryTrip(
+        driverStaffMemberId: principal.staffMember.id,
+        request: request,
+      );
+      return Response.json(
+        statusCode: HttpStatus.created,
+        body: started.toJson(),
+      );
+    },
+  );
+}
+
+Future<Response> handleStartAssignedTrip(
+  RequestContext context,
+  String tripId,
+) async {
+  final rejected = rejectUnlessMethod(context, HttpMethod.post);
+  if (rejected != null) return rejected;
+
+  return withIndividualRole(
+    context,
+    const <StaffRole>{StaffRole.driver},
+    (authenticatedContext, principal) async {
+      final body = await readJsonObjectBody(authenticatedContext);
+      if (body.error != null) return body.error!;
+
+      final request = _parseStartAssignedTripRequest(body.json!);
+      final dependencies = authenticatedContext.read<ApiDependencies>();
+      final started = await dependencies.tripService.startAssignedTrip(
+        driverStaffMemberId: principal.staffMember.id,
+        tripId: tripId,
+        request: request,
+      );
+      return Response.json(body: started.toJson());
+    },
+  );
+}
+
+Future<Response> handleUpdateTripStop(
+  RequestContext context,
+  String tripId,
+  String stopId,
+) async {
+  final rejected = rejectUnlessMethod(context, HttpMethod.patch);
+  if (rejected != null) return rejected;
+
+  return withIndividualRole(
+    context,
+    const <StaffRole>{StaffRole.driver},
+    (authenticatedContext, principal) async {
+      final body = await readJsonObjectBody(authenticatedContext);
+      if (body.error != null) return body.error!;
+
+      final request = _parseUpdateTripStopRequest(body.json!);
+      final dependencies = authenticatedContext.read<ApiDependencies>();
+      final updated = await dependencies.tripService.updateTripStop(
+        driverStaffMemberId: principal.staffMember.id,
+        tripId: tripId,
+        stopId: stopId,
+        request: request,
+      );
+      return Response.json(body: updated.toJson());
     },
   );
 }
@@ -240,7 +363,16 @@ CreateAssignedTripRequest _parseCreateAssignedTripRequest(
       'Field "driverStaffId" must be a non-empty string.',
     );
   }
-  final rawStops = json['stops'];
+  final stops = _parseTripStopInputs(json['stops']);
+
+  return CreateAssignedTripRequest(
+    vehicleId: rawVehicleId,
+    driverStaffId: rawDriverStaffId,
+    stops: stops,
+  );
+}
+
+List<TripStopInput> _parseTripStopInputs(Object? rawStops) {
   if (rawStops is! List) {
     throw TripException.validation('Field "stops" must be a JSON array.');
   }
@@ -277,12 +409,7 @@ CreateAssignedTripRequest _parseCreateAssignedTripRequest(
       ),
     );
   }
-
-  return CreateAssignedTripRequest(
-    vehicleId: rawVehicleId,
-    driverStaffId: rawDriverStaffId,
-    stops: stops,
-  );
+  return stops;
 }
 
 StartNonDeliveryTripRequest _parseStartNonDeliveryTripRequest(
@@ -392,5 +519,161 @@ TripConditionCheckInput _parseConditionCheck(Object? raw) {
     severity: severity,
     description: rawDescription as String?,
     photoMediaId: rawPhotoMediaId as String?,
+  );
+}
+
+List<DriverOrderLoadInput> _parseDriverOrderLoads(Object? rawLoads) {
+  if (rawLoads is! List) {
+    throw TripException.validation('Field "orderLoads" must be a JSON array.');
+  }
+  final loads = <DriverOrderLoadInput>[];
+  for (final item in rawLoads) {
+    if (item is! Map) {
+      throw TripException.validation(
+        'Each orderLoads entry must be a JSON object.',
+      );
+    }
+    final map = Map<String, Object?>.from(item);
+    final rawOrderId = map['cateringOrderId'];
+    if (rawOrderId is! String || rawOrderId.trim().isEmpty) {
+      throw TripException.validation(
+        'Each orderLoads entry must include string "cateringOrderId".',
+      );
+    }
+    final rawActual = map['actualContainerCount'];
+    if (rawActual is! int) {
+      throw TripException.validation(
+        'Field "actualContainerCount" must be an integer.',
+        code: ApiErrorCodes.invalidContainerCount,
+      );
+    }
+    VarianceType? varianceType;
+    final rawVarianceType = map['varianceType'];
+    if (rawVarianceType != null) {
+      if (rawVarianceType is! String) {
+        throw TripException.validation(
+          'Field "varianceType" must be a string.',
+        );
+      }
+      varianceType = VarianceType.tryFromWireValue(rawVarianceType);
+      if (varianceType == null) {
+        throw TripException.validation(
+          'Field "varianceType" must be "shorted", "substituted", or "waived".',
+        );
+      }
+    }
+    final rawVarianceReason = map['varianceReason'];
+    if (rawVarianceReason != null && rawVarianceReason is! String) {
+      throw TripException.validation(
+        'Field "varianceReason" must be a string.',
+      );
+    }
+    final rawNote = map['note'];
+    if (rawNote != null && rawNote is! String) {
+      throw TripException.validation('Field "note" must be a string.');
+    }
+    loads.add(
+      DriverOrderLoadInput(
+        cateringOrderId: rawOrderId,
+        actualContainerCount: rawActual,
+        varianceType: varianceType,
+        varianceReason: rawVarianceReason as String?,
+        note: rawNote as String?,
+      ),
+    );
+  }
+  return loads;
+}
+
+StartDeliveryTripRequest _parseStartDeliveryTripRequest(
+  Map<String, Object?> json,
+) {
+  final rawVehicleId = json['vehicleId'];
+  if (rawVehicleId is! String || rawVehicleId.trim().isEmpty) {
+    throw TripException.validation(
+      'Field "vehicleId" must be a non-empty string.',
+    );
+  }
+  final stops = _parseTripStopInputs(json['stops']);
+  final orderLoads = _parseDriverOrderLoads(json['orderLoads']);
+  final rawStartOdometer = json['startOdometer'];
+  if (rawStartOdometer is! int) {
+    throw TripException.validation(
+      'Field "startOdometer" must be a non-negative integer.',
+      code: ApiErrorCodes.invalidOdometer,
+    );
+  }
+  final conditionCheck = _parseConditionCheck(json['conditionCheck']);
+  return StartDeliveryTripRequest(
+    vehicleId: rawVehicleId,
+    stops: stops,
+    orderLoads: orderLoads,
+    startOdometer: rawStartOdometer,
+    conditionCheck: conditionCheck,
+  );
+}
+
+StartAssignedTripRequest _parseStartAssignedTripRequest(
+  Map<String, Object?> json,
+) {
+  final orderLoads = _parseDriverOrderLoads(json['orderLoads']);
+  final rawStartOdometer = json['startOdometer'];
+  if (rawStartOdometer is! int) {
+    throw TripException.validation(
+      'Field "startOdometer" must be a non-negative integer.',
+      code: ApiErrorCodes.invalidOdometer,
+    );
+  }
+  final conditionCheck = _parseConditionCheck(json['conditionCheck']);
+  return StartAssignedTripRequest(
+    orderLoads: orderLoads,
+    startOdometer: rawStartOdometer,
+    conditionCheck: conditionCheck,
+  );
+}
+
+UpdateTripStopRequest _parseUpdateTripStopRequest(Map<String, Object?> json) {
+  final rawStage = json['stage'];
+  if (rawStage is! String) {
+    throw TripException.validation('Field "stage" must be a string.');
+  }
+  final stage = TripStopStage.tryFromWireValue(rawStage);
+  if (stage == null) {
+    throw TripException.validation(
+      'Field "stage" must be "en_route", "arrived", or "completed".',
+    );
+  }
+  final rawArrivalOdometer = json['arrivalOdometer'];
+  if (rawArrivalOdometer != null && rawArrivalOdometer is! int) {
+    throw TripException.validation(
+      'Field "arrivalOdometer" must be a non-negative integer.',
+      code: ApiErrorCodes.invalidOdometer,
+    );
+  }
+  final rawGpsLat = json['gpsLat'];
+  if (rawGpsLat != null && rawGpsLat is! num) {
+    throw TripException.validation('Field "gpsLat" must be a number.');
+  }
+  final rawGpsLng = json['gpsLng'];
+  if (rawGpsLng != null && rawGpsLng is! num) {
+    throw TripException.validation('Field "gpsLng" must be a number.');
+  }
+  final rawDeliveryNote = json['deliveryNote'];
+  if (rawDeliveryNote != null && rawDeliveryNote is! String) {
+    throw TripException.validation('Field "deliveryNote" must be a string.');
+  }
+  final rawPhotoMediaId = json['deliveryPhotoMediaId'];
+  if (rawPhotoMediaId != null && rawPhotoMediaId is! String) {
+    throw TripException.validation(
+      'Field "deliveryPhotoMediaId" must be a string.',
+    );
+  }
+  return UpdateTripStopRequest(
+    stage: stage,
+    arrivalOdometer: rawArrivalOdometer as int?,
+    gpsLat: (rawGpsLat as num?)?.toDouble(),
+    gpsLng: (rawGpsLng as num?)?.toDouble(),
+    deliveryNote: rawDeliveryNote as String?,
+    deliveryPhotoMediaId: rawPhotoMediaId as String?,
   );
 }

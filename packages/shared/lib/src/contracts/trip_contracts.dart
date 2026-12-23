@@ -5,11 +5,30 @@ import 'package:meta/meta.dart';
 /// Base REST path for **Trip** collection endpoints.
 const String tripsPath = '/api/v1/trips';
 
+/// REST path for listing `packed` unassigned delivery **Catering Orders**
+/// ready for a **Driver** to load or add to a **Trip**.
+const String tripReadyOrdersPath = '$tripsPath/ready_orders';
+
+/// REST path for a **Driver** self-starting a catering delivery **Trip**.
+const String tripDeliveryPath = '$tripsPath/delivery';
+
 /// REST path for starting an authorized non-delivery **Trip**.
 const String tripNonDeliveryPath = '$tripsPath/non_delivery';
 
 /// REST path for fetching or updating a single **Trip**.
 String tripPath(String tripId) => '$tripsPath/${Uri.encodeComponent(tripId)}';
+
+/// REST path for a **Driver** adjusting **Trip Stops** / attached orders on an
+/// `assigned` **Trip** pre-departure.
+String tripStopsPath(String tripId) => '${tripPath(tripId)}/stops';
+
+/// REST path for updating a single **Trip Stop** during delivery progression.
+String tripStopPath(String tripId, String stopId) =>
+    '${tripStopsPath(tripId)}/${Uri.encodeComponent(stopId)}';
+
+/// REST path for a **Driver** confirming **Loaded** **Handoffs** and
+/// departing an `assigned` catering delivery **Trip**.
+String tripStartPath(String tripId) => '${tripPath(tripId)}/start';
 
 /// REST path for cancelling an `assigned` **Trip**.
 String tripCancelPath(String tripId) => '${tripPath(tripId)}/cancel';
@@ -971,6 +990,358 @@ class ParkTripRequest {
 
   @override
   int get hashCode => Object.hash(endOdometer, conditionCheck);
+}
+
+/// Response wrapper for `GET /api/v1/trips/ready_orders`.
+@immutable
+class ReadyDeliveryOrdersResponse {
+  const ReadyDeliveryOrdersResponse({required this.orders});
+
+  factory ReadyDeliveryOrdersResponse.fromJson(Map<String, Object?> json) {
+    final raw = json['orders'];
+    if (raw is! List<Object?>) {
+      throw const FormatException('Field "orders" must be a JSON array.');
+    }
+    return ReadyDeliveryOrdersResponse(
+      orders: raw
+          .map(
+            (item) => TripStopOrderSummary.fromJson(
+              Map<String, Object?>.from(item! as Map<Object?, Object?>),
+            ),
+          )
+          .toList(growable: false),
+    );
+  }
+
+  final List<TripStopOrderSummary> orders;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'orders': orders.map((order) => order.toJson()).toList(growable: false),
+    };
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is ReadyDeliveryOrdersResponse &&
+        _listEquals(other.orders, orders);
+  }
+
+  @override
+  int get hashCode => Object.hashAll(orders);
+}
+
+/// Pre-departure **Driver** adjustment of **Trip Stops** and attached orders
+/// on an `assigned` delivery **Trip**.
+@immutable
+class AdjustAssignedTripStopsRequest {
+  const AdjustAssignedTripStopsRequest({required this.stops});
+
+  factory AdjustAssignedTripStopsRequest.fromJson(Map<String, Object?> json) {
+    final rawStops = json['stops'];
+    if (rawStops is! List<Object?>) {
+      throw const FormatException('Field "stops" must be a JSON array.');
+    }
+    return AdjustAssignedTripStopsRequest(
+      stops: rawStops
+          .map(
+            (item) => TripStopInput.fromJson(
+              Map<String, Object?>.from(item! as Map<Object?, Object?>),
+            ),
+          )
+          .toList(growable: false),
+    );
+  }
+
+  final List<TripStopInput> stops;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'stops': stops.map((s) => s.toJson()).toList(growable: false),
+    };
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is AdjustAssignedTripStopsRequest &&
+        _listEquals(other.stops, stops);
+  }
+
+  @override
+  int get hashCode => Object.hashAll(stops);
+}
+
+/// Per-order **Loaded** **Handoff** confirmation submitted by a **Driver** on
+/// delivery **Trip** departure.
+@immutable
+class DriverOrderLoadInput {
+  const DriverOrderLoadInput({
+    required this.cateringOrderId,
+    required this.actualContainerCount,
+    this.varianceType,
+    this.varianceReason,
+    this.note,
+  });
+
+  factory DriverOrderLoadInput.fromJson(Map<String, Object?> json) {
+    return DriverOrderLoadInput(
+      cateringOrderId: json['cateringOrderId']! as String,
+      actualContainerCount: (json['actualContainerCount']! as num).toInt(),
+      varianceType: json['varianceType'] == null
+          ? null
+          : VarianceType.fromWireValue(json['varianceType']! as String),
+      varianceReason: json['varianceReason'] as String?,
+      note: json['note'] as String?,
+    );
+  }
+
+  final String cateringOrderId;
+  final int actualContainerCount;
+  final VarianceType? varianceType;
+  final String? varianceReason;
+  final String? note;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'cateringOrderId': cateringOrderId,
+      'actualContainerCount': actualContainerCount,
+      if (varianceType != null) 'varianceType': varianceType!.wireValue,
+      if (varianceReason != null) 'varianceReason': varianceReason,
+      if (note != null) 'note': note,
+    };
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is DriverOrderLoadInput &&
+        other.cateringOrderId == cateringOrderId &&
+        other.actualContainerCount == actualContainerCount &&
+        other.varianceType == varianceType &&
+        other.varianceReason == varianceReason &&
+        other.note == note;
+  }
+
+  @override
+  int get hashCode => Object.hash(
+        cateringOrderId,
+        actualContainerCount,
+        varianceType,
+        varianceReason,
+        note,
+      );
+}
+
+/// Request payload for a **Driver** self-starting a catering delivery **Trip**
+/// (`POST /api/v1/trips/delivery`).
+@immutable
+class StartDeliveryTripRequest {
+  const StartDeliveryTripRequest({
+    required this.vehicleId,
+    required this.stops,
+    required this.orderLoads,
+    required this.startOdometer,
+    required this.conditionCheck,
+  });
+
+  factory StartDeliveryTripRequest.fromJson(Map<String, Object?> json) {
+    final rawStops = json['stops'];
+    if (rawStops is! List<Object?>) {
+      throw const FormatException('Field "stops" must be a JSON array.');
+    }
+    final rawLoads = json['orderLoads'];
+    if (rawLoads is! List<Object?>) {
+      throw const FormatException('Field "orderLoads" must be a JSON array.');
+    }
+    return StartDeliveryTripRequest(
+      vehicleId: json['vehicleId']! as String,
+      stops: rawStops
+          .map(
+            (item) => TripStopInput.fromJson(
+              Map<String, Object?>.from(item! as Map<Object?, Object?>),
+            ),
+          )
+          .toList(growable: false),
+      orderLoads: rawLoads
+          .map(
+            (item) => DriverOrderLoadInput.fromJson(
+              Map<String, Object?>.from(item! as Map<Object?, Object?>),
+            ),
+          )
+          .toList(growable: false),
+      startOdometer: (json['startOdometer']! as num).toInt(),
+      conditionCheck: TripConditionCheckInput.fromJson(
+        Map<String, Object?>.from(
+          json['conditionCheck']! as Map<Object?, Object?>,
+        ),
+      ),
+    );
+  }
+
+  final String vehicleId;
+  final List<TripStopInput> stops;
+  final List<DriverOrderLoadInput> orderLoads;
+  final int startOdometer;
+  final TripConditionCheckInput conditionCheck;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'vehicleId': vehicleId,
+      'stops': stops.map((s) => s.toJson()).toList(growable: false),
+      'orderLoads': orderLoads.map((l) => l.toJson()).toList(growable: false),
+      'startOdometer': startOdometer,
+      'conditionCheck': conditionCheck.toJson(),
+    };
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is StartDeliveryTripRequest &&
+        other.vehicleId == vehicleId &&
+        _listEquals(other.stops, stops) &&
+        _listEquals(other.orderLoads, orderLoads) &&
+        other.startOdometer == startOdometer &&
+        other.conditionCheck == conditionCheck;
+  }
+
+  @override
+  int get hashCode => Object.hash(
+        vehicleId,
+        Object.hashAll(stops),
+        Object.hashAll(orderLoads),
+        startOdometer,
+        conditionCheck,
+      );
+}
+
+/// Request payload for a **Driver** departing an `assigned` catering delivery
+/// **Trip** (`POST /api/v1/trips/<id>/start`).
+@immutable
+class StartAssignedTripRequest {
+  const StartAssignedTripRequest({
+    required this.orderLoads,
+    required this.startOdometer,
+    required this.conditionCheck,
+  });
+
+  factory StartAssignedTripRequest.fromJson(Map<String, Object?> json) {
+    final rawLoads = json['orderLoads'];
+    if (rawLoads is! List<Object?>) {
+      throw const FormatException('Field "orderLoads" must be a JSON array.');
+    }
+    return StartAssignedTripRequest(
+      orderLoads: rawLoads
+          .map(
+            (item) => DriverOrderLoadInput.fromJson(
+              Map<String, Object?>.from(item! as Map<Object?, Object?>),
+            ),
+          )
+          .toList(growable: false),
+      startOdometer: (json['startOdometer']! as num).toInt(),
+      conditionCheck: TripConditionCheckInput.fromJson(
+        Map<String, Object?>.from(
+          json['conditionCheck']! as Map<Object?, Object?>,
+        ),
+      ),
+    );
+  }
+
+  final List<DriverOrderLoadInput> orderLoads;
+  final int startOdometer;
+  final TripConditionCheckInput conditionCheck;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'orderLoads': orderLoads.map((l) => l.toJson()).toList(growable: false),
+      'startOdometer': startOdometer,
+      'conditionCheck': conditionCheck.toJson(),
+    };
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is StartAssignedTripRequest &&
+        _listEquals(other.orderLoads, orderLoads) &&
+        other.startOdometer == startOdometer &&
+        other.conditionCheck == conditionCheck;
+  }
+
+  @override
+  int get hashCode => Object.hash(
+        Object.hashAll(orderLoads),
+        startOdometer,
+        conditionCheck,
+      );
+}
+
+/// Request payload for progressing a **Trip Stop** (`en_route`, `arrived`, or
+/// `completed`) via `PATCH /api/v1/trips/<id>/stops/<stop_id>`.
+@immutable
+class UpdateTripStopRequest {
+  const UpdateTripStopRequest({
+    required this.stage,
+    this.arrivalOdometer,
+    this.gpsLat,
+    this.gpsLng,
+    this.deliveryNote,
+    this.deliveryPhotoMediaId,
+  });
+
+  factory UpdateTripStopRequest.fromJson(Map<String, Object?> json) {
+    return UpdateTripStopRequest(
+      stage: TripStopStage.fromWireValue(json['stage']! as String),
+      arrivalOdometer: (json['arrivalOdometer'] as num?)?.toInt(),
+      gpsLat: (json['gpsLat'] as num?)?.toDouble(),
+      gpsLng: (json['gpsLng'] as num?)?.toDouble(),
+      deliveryNote: json['deliveryNote'] as String?,
+      deliveryPhotoMediaId: json['deliveryPhotoMediaId'] as String?,
+    );
+  }
+
+  final TripStopStage stage;
+  final int? arrivalOdometer;
+  final double? gpsLat;
+  final double? gpsLng;
+  final String? deliveryNote;
+  final String? deliveryPhotoMediaId;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'stage': stage.wireValue,
+      if (arrivalOdometer != null) 'arrivalOdometer': arrivalOdometer,
+      if (gpsLat != null) 'gpsLat': gpsLat,
+      if (gpsLng != null) 'gpsLng': gpsLng,
+      if (deliveryNote != null) 'deliveryNote': deliveryNote,
+      if (deliveryPhotoMediaId != null)
+        'deliveryPhotoMediaId': deliveryPhotoMediaId,
+    };
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is UpdateTripStopRequest &&
+        other.stage == stage &&
+        other.arrivalOdometer == arrivalOdometer &&
+        other.gpsLat == gpsLat &&
+        other.gpsLng == gpsLng &&
+        other.deliveryNote == deliveryNote &&
+        other.deliveryPhotoMediaId == deliveryPhotoMediaId;
+  }
+
+  @override
+  int get hashCode => Object.hash(
+        stage,
+        arrivalOdometer,
+        gpsLat,
+        gpsLng,
+        deliveryNote,
+        deliveryPhotoMediaId,
+      );
 }
 
 bool _listEquals<T>(List<T> a, List<T> b) {
