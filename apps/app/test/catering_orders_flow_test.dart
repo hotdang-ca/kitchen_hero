@@ -122,8 +122,7 @@ void main() {
           await tester.pumpAndSettle();
 
           // Open Manager Orders tab.
-          await tester.tap(find.byKey(const Key('manager_admin_tab_orders')));
-          await tester.pumpAndSettle();
+          await tapManagerAdminTab(tester, ManagerAdminTab.orders);
           expect(
             find.byKey(const Key('manager_orders_tab_view')),
             findsOneWidget,

@@ -18,8 +18,8 @@ export 'package:kitchen_hero_app/src/shell/manager_admin_tab.dart';
 ///
 /// Each sub-tab (**Dashboard**, **Orders**, **Catalog**, **Checklists**,
 /// **Templates**, **Staff**, **Stations**, **Trips**, **Fleet**, **History**)
-/// is backed by its own isolated widget so feature tickets evolve their panes
-/// independently without shell wiring conflicts.
+/// is backed by its own isolated widget and driven directly from
+/// [ManagerAdminTab.values] so tab order and indices stay in compile-time sync.
 class ManagerAdminWorkspace extends StatefulWidget {
   const ManagerAdminWorkspace({
     required this.transport,
@@ -61,6 +61,62 @@ class _ManagerAdminWorkspaceState extends State<ManagerAdminWorkspace>
     }
   }
 
+  Widget _buildTabView(ManagerAdminTab tab, {required bool stationsReadOnly}) {
+    return switch (tab) {
+      ManagerAdminTab.dashboard => ManagerDashboardTab(
+          transport: widget.transport,
+          accessToken: widget.accessToken,
+          staffMember: widget.staffMember,
+          onSelectTab: _selectTab,
+        ),
+      ManagerAdminTab.orders => ManagerOrdersTab(
+          transport: widget.transport,
+          accessToken: widget.accessToken,
+          staffMember: widget.staffMember,
+        ),
+      ManagerAdminTab.catalog => MenuCatalogTab(
+          transport: widget.transport,
+          accessToken: widget.accessToken,
+          staffMember: widget.staffMember,
+        ),
+      ManagerAdminTab.checklists => ManagerChecklistsTab(
+          transport: widget.transport,
+          accessToken: widget.accessToken,
+        ),
+      ManagerAdminTab.templates => ChecklistTemplatesTab(
+          transport: widget.transport,
+          accessToken: widget.accessToken,
+          staffMember: widget.staffMember,
+        ),
+      ManagerAdminTab.staff => StaffAdminTab(
+          transport: widget.transport,
+          accessToken: widget.accessToken,
+          staffMember: widget.staffMember,
+        ),
+      ManagerAdminTab.stations => StationProvisioningView(
+          transport: widget.transport,
+          accessToken: widget.accessToken,
+          staffMember: widget.staffMember,
+          readOnly: stationsReadOnly,
+        ),
+      ManagerAdminTab.trips => ManagerTripsTab(
+          transport: widget.transport,
+          accessToken: widget.accessToken,
+          staffMember: widget.staffMember,
+        ),
+      ManagerAdminTab.fleet => ManagerFleetTab(
+          transport: widget.transport,
+          accessToken: widget.accessToken,
+          staffMember: widget.staffMember,
+        ),
+      ManagerAdminTab.history => ManagerHistoryTab(
+          transport: widget.transport,
+          accessToken: widget.accessToken,
+          staffMember: widget.staffMember,
+        ),
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -98,48 +154,9 @@ class _ManagerAdminWorkspaceState extends State<ManagerAdminWorkspace>
                 controller: _tabController,
                 isScrollable: true,
                 tabAlignment: TabAlignment.start,
-                tabs: const <Widget>[
-                  Tab(
-                    key: Key('manager_admin_tab_dashboard'),
-                    text: 'Dashboard',
-                  ),
-                  Tab(
-                    key: Key('manager_admin_tab_orders'),
-                    text: 'Orders',
-                  ),
-                  Tab(
-                    key: Key('manager_admin_tab_catalog'),
-                    text: 'Catalog',
-                  ),
-                  Tab(
-                    key: Key('manager_admin_tab_checklists'),
-                    text: 'Checklists',
-                  ),
-                  Tab(
-                    key: Key('manager_admin_tab_templates'),
-                    text: 'Templates',
-                  ),
-                  Tab(
-                    key: Key('manager_admin_tab_staff'),
-                    text: 'Staff',
-                  ),
-                  Tab(
-                    key: Key('manager_admin_tab_stations'),
-                    text: 'Stations',
-                  ),
-                  Tab(
-                    key: Key('manager_admin_tab_trips'),
-                    text: 'Trips',
-                  ),
-                  Tab(
-                    key: Key('manager_admin_tab_fleet'),
-                    text: 'Fleet',
-                  ),
-                  Tab(
-                    key: Key('manager_admin_tab_history'),
-                    text: 'History',
-                  ),
-                ],
+                tabs: ManagerAdminTab.values
+                    .map((tab) => Tab(key: tab.tabKey, text: tab.label))
+                    .toList(growable: false),
               ),
             ],
           ),
@@ -147,59 +164,14 @@ class _ManagerAdminWorkspaceState extends State<ManagerAdminWorkspace>
         Expanded(
           child: TabBarView(
             controller: _tabController,
-            children: <Widget>[
-              ManagerDashboardTab(
-                transport: widget.transport,
-                accessToken: widget.accessToken,
-                staffMember: widget.staffMember,
-                onSelectTab: _selectTab,
-              ),
-              ManagerOrdersTab(
-                transport: widget.transport,
-                accessToken: widget.accessToken,
-                staffMember: widget.staffMember,
-              ),
-              MenuCatalogTab(
-                transport: widget.transport,
-                accessToken: widget.accessToken,
-                staffMember: widget.staffMember,
-              ),
-              ManagerChecklistsTab(
-                transport: widget.transport,
-                accessToken: widget.accessToken,
-              ),
-              ChecklistTemplatesTab(
-                transport: widget.transport,
-                accessToken: widget.accessToken,
-                staffMember: widget.staffMember,
-              ),
-              StaffAdminTab(
-                transport: widget.transport,
-                accessToken: widget.accessToken,
-                staffMember: widget.staffMember,
-              ),
-              StationProvisioningView(
-                transport: widget.transport,
-                accessToken: widget.accessToken,
-                staffMember: widget.staffMember,
-                readOnly: stationsReadOnly,
-              ),
-              ManagerTripsTab(
-                transport: widget.transport,
-                accessToken: widget.accessToken,
-                staffMember: widget.staffMember,
-              ),
-              ManagerFleetTab(
-                transport: widget.transport,
-                accessToken: widget.accessToken,
-                staffMember: widget.staffMember,
-              ),
-              ManagerHistoryTab(
-                transport: widget.transport,
-                accessToken: widget.accessToken,
-                staffMember: widget.staffMember,
-              ),
-            ],
+            children: ManagerAdminTab.values
+                .map(
+                  (tab) => _buildTabView(
+                    tab,
+                    stationsReadOnly: stationsReadOnly,
+                  ),
+                )
+                .toList(growable: false),
           ),
         ),
       ],

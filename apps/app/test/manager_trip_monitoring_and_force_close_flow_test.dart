@@ -200,11 +200,7 @@ void main() {
         );
 
         // Open Trips tab.
-        final tripsTab = find.byKey(const Key('manager_admin_tab_trips'));
-        await tester.ensureVisible(tripsTab);
-        await tester.pumpAndSettle();
-        await tester.tap(tripsTab);
-        await tester.pumpAndSettle();
+        await tapManagerAdminTab(tester, ManagerAdminTab.trips);
 
         expect(
           find.byKey(Key('manager_trip_card_${assignedTrip.id}')),

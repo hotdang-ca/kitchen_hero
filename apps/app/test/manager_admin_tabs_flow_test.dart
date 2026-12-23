@@ -160,12 +160,7 @@ void main() {
           expect(find.text('Catering Orders'), findsOneWidget);
 
           // Return to Dashboard and verify quick-jump to History tab.
-          final dashboardTab =
-              find.byKey(const Key('manager_admin_tab_dashboard'));
-          await tester.ensureVisible(dashboardTab);
-          await tester.pumpAndSettle();
-          await tester.tap(dashboardTab);
-          await tester.pumpAndSettle();
+          await tapManagerAdminTab(tester, ManagerAdminTab.dashboard);
           expect(find.text('Operations Dashboard'), findsOneWidget);
 
           await tester.tap(find.byKey(const Key('dashboard_jump_history')));
@@ -173,11 +168,7 @@ void main() {
           expect(find.text('Operations History'), findsOneWidget);
 
           // Navigate to Orders tab directly.
-          final ordersTab = find.byKey(const Key('manager_admin_tab_orders'));
-          await tester.ensureVisible(ordersTab);
-          await tester.pumpAndSettle();
-          await tester.tap(ordersTab);
-          await tester.pumpAndSettle();
+          await tapManagerAdminTab(tester, ManagerAdminTab.orders);
           expect(find.text('Catering Orders'), findsOneWidget);
 
           // Navigate to Catalog tab.
@@ -226,27 +217,15 @@ void main() {
           );
 
           // Navigate to Trips tab.
-          final tripsTab = find.byKey(const Key('manager_admin_tab_trips'));
-          await tester.ensureVisible(tripsTab);
-          await tester.pumpAndSettle();
-          await tester.tap(tripsTab);
-          await tester.pumpAndSettle();
+          await tapManagerAdminTab(tester, ManagerAdminTab.trips);
           expect(find.text('Vehicle Trips'), findsOneWidget);
 
           // Navigate to Fleet tab.
-          final fleetTab = find.byKey(const Key('manager_admin_tab_fleet'));
-          await tester.ensureVisible(fleetTab);
-          await tester.pumpAndSettle();
-          await tester.tap(fleetTab);
-          await tester.pumpAndSettle();
+          await tapManagerAdminTab(tester, ManagerAdminTab.fleet);
           expect(find.text('Fleet & Condition Reports'), findsOneWidget);
 
           // Navigate to History tab.
-          final historyTab = find.byKey(const Key('manager_admin_tab_history'));
-          await tester.ensureVisible(historyTab);
-          await tester.pumpAndSettle();
-          await tester.tap(historyTab);
-          await tester.pumpAndSettle();
+          await tapManagerAdminTab(tester, ManagerAdminTab.history);
           expect(find.text('Operations History'), findsOneWidget);
 
           // Renders cleanly on Tablet (800x1024) and Mobile (390x844) without
@@ -378,25 +357,13 @@ void main() {
           expect(find.text('Main Kitchen'), findsOneWidget);
 
           // Navigate to Trips, Fleet, and History tabs as Manager.
-          final tripsTab = find.byKey(const Key('manager_admin_tab_trips'));
-          await tester.ensureVisible(tripsTab);
-          await tester.pumpAndSettle();
-          await tester.tap(tripsTab);
-          await tester.pumpAndSettle();
+          await tapManagerAdminTab(tester, ManagerAdminTab.trips);
           expect(find.text('Vehicle Trips'), findsOneWidget);
 
-          final fleetTab = find.byKey(const Key('manager_admin_tab_fleet'));
-          await tester.ensureVisible(fleetTab);
-          await tester.pumpAndSettle();
-          await tester.tap(fleetTab);
-          await tester.pumpAndSettle();
+          await tapManagerAdminTab(tester, ManagerAdminTab.fleet);
           expect(find.text('Fleet & Condition Reports'), findsOneWidget);
 
-          final historyTab = find.byKey(const Key('manager_admin_tab_history'));
-          await tester.ensureVisible(historyTab);
-          await tester.pumpAndSettle();
-          await tester.tap(historyTab);
-          await tester.pumpAndSettle();
+          await tapManagerAdminTab(tester, ManagerAdminTab.history);
           expect(find.text('Operations History'), findsOneWidget);
         },
       );
