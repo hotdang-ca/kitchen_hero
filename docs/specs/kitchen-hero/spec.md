@@ -274,5 +274,6 @@ Each sprint delivers a deployable, testable vertical slice (API + shared contrac
 - **4.2** In-app WebSocket alert banners + toggleable audible chime on Kitchen/Packaging tablets.
 - **4.3** Filterable read-only History tables + CSV exports in Manager Web: Checklists, Trips & Mileage, and Catering Order Fulfillment & Variances.
 - **4.4** Flutter local write-queue & reconnect sync hardening (idempotency keys, "Queued (N pending)" indicator, conflict surfacing) tested against simulated Wi-Fi/cellular drops.
-- **4.5** Pilot readiness: seed scripts for The Restaurant's initial roles/stations/templates, end-to-end smoke suite, and production container deployment guide.
+- **4.5** Real file & photo picker dialogs + upload progress UI across all media surfaces (checklist item photos, catering invoice PDFs, `Condition Report` photos, and `Trip Stop` delivery proof photos), replacing synthetic/placeholder uploads with native file/camera selection, client-side photo compression, and live upload progress feedback.
+- **4.6** Pilot readiness: seed scripts for The Restaurant's initial roles/stations/templates, end-to-end smoke suite, and production container deployment guide.
 - **Exit Criteria:** The Restaurant's Managers monitor a full simulated catering day live from one dashboard, export clean CSVs for checklists/mileage/variances, and tablets/phones survive brief network drops without losing ticks or odometer readings.

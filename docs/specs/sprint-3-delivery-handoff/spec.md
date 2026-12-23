@@ -1,6 +1,6 @@
 # Sprint 3: Two-Sided Handoff, Vehicles, Delivery Trips & Condition Reports
 
-**Status:** ready-for-agent
+**Status:** done
 
 ## Problem Statement
 
