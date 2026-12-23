@@ -23,6 +23,7 @@ import 'package:kitchen_hero_api/src/realtime/websocket_event_hub.dart';
 import 'package:kitchen_hero_api/src/staff/staff_service.dart';
 import 'package:kitchen_hero_api/src/stations/station_service.dart';
 import 'package:kitchen_hero_api/src/storage/object_storage_client.dart';
+import 'package:kitchen_hero_api/src/trips/trip_service.dart';
 import 'package:postgres/postgres.dart';
 
 class ApiDependencies {
@@ -46,6 +47,7 @@ class ApiDependencies {
     required this.cateringOrderService,
     required this.vehicleService,
     required this.conditionReportService,
+    required this.tripService,
     required this.objectStorage,
     required this.mediaService,
     required this.healthService,
@@ -71,6 +73,7 @@ class ApiDependencies {
   final CateringOrderService cateringOrderService;
   final VehicleService vehicleService;
   final ConditionReportService conditionReportService;
+  final TripService tripService;
   final ObjectStorageClient objectStorage;
   final MediaService mediaService;
   final HealthService healthService;
@@ -175,6 +178,11 @@ class ApiDependencies {
       eventBroadcaster: eventHub,
       clock: resolvedClock,
     );
+    final tripService = TripService(
+      pool: pool,
+      eventBroadcaster: eventHub,
+      clock: resolvedClock,
+    );
     final objectStorage = ObjectStorageClient.fromConfig(config.objectStorage);
     final mediaService = MediaService(
       pool: pool,
@@ -227,6 +235,7 @@ class ApiDependencies {
       cateringOrderService: cateringOrderService,
       vehicleService: vehicleService,
       conditionReportService: conditionReportService,
+      tripService: tripService,
       objectStorage: objectStorage,
       mediaService: mediaService,
       healthService: healthService,

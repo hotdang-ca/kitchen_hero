@@ -9,6 +9,7 @@ import 'package:kitchen_hero_shared/src/contracts/menu_catalog_contracts.dart';
 import 'package:kitchen_hero_shared/src/contracts/realtime_contracts.dart';
 import 'package:kitchen_hero_shared/src/contracts/staff_contracts.dart';
 import 'package:kitchen_hero_shared/src/contracts/station_contracts.dart';
+import 'package:kitchen_hero_shared/src/contracts/trip_contracts.dart';
 
 /// A single live bidirectional WebSocket connection carrying typed real-time
 /// messages between the Flutter client and the Kitchen Hero API.
@@ -512,6 +513,61 @@ abstract interface class KitchenHeroTransport {
     required String accessToken,
     required String reportId,
     required UpdateConditionReportRequest request,
+  });
+
+  /// Lists **Trips** (individual Admin, Manager, or Driver session required;
+  /// Drivers see only their own Trips).
+  Future<List<Trip>> listTrips({
+    required String accessToken,
+    TripStage? stage,
+    String? driverStaffId,
+    String? vehicleId,
+  });
+
+  /// Fetches a single **Trip** by ID (individual Admin, Manager, or assigned
+  /// Driver session required).
+  Future<Trip> fetchTrip({
+    required String accessToken,
+    required String tripId,
+  });
+
+  /// Creates an `assigned` catering delivery **Trip** (individual Manager or
+  /// Admin session required).
+  Future<Trip> createAssignedTrip({
+    required String accessToken,
+    required CreateAssignedTripRequest request,
+  });
+
+  /// Updates an `assigned` catering delivery **Trip** before departure
+  /// (individual Manager or Admin session required).
+  Future<Trip> updateAssignedTrip({
+    required String accessToken,
+    required String tripId,
+    required UpdateAssignedTripRequest request,
+  });
+
+  /// Cancels an `assigned` catering delivery **Trip** before departure
+  /// (individual Manager or Admin session required).
+  Future<Trip> cancelAssignedTrip({
+    required String accessToken,
+    required String tripId,
+  });
+
+  /// Starts an authorized non-delivery **Trip** (`supply_run`,
+  /// `vehicle_maintenance`, or `other_authorized`) for the authenticated
+  /// **Driver** (individual session required).
+  Future<Trip> startNonDeliveryTrip({
+    required String accessToken,
+    required StartNonDeliveryTripRequest request,
+  });
+
+  /// Parks an active (`returning` or `on_non_delivery_trip`) **Trip** with
+  /// monotonic end odometer and post-trip **Vehicle** condition check
+  /// (individual session required).
+  Future<Trip> parkTrip({
+    required String accessToken,
+    required String tripId,
+    required ParkTripRequest request,
   });
 
   void dispose();

@@ -268,7 +268,20 @@ class VehicleService {
       }
       final currentStatus =
           VehicleStatus.fromWireValue(existingRows.first[0]! as String);
-      if (currentStatus == VehicleStatus.inTransit) {
+      final activeTripRows = await session.execute(
+        Sql.named('''
+          SELECT id
+          FROM trips
+          WHERE vehicle_id = @vehicleId
+            AND stage IN ('en_route', 'on_non_delivery_trip', 'returning')
+          LIMIT 1
+        '''),
+        parameters: <String, Object?>{
+          'vehicleId': TypedValue(Type.uuid, normalizedId),
+        },
+      );
+      if (currentStatus == VehicleStatus.inTransit ||
+          activeTripRows.isNotEmpty) {
         throw FleetException.conflict(
           'Cannot deactivate a Vehicle while it is in transit on an active '
           'Trip.',

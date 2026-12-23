@@ -256,8 +256,11 @@ class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
   final Map<String, Vehicle> _vehiclesById = <String, Vehicle>{};
   final Map<String, ConditionReport> _conditionReportsById =
       <String, ConditionReport>{};
+  final Map<String, Trip> _tripsById = <String, Trip>{};
   int _vehicleSequence = 0;
   int _conditionReportSequence = 0;
+  int _tripSequence = 0;
+  int _tripStopSequence = 0;
   bool respondToRealtimePings = true;
   int realtimeConnectCount = 0;
   final List<FakeRealtimeSocket> _activeRealtimeSockets =
@@ -6032,6 +6035,712 @@ class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
       },
     );
     return updated;
+  }
+
+  Trip _hydrateTrip(Trip trip) {
+    final vehicle = _vehiclesById[trip.vehicleId];
+    return Trip(
+      id: trip.id,
+      vehicleId: trip.vehicleId,
+      vehicleName: vehicle?.name ?? trip.vehicleName,
+      vehicleLicensePlate: vehicle?.licensePlate ?? trip.vehicleLicensePlate,
+      vehicleStatus: vehicle?.status ?? trip.vehicleStatus,
+      vehicleCurrentOdometer:
+          vehicle?.currentOdometer ?? trip.vehicleCurrentOdometer,
+      driverStaffId: trip.driverStaffId,
+      driverName: trip.driverName,
+      purpose: trip.purpose,
+      purposeNote: trip.purposeNote,
+      stage: trip.stage,
+      startOdometer: trip.startOdometer,
+      endOdometer: trip.endOdometer,
+      lastRecordedOdometer: trip.lastRecordedOdometer,
+      startConditionPassed: trip.startConditionPassed,
+      endConditionPassed: trip.endConditionPassed,
+      startedAtUtc: trip.startedAtUtc,
+      returnedAtUtc: trip.returnedAtUtc,
+      parkedAtUtc: trip.parkedAtUtc,
+      forceClosedAtUtc: trip.forceClosedAtUtc,
+      forceClosedByStaffId: trip.forceClosedByStaffId,
+      forceClosedByStaffName: trip.forceClosedByStaffName,
+      forceCloseNote: trip.forceCloseNote,
+      createdByStaffId: trip.createdByStaffId,
+      stops: trip.stops,
+      createdAtUtc: trip.createdAtUtc,
+      updatedAtUtc: trip.updatedAtUtc,
+    );
+  }
+
+  List<TripStop> _buildStopsForTrip({
+    required String tripId,
+    required List<TripStopInput> stopInputs,
+    required DateTime nowUtc,
+    String? ignoreTripId,
+  }) {
+    final assignedOrderIds = <String>{};
+    for (final existing in _tripsById.values) {
+      if (existing.id == ignoreTripId ||
+          existing.stage == TripStage.cancelled) {
+        continue;
+      }
+      for (final stop in existing.stops) {
+        if (stop.stage == TripStopStage.skipped) continue;
+        for (final order in stop.orders) {
+          assignedOrderIds.add(order.cateringOrderId);
+        }
+      }
+    }
+
+    final stops = <TripStop>[];
+    for (var i = 0; i < stopInputs.length; i++) {
+      final input = stopInputs[i];
+      final summaries = <TripStopOrderSummary>[];
+      for (final orderId in input.cateringOrderIds) {
+        final detail = _cateringOrdersById[orderId];
+        if (detail == null) {
+          throw ApiException(
+            statusCode: 404,
+            error: ApiError(
+              code: ApiErrorCodes.notFound,
+              message: 'Catering Order "$orderId" not found.',
+            ),
+          );
+        }
+        if (detail.order.fulfillmentType != FulfillmentType.delivery) {
+          throw const ApiException(
+            statusCode: 400,
+            error: ApiError(
+              code: ApiErrorCodes.validationError,
+              message: 'Only delivery Catering Orders can be assigned to a '
+                  'Trip.',
+            ),
+          );
+        }
+        if (assignedOrderIds.contains(orderId)) {
+          throw ApiException(
+            statusCode: 409,
+            error: ApiError(
+              code: ApiErrorCodes.orderAlreadyAssignedToTrip,
+              message: 'Catering Order "$orderId" is already assigned to '
+                  'another active Trip.',
+            ),
+          );
+        }
+        summaries.add(
+          TripStopOrderSummary(
+            cateringOrderId: detail.order.id,
+            clientName: detail.order.clientName,
+            orderStatus: detail.order.status,
+            deliveryOrPickupAtUtc: detail.order.handoffAtUtc,
+            deliveryAddress: detail.order.deliveryAddress,
+            packedContainerCount: detail.order.packedContainerCount,
+            hotContainerCount: detail.order.packedHotContainers,
+            coldContainerCount: detail.order.packedColdContainers,
+            dryContainerCount: detail.order.packedDryContainers,
+            dietaryFlags: detail.order.dietaryTags,
+          ),
+        );
+      }
+
+      stops.add(
+        TripStop(
+          id: 'trip-stop-${++_tripStopSequence}',
+          tripId: tripId,
+          sequence: i + 1,
+          destinationLabel: input.destinationLabel.trim(),
+          address: input.address.trim(),
+          stage: TripStopStage.pending,
+          orders: List<TripStopOrderSummary>.unmodifiable(summaries),
+          createdAtUtc: nowUtc,
+          updatedAtUtc: nowUtc,
+        ),
+      );
+    }
+    return List<TripStop>.unmodifiable(stops);
+  }
+
+  @override
+  Future<List<Trip>> listTrips({
+    required String accessToken,
+    TripStage? stage,
+    String? driverStaffId,
+    String? vehicleId,
+  }) async {
+    final actor = _requireIndividualRoleAccessToken(
+      accessToken,
+      const <StaffRole>{StaffRole.admin, StaffRole.manager, StaffRole.driver},
+    );
+    final isManager = actor.profile.hasAnyRole(
+      const <StaffRole>[StaffRole.admin, StaffRole.manager],
+    );
+    final effectiveDriverId = isManager ? driverStaffId : actor.profile.id;
+
+    final trips = _tripsById.values.map(_hydrateTrip).where((trip) {
+      if (stage != null && trip.stage != stage) return false;
+      if (effectiveDriverId != null &&
+          trip.driverStaffId != effectiveDriverId) {
+        return false;
+      }
+      if (vehicleId != null && trip.vehicleId != vehicleId) return false;
+      return true;
+    }).toList()
+      ..sort((a, b) => b.createdAtUtc.compareTo(a.createdAtUtc));
+    return List<Trip>.unmodifiable(trips);
+  }
+
+  @override
+  Future<Trip> fetchTrip({
+    required String accessToken,
+    required String tripId,
+  }) async {
+    final actor = _requireIndividualRoleAccessToken(
+      accessToken,
+      const <StaffRole>{StaffRole.admin, StaffRole.manager, StaffRole.driver},
+    );
+    final trip = _tripsById[tripId];
+    if (trip == null) {
+      throw const ApiException(
+        statusCode: 404,
+        error: ApiError(
+          code: ApiErrorCodes.notFound,
+          message: 'Trip not found.',
+        ),
+      );
+    }
+    final isManager = actor.profile.hasAnyRole(
+      const <StaffRole>[StaffRole.admin, StaffRole.manager],
+    );
+    if (!isManager && trip.driverStaffId != actor.profile.id) {
+      throw const ApiException(
+        statusCode: 403,
+        error: ApiError(
+          code: ApiErrorCodes.forbidden,
+          message: 'You do not have permission to access this Trip.',
+        ),
+      );
+    }
+    return _hydrateTrip(trip);
+  }
+
+  @override
+  Future<Trip> createAssignedTrip({
+    required String accessToken,
+    required CreateAssignedTripRequest request,
+  }) async {
+    final actor = _requireIndividualRoleAccessToken(
+      accessToken,
+      const <StaffRole>{StaffRole.admin, StaffRole.manager},
+    );
+    final stopError = validateAssignedTripStops(request.stops);
+    if (stopError != null) {
+      throw ApiException(
+        statusCode: 400,
+        error: ApiError(code: stopError.code, message: stopError.message),
+      );
+    }
+    final vehicle = _vehiclesById[request.vehicleId];
+    if (vehicle == null || !vehicle.isActive) {
+      throw const ApiException(
+        statusCode: 409,
+        error: ApiError(
+          code: ApiErrorCodes.vehicleNotAvailable,
+          message: 'Vehicle is not available for Trip assignment.',
+        ),
+      );
+    }
+    final driver = _accountsById[request.driverStaffId];
+    if (driver == null ||
+        !driver.profile.isActive ||
+        !driver.profile.hasRole(StaffRole.driver)) {
+      throw const ApiException(
+        statusCode: 400,
+        error: ApiError(
+          code: ApiErrorCodes.validationError,
+          message: 'Assigned Staff Member must be an active Driver.',
+        ),
+      );
+    }
+
+    final nowUtc = fakeNowUtc;
+    final tripId = 'trip-${++_tripSequence}';
+    final stops = _buildStopsForTrip(
+      tripId: tripId,
+      stopInputs: request.stops,
+      nowUtc: nowUtc,
+    );
+    final trip = Trip(
+      id: tripId,
+      vehicleId: vehicle.id,
+      vehicleName: vehicle.name,
+      vehicleLicensePlate: vehicle.licensePlate,
+      vehicleStatus: vehicle.status,
+      vehicleCurrentOdometer: vehicle.currentOdometer,
+      driverStaffId: driver.profile.id,
+      driverName: driver.profile.displayName,
+      purpose: TripPurpose.cateringDelivery,
+      stage: TripStage.assigned,
+      stops: stops,
+      createdByStaffId: actor.profile.id,
+      createdAtUtc: nowUtc,
+      updatedAtUtc: nowUtc,
+    );
+    _tripsById[tripId] = trip;
+    broadcastTopicEvent(
+      topic: EventTopic.trips,
+      eventType: RealtimeEventTypes.tripCreated,
+      payload: <String, Object?>{'tripId': tripId},
+    );
+    return trip;
+  }
+
+  @override
+  Future<Trip> updateAssignedTrip({
+    required String accessToken,
+    required String tripId,
+    required UpdateAssignedTripRequest request,
+  }) async {
+    _requireIndividualRoleAccessToken(
+      accessToken,
+      const <StaffRole>{StaffRole.admin, StaffRole.manager},
+    );
+    final existing = _tripsById[tripId];
+    if (existing == null) {
+      throw const ApiException(
+        statusCode: 404,
+        error: ApiError(
+          code: ApiErrorCodes.notFound,
+          message: 'Trip not found.',
+        ),
+      );
+    }
+    if (existing.stage != TripStage.assigned) {
+      throw const ApiException(
+        statusCode: 409,
+        error: ApiError(
+          code: ApiErrorCodes.tripNotEditable,
+          message: 'Only assigned Trips can be edited before departure.',
+        ),
+      );
+    }
+    final stopError = validateAssignedTripStops(request.stops);
+    if (stopError != null) {
+      throw ApiException(
+        statusCode: 400,
+        error: ApiError(code: stopError.code, message: stopError.message),
+      );
+    }
+    final vehicle = _vehiclesById[request.vehicleId];
+    if (vehicle == null || !vehicle.isActive) {
+      throw const ApiException(
+        statusCode: 409,
+        error: ApiError(
+          code: ApiErrorCodes.vehicleNotAvailable,
+          message: 'Vehicle is not available for Trip assignment.',
+        ),
+      );
+    }
+    final driver = _accountsById[request.driverStaffId];
+    if (driver == null ||
+        !driver.profile.isActive ||
+        !driver.profile.hasRole(StaffRole.driver)) {
+      throw const ApiException(
+        statusCode: 400,
+        error: ApiError(
+          code: ApiErrorCodes.validationError,
+          message: 'Assigned Staff Member must be an active Driver.',
+        ),
+      );
+    }
+
+    final nowUtc = fakeNowUtc;
+    final stops = _buildStopsForTrip(
+      tripId: tripId,
+      stopInputs: request.stops,
+      nowUtc: nowUtc,
+      ignoreTripId: tripId,
+    );
+    final updated = Trip(
+      id: existing.id,
+      vehicleId: vehicle.id,
+      vehicleName: vehicle.name,
+      vehicleLicensePlate: vehicle.licensePlate,
+      vehicleStatus: vehicle.status,
+      vehicleCurrentOdometer: vehicle.currentOdometer,
+      driverStaffId: driver.profile.id,
+      driverName: driver.profile.displayName,
+      purpose: existing.purpose,
+      stage: existing.stage,
+      stops: stops,
+      createdByStaffId: existing.createdByStaffId,
+      createdAtUtc: existing.createdAtUtc,
+      updatedAtUtc: nowUtc,
+    );
+    _tripsById[tripId] = updated;
+    broadcastTopicEvent(
+      topic: EventTopic.trips,
+      eventType: RealtimeEventTypes.tripUpdated,
+      payload: <String, Object?>{'tripId': tripId},
+    );
+    return updated;
+  }
+
+  @override
+  Future<Trip> cancelAssignedTrip({
+    required String accessToken,
+    required String tripId,
+  }) async {
+    _requireIndividualRoleAccessToken(
+      accessToken,
+      const <StaffRole>{StaffRole.admin, StaffRole.manager},
+    );
+    final existing = _tripsById[tripId];
+    if (existing == null) {
+      throw const ApiException(
+        statusCode: 404,
+        error: ApiError(
+          code: ApiErrorCodes.notFound,
+          message: 'Trip not found.',
+        ),
+      );
+    }
+    if (!isValidTripStageTransition(existing.stage, TripStage.cancelled)) {
+      throw const ApiException(
+        statusCode: 409,
+        error: ApiError(
+          code: ApiErrorCodes.invalidTripStageTransition,
+          message: 'Only assigned Trips can be cancelled before departure.',
+        ),
+      );
+    }
+    final nowUtc = fakeNowUtc;
+    final cancelled = Trip(
+      id: existing.id,
+      vehicleId: existing.vehicleId,
+      vehicleName: existing.vehicleName,
+      vehicleLicensePlate: existing.vehicleLicensePlate,
+      vehicleStatus: existing.vehicleStatus,
+      vehicleCurrentOdometer: existing.vehicleCurrentOdometer,
+      driverStaffId: existing.driverStaffId,
+      driverName: existing.driverName,
+      purpose: existing.purpose,
+      stage: TripStage.cancelled,
+      stops: existing.stops,
+      createdByStaffId: existing.createdByStaffId,
+      createdAtUtc: existing.createdAtUtc,
+      updatedAtUtc: nowUtc,
+    );
+    _tripsById[tripId] = cancelled;
+    broadcastTopicEvent(
+      topic: EventTopic.trips,
+      eventType: RealtimeEventTypes.tripCancelled,
+      payload: <String, Object?>{'tripId': tripId},
+    );
+    return cancelled;
+  }
+
+  @override
+  Future<Trip> startNonDeliveryTrip({
+    required String accessToken,
+    required StartNonDeliveryTripRequest request,
+  }) async {
+    final actor = _requireIndividualRoleAccessToken(
+      accessToken,
+      const <StaffRole>{StaffRole.driver},
+    );
+    final validationError = validateStartNonDeliveryTripRequest(request);
+    if (validationError != null) {
+      throw ApiException(
+        statusCode: 400,
+        error: ApiError(
+          code: validationError.code,
+          message: validationError.message,
+        ),
+      );
+    }
+    final vehicle = _vehiclesById[request.vehicleId];
+    if (vehicle == null) {
+      throw const ApiException(
+        statusCode: 404,
+        error: ApiError(
+          code: ApiErrorCodes.notFound,
+          message: 'Vehicle not found.',
+        ),
+      );
+    }
+    if (!vehicle.isActive || vehicle.status == VehicleStatus.outOfService) {
+      throw const ApiException(
+        statusCode: 409,
+        error: ApiError(
+          code: ApiErrorCodes.vehicleNotAvailable,
+          message: 'Vehicle is not available to start a Trip.',
+        ),
+      );
+    }
+    if (vehicle.status == VehicleStatus.inTransit ||
+        _tripsById.values.any(
+          (t) => t.vehicleId == vehicle.id && t.stage.isActive,
+        )) {
+      throw const ApiException(
+        statusCode: 409,
+        error: ApiError(
+          code: ApiErrorCodes.vehicleHasActiveTrip,
+          message: 'This Vehicle already has an active Trip.',
+        ),
+      );
+    }
+    if (_tripsById.values.any(
+      (t) => t.driverStaffId == actor.profile.id && t.stage.isActive,
+    )) {
+      throw const ApiException(
+        statusCode: 409,
+        error: ApiError(
+          code: ApiErrorCodes.driverHasActiveTrip,
+          message: 'You already have an active Trip in progress.',
+        ),
+      );
+    }
+    final odoError = validateMonotonicOdometer(
+      nextOdometer: request.startOdometer,
+      minimumOdometer: vehicle.currentOdometer,
+      fieldLabel: 'Start odometer',
+    );
+    if (odoError != null) {
+      throw ApiException(
+        statusCode: 400,
+        error: ApiError(code: odoError.code, message: odoError.message),
+      );
+    }
+
+    final nowUtc = fakeNowUtc;
+    if (!request.conditionCheck.passed &&
+        request.conditionCheck.severity ==
+            ConditionReportSeverity.unsafeDoNotUse) {
+      final reportId = 'cr-${++_conditionReportSequence}';
+      _conditionReportsById[reportId] = ConditionReport(
+        id: reportId,
+        assetType: ConditionReportAssetType.vehicle,
+        assetId: vehicle.id,
+        assetLabel: '${vehicle.name} (${vehicle.licensePlate})',
+        checkPhase: ConditionReportCheckPhase.preTrip,
+        reportedByStaffId: actor.profile.id,
+        reportedByStaffName: actor.profile.displayName,
+        severity: ConditionReportSeverity.unsafeDoNotUse,
+        description: request.conditionCheck.description!.trim(),
+        photoMediaId: request.conditionCheck.photoMediaId,
+        status: ConditionReportStatus.open,
+        createdAtUtc: nowUtc,
+        updatedAtUtc: nowUtc,
+      );
+      _vehiclesById[vehicle.id] = vehicle.copyWith(
+        status: VehicleStatus.outOfService,
+        openUnsafeReportCount: _countOpenUnsafeReportsForVehicle(vehicle.id),
+        updatedAtUtc: nowUtc,
+      );
+      broadcastTopicEvent(
+        topic: EventTopic.trips,
+        eventType: RealtimeEventTypes.vehicleUpdated,
+        payload: <String, Object?>{
+          'vehicleId': vehicle.id,
+          'status': VehicleStatus.outOfService.wireValue,
+        },
+      );
+      throw ApiException(
+        statusCode: 409,
+        error: ApiError(
+          code: ApiErrorCodes.vehicleUnsafeLockout,
+          message: 'Trip departure blocked: Vehicle "${vehicle.name}" has been '
+              'locked Out of Service.',
+        ),
+      );
+    }
+
+    final tripId = 'trip-${++_tripSequence}';
+    if (!request.conditionCheck.passed) {
+      final reportId = 'cr-${++_conditionReportSequence}';
+      _conditionReportsById[reportId] = ConditionReport(
+        id: reportId,
+        assetType: ConditionReportAssetType.vehicle,
+        assetId: vehicle.id,
+        assetLabel: '${vehicle.name} (${vehicle.licensePlate})',
+        tripId: tripId,
+        checkPhase: ConditionReportCheckPhase.preTrip,
+        reportedByStaffId: actor.profile.id,
+        reportedByStaffName: actor.profile.displayName,
+        severity: request.conditionCheck.severity!,
+        description: request.conditionCheck.description!.trim(),
+        photoMediaId: request.conditionCheck.photoMediaId,
+        status: ConditionReportStatus.open,
+        createdAtUtc: nowUtc,
+        updatedAtUtc: nowUtc,
+      );
+    }
+
+    final updatedVehicle = vehicle.copyWith(
+      status: VehicleStatus.inTransit,
+      currentOdometer: request.startOdometer,
+      updatedAtUtc: nowUtc,
+    );
+    _vehiclesById[vehicle.id] = updatedVehicle;
+
+    final trip = Trip(
+      id: tripId,
+      vehicleId: updatedVehicle.id,
+      vehicleName: updatedVehicle.name,
+      vehicleLicensePlate: updatedVehicle.licensePlate,
+      vehicleStatus: updatedVehicle.status,
+      vehicleCurrentOdometer: updatedVehicle.currentOdometer,
+      driverStaffId: actor.profile.id,
+      driverName: actor.profile.displayName,
+      purpose: request.purpose,
+      purposeNote: request.purposeNote.trim(),
+      stage: TripStage.onNonDeliveryTrip,
+      startOdometer: request.startOdometer,
+      lastRecordedOdometer: request.startOdometer,
+      startConditionPassed: request.conditionCheck.passed,
+      startedAtUtc: nowUtc,
+      createdByStaffId: actor.profile.id,
+      stops: const <TripStop>[],
+      createdAtUtc: nowUtc,
+      updatedAtUtc: nowUtc,
+    );
+    _tripsById[tripId] = trip;
+    broadcastTopicEvent(
+      topic: EventTopic.trips,
+      eventType: RealtimeEventTypes.tripStarted,
+      payload: <String, Object?>{'tripId': tripId},
+    );
+    return trip;
+  }
+
+  @override
+  Future<Trip> parkTrip({
+    required String accessToken,
+    required String tripId,
+    required ParkTripRequest request,
+  }) async {
+    final actor = _requireIndividualRoleAccessToken(
+      accessToken,
+      const <StaffRole>{StaffRole.driver},
+    );
+    final checkError = validateTripConditionCheck(request.conditionCheck);
+    if (checkError != null) {
+      throw ApiException(
+        statusCode: 400,
+        error: ApiError(code: checkError.code, message: checkError.message),
+      );
+    }
+    final existing = _tripsById[tripId];
+    if (existing == null) {
+      throw const ApiException(
+        statusCode: 404,
+        error: ApiError(
+          code: ApiErrorCodes.notFound,
+          message: 'Trip not found.',
+        ),
+      );
+    }
+    if (existing.driverStaffId != actor.profile.id) {
+      throw const ApiException(
+        statusCode: 403,
+        error: ApiError(
+          code: ApiErrorCodes.forbidden,
+          message: 'Only the assigned Driver can park this Trip.',
+        ),
+      );
+    }
+    if (!isValidTripStageTransition(existing.stage, TripStage.parked)) {
+      throw const ApiException(
+        statusCode: 409,
+        error: ApiError(
+          code: ApiErrorCodes.invalidTripStageTransition,
+          message: 'Trip cannot be parked from its current stage.',
+        ),
+      );
+    }
+    final vehicle = _vehiclesById[existing.vehicleId]!;
+    final minOdo = existing.lastRecordedOdometer ?? vehicle.currentOdometer;
+    final odoError = validateMonotonicOdometer(
+      nextOdometer: request.endOdometer,
+      minimumOdometer: minOdo,
+      fieldLabel: 'End odometer',
+    );
+    if (odoError != null) {
+      throw ApiException(
+        statusCode: 400,
+        error: ApiError(code: odoError.code, message: odoError.message),
+      );
+    }
+
+    final nowUtc = fakeNowUtc;
+    var lockOutOfService = false;
+    if (!request.conditionCheck.passed) {
+      final reportId = 'cr-${++_conditionReportSequence}';
+      _conditionReportsById[reportId] = ConditionReport(
+        id: reportId,
+        assetType: ConditionReportAssetType.vehicle,
+        assetId: vehicle.id,
+        assetLabel: '${vehicle.name} (${vehicle.licensePlate})',
+        tripId: tripId,
+        checkPhase: ConditionReportCheckPhase.postTrip,
+        reportedByStaffId: actor.profile.id,
+        reportedByStaffName: actor.profile.displayName,
+        severity: request.conditionCheck.severity!,
+        description: request.conditionCheck.description!.trim(),
+        photoMediaId: request.conditionCheck.photoMediaId,
+        status: ConditionReportStatus.open,
+        createdAtUtc: nowUtc,
+        updatedAtUtc: nowUtc,
+      );
+      if (request.conditionCheck.severity ==
+          ConditionReportSeverity.unsafeDoNotUse) {
+        lockOutOfService = true;
+      }
+    }
+
+    final nextVehicleStatus =
+        (lockOutOfService || _countOpenUnsafeReportsForVehicle(vehicle.id) > 0)
+            ? VehicleStatus.outOfService
+            : VehicleStatus.parked;
+    final updatedVehicle = vehicle.copyWith(
+      status: nextVehicleStatus,
+      currentOdometer: request.endOdometer,
+      openUnsafeReportCount: _countOpenUnsafeReportsForVehicle(vehicle.id),
+      updatedAtUtc: nowUtc,
+    );
+    _vehiclesById[vehicle.id] = updatedVehicle;
+
+    final parked = Trip(
+      id: existing.id,
+      vehicleId: updatedVehicle.id,
+      vehicleName: updatedVehicle.name,
+      vehicleLicensePlate: updatedVehicle.licensePlate,
+      vehicleStatus: updatedVehicle.status,
+      vehicleCurrentOdometer: updatedVehicle.currentOdometer,
+      driverStaffId: existing.driverStaffId,
+      driverName: existing.driverName,
+      purpose: existing.purpose,
+      purposeNote: existing.purposeNote,
+      stage: TripStage.parked,
+      startOdometer: existing.startOdometer,
+      endOdometer: request.endOdometer,
+      lastRecordedOdometer: request.endOdometer,
+      startConditionPassed: existing.startConditionPassed,
+      endConditionPassed: request.conditionCheck.passed,
+      startedAtUtc: existing.startedAtUtc,
+      returnedAtUtc: existing.returnedAtUtc,
+      parkedAtUtc: nowUtc,
+      createdByStaffId: existing.createdByStaffId,
+      stops: existing.stops,
+      createdAtUtc: existing.createdAtUtc,
+      updatedAtUtc: nowUtc,
+    );
+    _tripsById[tripId] = parked;
+    broadcastTopicEvent(
+      topic: EventTopic.trips,
+      eventType: RealtimeEventTypes.tripParked,
+      payload: <String, Object?>{'tripId': tripId},
+    );
+    return parked;
   }
 
   @override

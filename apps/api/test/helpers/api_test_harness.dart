@@ -93,6 +93,11 @@ import '../../routes/api/v1/stations/pair.dart' as station_pair_route;
 import '../../routes/api/v1/stations/pin/verify.dart'
     as station_pin_verify_route;
 import '../../routes/api/v1/stations/roster.dart' as station_roster_route;
+import '../../routes/api/v1/trips/[id]/cancel.dart' as trip_cancel_route;
+import '../../routes/api/v1/trips/[id]/index.dart' as trip_by_id_route;
+import '../../routes/api/v1/trips/[id]/park.dart' as trip_park_route;
+import '../../routes/api/v1/trips/index.dart' as trips_route;
+import '../../routes/api/v1/trips/non_delivery.dart' as trip_non_delivery_route;
 import '../../routes/api/v1/vehicles/[id]/deactivate.dart'
     as vehicle_deactivate_route;
 import '../../routes/api/v1/vehicles/[id]/index.dart' as vehicle_by_id_route;
@@ -403,6 +408,26 @@ class ApiTestHarness {
     'api/v1/condition_reports/[id]/index.dart': (
       path: '/api/v1/condition_reports/<id>',
       handler: condition_report_by_id_route.onRequest,
+    ),
+    'api/v1/trips/index.dart': (
+      path: '/api/v1/trips',
+      handler: trips_route.onRequest,
+    ),
+    'api/v1/trips/non_delivery.dart': (
+      path: '/api/v1/trips/non_delivery',
+      handler: trip_non_delivery_route.onRequest,
+    ),
+    'api/v1/trips/[id]/index.dart': (
+      path: '/api/v1/trips/<id>',
+      handler: trip_by_id_route.onRequest,
+    ),
+    'api/v1/trips/[id]/cancel.dart': (
+      path: '/api/v1/trips/<id>/cancel',
+      handler: trip_cancel_route.onRequest,
+    ),
+    'api/v1/trips/[id]/park.dart': (
+      path: '/api/v1/trips/<id>/park',
+      handler: trip_park_route.onRequest,
     ),
     'ws/v1/events.dart': (
       path: '/ws/v1/events',

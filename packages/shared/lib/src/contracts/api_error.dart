@@ -44,6 +44,17 @@ abstract final class ApiErrorCodes {
   static const String vehicleUnsafeReportsOpen = 'vehicle_unsafe_reports_open';
   static const String vehicleInTransit = 'vehicle_in_transit';
   static const String resolutionNoteRequired = 'resolution_note_required';
+  static const String invalidOdometer = 'invalid_odometer';
+  static const String vehicleNotAvailable = 'vehicle_not_available';
+  static const String vehicleUnsafeLockout = 'vehicle_unsafe_lockout';
+  static const String driverHasActiveTrip = 'driver_has_active_trip';
+  static const String vehicleHasActiveTrip = 'vehicle_has_active_trip';
+  static const String orderAlreadyAssignedToTrip =
+      'order_already_assigned_to_trip';
+  static const String tripNotEditable = 'trip_not_editable';
+  static const String invalidTripStageTransition =
+      'invalid_trip_stage_transition';
+  static const String purposeNoteRequired = 'purpose_note_required';
   static const String conflict = 'conflict';
   static const String serviceUnavailable = 'service_unavailable';
   static const String notFound = 'not_found';

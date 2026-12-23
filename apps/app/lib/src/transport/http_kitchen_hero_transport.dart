@@ -1113,6 +1113,115 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
   }
 
   @override
+  Future<List<Trip>> listTrips({
+    required String accessToken,
+    TripStage? stage,
+    String? driverStaffId,
+    String? vehicleId,
+  }) async {
+    final queryParams = <String, String>{
+      if (stage != null) 'stage': stage.wireValue,
+      if (driverStaffId != null && driverStaffId.trim().isNotEmpty)
+        'driverStaffId': driverStaffId.trim(),
+      if (vehicleId != null && vehicleId.trim().isNotEmpty)
+        'vehicleId': vehicleId.trim(),
+    };
+    final path = queryParams.isEmpty
+        ? tripsPath
+        : Uri(path: tripsPath, queryParameters: queryParams).toString();
+    final json = await _sendJson(
+      method: 'GET',
+      path: path,
+      accessToken: accessToken,
+    );
+    return TripListResponse.fromJson(json).trips;
+  }
+
+  @override
+  Future<Trip> fetchTrip({
+    required String accessToken,
+    required String tripId,
+  }) async {
+    final json = await _sendJson(
+      method: 'GET',
+      path: tripPath(tripId),
+      accessToken: accessToken,
+    );
+    return Trip.fromJson(json);
+  }
+
+  @override
+  Future<Trip> createAssignedTrip({
+    required String accessToken,
+    required CreateAssignedTripRequest request,
+  }) async {
+    final json = await _sendJson(
+      method: 'POST',
+      path: tripsPath,
+      body: request.toJson(),
+      accessToken: accessToken,
+    );
+    return Trip.fromJson(json);
+  }
+
+  @override
+  Future<Trip> updateAssignedTrip({
+    required String accessToken,
+    required String tripId,
+    required UpdateAssignedTripRequest request,
+  }) async {
+    final json = await _sendJson(
+      method: 'PUT',
+      path: tripPath(tripId),
+      body: request.toJson(),
+      accessToken: accessToken,
+    );
+    return Trip.fromJson(json);
+  }
+
+  @override
+  Future<Trip> cancelAssignedTrip({
+    required String accessToken,
+    required String tripId,
+  }) async {
+    final json = await _sendJson(
+      method: 'POST',
+      path: tripCancelPath(tripId),
+      accessToken: accessToken,
+    );
+    return Trip.fromJson(json);
+  }
+
+  @override
+  Future<Trip> startNonDeliveryTrip({
+    required String accessToken,
+    required StartNonDeliveryTripRequest request,
+  }) async {
+    final json = await _sendJson(
+      method: 'POST',
+      path: tripNonDeliveryPath,
+      body: request.toJson(),
+      accessToken: accessToken,
+    );
+    return Trip.fromJson(json);
+  }
+
+  @override
+  Future<Trip> parkTrip({
+    required String accessToken,
+    required String tripId,
+    required ParkTripRequest request,
+  }) async {
+    final json = await _sendJson(
+      method: 'POST',
+      path: tripParkPath(tripId),
+      body: request.toJson(),
+      accessToken: accessToken,
+    );
+    return Trip.fromJson(json);
+  }
+
+  @override
   void dispose() {
     if (_ownsClient) {
       _httpClient.close();
