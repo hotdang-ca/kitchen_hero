@@ -94,6 +94,8 @@ import '../../routes/api/v1/stations/pin/verify.dart'
     as station_pin_verify_route;
 import '../../routes/api/v1/stations/roster.dart' as station_roster_route;
 import '../../routes/api/v1/trips/[id]/cancel.dart' as trip_cancel_route;
+import '../../routes/api/v1/trips/[id]/force_close.dart'
+    as trip_force_close_route;
 import '../../routes/api/v1/trips/[id]/index.dart' as trip_by_id_route;
 import '../../routes/api/v1/trips/[id]/park.dart' as trip_park_route;
 import '../../routes/api/v1/trips/[id]/start.dart' as trip_start_route;
@@ -454,6 +456,10 @@ class ApiTestHarness {
     'api/v1/trips/[id]/park.dart': (
       path: '/api/v1/trips/<id>/park',
       handler: trip_park_route.onRequest,
+    ),
+    'api/v1/trips/[id]/force_close.dart': (
+      path: '/api/v1/trips/<id>/force_close',
+      handler: trip_force_close_route.onRequest,
     ),
     'ws/v1/events.dart': (
       path: '/ws/v1/events',

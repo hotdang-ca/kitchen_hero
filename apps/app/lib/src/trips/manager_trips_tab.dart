@@ -2,8 +2,29 @@ import 'dart:async';
 
 import 'package:kitchen_hero_app/src/realtime/realtime_connection_controller.dart';
 import 'package:kitchen_hero_app/src/trips/assigned_trip_form_dialog.dart';
+import 'package:kitchen_hero_app/src/trips/force_close_trip_dialog.dart';
 import 'package:kitchen_hero_shared/kitchen_hero_shared.dart';
 import 'package:material_ui/material_ui.dart';
+
+enum _TripStageFilter {
+  all('All'),
+  assigned('Assigned'),
+  active('Active'),
+  completed('Completed');
+
+  const _TripStageFilter(this.label);
+
+  final String label;
+
+  bool matches(TripStage stage) {
+    return switch (this) {
+      _TripStageFilter.all => true,
+      _TripStageFilter.assigned => stage == TripStage.assigned,
+      _TripStageFilter.active => stage.isActive,
+      _TripStageFilter.completed => stage.isTerminal,
+    };
+  }
+}
 
 /// Isolated **Trips** tab pane inside `ManagerAdminWorkspace` for pre-assigning
 /// delivery **Trips**, editing or cancelling `assigned` **Trips**, and
@@ -29,6 +50,7 @@ class _ManagerTripsTabState extends State<ManagerTripsTab> {
   List<Vehicle> _vehicles = const <Vehicle>[];
   List<StaffMemberSummary> _drivers = const <StaffMemberSummary>[];
   List<CateringOrderSummary> _deliveryOrders = const <CateringOrderSummary>[];
+  _TripStageFilter _selectedFilter = _TripStageFilter.all;
   bool _isLoading = false;
   String? _errorMessage;
   String? _statusMessage;
@@ -182,9 +204,30 @@ class _ManagerTripsTabState extends State<ManagerTripsTab> {
     }
   }
 
+  Future<void> _openForceCloseDialog(Trip trip) async {
+    final closed = await showDialog<Trip>(
+      context: context,
+      builder: (_) => ForceCloseTripDialog(
+        transport: widget.transport,
+        accessToken: widget.accessToken,
+        trip: trip,
+      ),
+    );
+    if (closed != null && mounted) {
+      setState(() {
+        _statusMessage = 'Trip force-closed for ${closed.vehicleName} '
+            '(${closed.vehicleStatus.displayName}).';
+      });
+      await _loadTripsData(showSpinner: false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final filteredTrips = _trips
+        .where((trip) => _selectedFilter.matches(trip.stage))
+        .toList(growable: false);
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(24),
@@ -213,6 +256,23 @@ class _ManagerTripsTabState extends State<ManagerTripsTab> {
                     label: const Text('Assign Delivery Trip'),
                   ),
                 ],
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: _TripStageFilter.values.map((filter) {
+                  final count =
+                      _trips.where((t) => filter.matches(t.stage)).length;
+                  return FilterChip(
+                    key: Key('trips_filter_${filter.name}'),
+                    label: Text('${filter.label} ($count)'),
+                    selected: _selectedFilter == filter,
+                    onSelected: (_) {
+                      setState(() => _selectedFilter = filter);
+                    },
+                  );
+                }).toList(growable: false),
               ),
               const SizedBox(height: 12),
               if (_statusMessage != null) ...<Widget>[
@@ -265,8 +325,19 @@ class _ManagerTripsTabState extends State<ManagerTripsTab> {
                     ),
                   ),
                 )
+              else if (filteredTrips.isEmpty)
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Text(
+                      'No ${_selectedFilter.label.toLowerCase()} Trips match '
+                      'this filter.',
+                      style: theme.textTheme.bodyLarge,
+                    ),
+                  ),
+                )
               else
-                ..._trips.map((trip) => _buildTripCard(context, trip)),
+                ...filteredTrips.map((trip) => _buildTripCard(context, trip)),
             ],
           ),
         ),
@@ -276,6 +347,11 @@ class _ManagerTripsTabState extends State<ManagerTripsTab> {
 
   Widget _buildTripCard(BuildContext context, Trip trip) {
     final theme = Theme.of(context);
+    final completedStopsCount =
+        trip.stops.where((s) => s.stage == TripStopStage.completed).length;
+    final latestOdometer =
+        trip.endOdometer ?? trip.lastRecordedOdometer ?? trip.startOdometer;
+
     return Card(
       key: Key('manager_trip_card_${trip.id}'),
       margin: const EdgeInsets.only(bottom: 12),
@@ -309,18 +385,38 @@ class _ManagerTripsTabState extends State<ManagerTripsTab> {
                 style: theme.textTheme.bodyMedium,
               ),
             ],
-            if (trip.startOdometer != null ||
-                trip.endOdometer != null) ...<Widget>[
+            if (latestOdometer != null) ...<Widget>[
               const SizedBox(height: 6),
               Text(
-                'Odometer: '
-                '${trip.startOdometer ?? '—'} km → '
-                '${trip.endOdometer ?? '—'} km',
+                trip.endOdometer != null
+                    ? 'Odometer: Start ${trip.startOdometer ?? '—'} km • '
+                        'Latest $latestOdometer km • '
+                        'End ${trip.endOdometer} km'
+                    : 'Odometer: Start ${trip.startOdometer ?? '—'} km • '
+                        'Latest $latestOdometer km',
                 style: theme.textTheme.bodySmall,
+              ),
+            ],
+            if (trip.forceCloseNote != null &&
+                trip.forceCloseNote!.trim().isNotEmpty) ...<Widget>[
+              const SizedBox(height: 6),
+              Text(
+                trip.forceClosedByStaffName != null
+                    ? 'Force-Close Audit (${trip.forceClosedByStaffName}): '
+                        '${trip.forceCloseNote}'
+                    : 'Force-Close Audit: ${trip.forceCloseNote}',
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.error,
+                ),
               ),
             ],
             if (trip.stops.isNotEmpty) ...<Widget>[
               const SizedBox(height: 10),
+              Text(
+                'Stops: $completedStopsCount/${trip.stops.length} completed',
+                style: theme.textTheme.labelLarge,
+              ),
+              const SizedBox(height: 6),
               ...trip.stops.map(
                 (stop) {
                   final ordersText = stop.orders
@@ -332,8 +428,9 @@ class _ManagerTripsTabState extends State<ManagerTripsTab> {
                   return Padding(
                     padding: const EdgeInsets.only(bottom: 6),
                     child: Text(
-                      'Stop ${stop.sequence}: ${stop.destinationLabel} '
-                      '(${stop.address}) — $ordersText',
+                      'Stop ${stop.sequence} [${stop.stage.displayName}]: '
+                      '${stop.destinationLabel} (${stop.address}) — '
+                      '$ordersText',
                       style: theme.textTheme.bodyMedium,
                     ),
                   );
@@ -356,6 +453,20 @@ class _ManagerTripsTabState extends State<ManagerTripsTab> {
                     onPressed: () => _cancelTrip(trip),
                     icon: const Icon(Icons.cancel_outlined),
                     label: const Text('Cancel Trip'),
+                  ),
+                ],
+              ),
+            ],
+            if (trip.stage.isActive) ...<Widget>[
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                children: <Widget>[
+                  FilledButton.tonalIcon(
+                    key: Key('force_close_trip_button_${trip.id}'),
+                    onPressed: () => _openForceCloseDialog(trip),
+                    icon: const Icon(Icons.gavel_outlined),
+                    label: const Text('Force-Close Trip'),
                   ),
                 ],
               ),

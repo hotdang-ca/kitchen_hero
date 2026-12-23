@@ -611,5 +611,15 @@ abstract interface class KitchenHeroTransport {
     required ParkTripRequest request,
   });
 
+  /// Force-closes an active (`en_route`, `on_non_delivery_trip`, or
+  /// `returning`) **Trip** with a required audit note, optional closing
+  /// odometer, and explicit dispositions for any non-completed **Trip Stops**
+  /// (individual Manager or Admin session required).
+  Future<Trip> forceCloseTrip({
+    required String accessToken,
+    required String tripId,
+    required ForceCloseTripRequest request,
+  });
+
   void dispose();
 }

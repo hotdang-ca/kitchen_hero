@@ -610,5 +610,86 @@ void main() {
         ApiErrorCodes.validationError,
       );
     });
+
+    test('Force-Close path, enum, DTOs, and validator work cleanly', () {
+      expect(
+        tripForceClosePath('trip/1'),
+        '/api/v1/trips/trip%2F1/force_close',
+      );
+
+      for (final disposition in ForceCloseStopDisposition.values) {
+        expect(
+          ForceCloseStopDisposition.fromWireValue(disposition.wireValue),
+          disposition,
+        );
+        expect(
+          ForceCloseStopDisposition.tryFromWireValue(
+            disposition.wireValue.toUpperCase(),
+          ),
+          disposition,
+        );
+      }
+      expect(ForceCloseStopDisposition.tryFromWireValue('unknown'), isNull);
+
+      const req = ForceCloseTripRequest(
+        forceCloseNote: 'Driver forgot to park after evening delivery',
+        endOdometer: 12610,
+        stopDispositions: <ForceCloseStopDispositionInput>[
+          ForceCloseStopDispositionInput(
+            stopId: 'stop-1',
+            disposition: ForceCloseStopDisposition.markDelivered,
+          ),
+          ForceCloseStopDispositionInput(
+            stopId: 'stop-2',
+            disposition: ForceCloseStopDisposition.returnToPacked,
+          ),
+        ],
+      );
+      expect(ForceCloseTripRequest.fromJson(req.toJson()), req);
+
+      const nonDeliveryReq = ForceCloseTripRequest(
+        forceCloseNote: 'Closed by manager after supply run',
+      );
+      expect(
+        ForceCloseTripRequest.fromJson(nonDeliveryReq.toJson()),
+        nonDeliveryReq,
+      );
+
+      expect(validateForceCloseTripRequest(req), isNull);
+      expect(validateForceCloseTripRequest(nonDeliveryReq), isNull);
+      expect(
+        validateForceCloseTripRequest(
+          const ForceCloseTripRequest(forceCloseNote: '   '),
+        )?.code,
+        ApiErrorCodes.forceCloseNoteRequired,
+      );
+      expect(
+        validateForceCloseTripRequest(
+          const ForceCloseTripRequest(
+            forceCloseNote: 'Valid note',
+            endOdometer: -1,
+          ),
+        )?.code,
+        ApiErrorCodes.invalidOdometer,
+      );
+      expect(
+        validateForceCloseTripRequest(
+          const ForceCloseTripRequest(
+            forceCloseNote: 'Valid note',
+            stopDispositions: <ForceCloseStopDispositionInput>[
+              ForceCloseStopDispositionInput(
+                stopId: 'stop-1',
+                disposition: ForceCloseStopDisposition.markDelivered,
+              ),
+              ForceCloseStopDispositionInput(
+                stopId: 'stop-1',
+                disposition: ForceCloseStopDisposition.returnToPacked,
+              ),
+            ],
+          ),
+        )?.code,
+        ApiErrorCodes.validationError,
+      );
+    });
   });
 }

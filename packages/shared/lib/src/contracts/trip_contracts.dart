@@ -37,6 +37,9 @@ String tripCancelPath(String tripId) => '${tripPath(tripId)}/cancel';
 /// **Trip**.
 String tripParkPath(String tripId) => '${tripPath(tripId)}/park';
 
+/// REST path for a **Manager** or **Admin** force-closing an active **Trip**.
+String tripForceClosePath(String tripId) => '${tripPath(tripId)}/force_close';
+
 /// Authorized purpose of a **Vehicle** **Trip**.
 enum TripPurpose {
   cateringDelivery(
@@ -1341,6 +1344,148 @@ class UpdateTripStopRequest {
         gpsLng,
         deliveryNote,
         deliveryPhotoMediaId,
+      );
+}
+
+/// Explicit disposition selected by a **Manager** or **Admin** for each
+/// non-completed **Trip Stop** during **Trip** Force-Close reconciliation.
+enum ForceCloseStopDisposition {
+  markDelivered(
+    wireValue: 'mark_delivered',
+    displayName: 'Mark Delivered',
+  ),
+  returnToPacked(
+    wireValue: 'return_to_packed',
+    displayName: 'Return to Packed',
+  );
+
+  const ForceCloseStopDisposition({
+    required this.wireValue,
+    required this.displayName,
+  });
+
+  final String wireValue;
+  final String displayName;
+
+  static ForceCloseStopDisposition? tryFromWireValue(String value) {
+    final normalized = value.trim().toLowerCase();
+    for (final disposition in ForceCloseStopDisposition.values) {
+      if (disposition.wireValue == normalized) {
+        return disposition;
+      }
+    }
+    return null;
+  }
+
+  static ForceCloseStopDisposition fromWireValue(String value) {
+    final parsed = tryFromWireValue(value);
+    if (parsed == null) {
+      throw FormatException(
+        'Unknown ForceCloseStopDisposition wire value: $value',
+      );
+    }
+    return parsed;
+  }
+}
+
+/// Per-stop disposition entry submitted inside [ForceCloseTripRequest].
+@immutable
+class ForceCloseStopDispositionInput {
+  const ForceCloseStopDispositionInput({
+    required this.stopId,
+    required this.disposition,
+  });
+
+  factory ForceCloseStopDispositionInput.fromJson(Map<String, Object?> json) {
+    return ForceCloseStopDispositionInput(
+      stopId: json['stopId']! as String,
+      disposition: ForceCloseStopDisposition.fromWireValue(
+        json['disposition']! as String,
+      ),
+    );
+  }
+
+  final String stopId;
+  final ForceCloseStopDisposition disposition;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'stopId': stopId,
+      'disposition': disposition.wireValue,
+    };
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is ForceCloseStopDispositionInput &&
+        other.stopId == stopId &&
+        other.disposition == disposition;
+  }
+
+  @override
+  int get hashCode => Object.hash(stopId, disposition);
+}
+
+/// Request payload for a **Manager** or **Admin** force-closing an active
+/// **Trip** (`POST /api/v1/trips/<id>/force_close`).
+@immutable
+class ForceCloseTripRequest {
+  const ForceCloseTripRequest({
+    required this.forceCloseNote,
+    this.endOdometer,
+    this.stopDispositions = const <ForceCloseStopDispositionInput>[],
+  });
+
+  factory ForceCloseTripRequest.fromJson(Map<String, Object?> json) {
+    final rawDispositions = json['stopDispositions'];
+    final dispositions = rawDispositions == null
+        ? const <ForceCloseStopDispositionInput>[]
+        : (rawDispositions is List<Object?>
+            ? rawDispositions
+                .map(
+                  (item) => ForceCloseStopDispositionInput.fromJson(
+                    Map<String, Object?>.from(item! as Map<Object?, Object?>),
+                  ),
+                )
+                .toList(growable: false)
+            : throw const FormatException(
+                'Field "stopDispositions" must be a JSON array.',
+              ));
+    return ForceCloseTripRequest(
+      forceCloseNote: json['forceCloseNote']! as String,
+      endOdometer: (json['endOdometer'] as num?)?.toInt(),
+      stopDispositions: dispositions,
+    );
+  }
+
+  final String forceCloseNote;
+  final int? endOdometer;
+  final List<ForceCloseStopDispositionInput> stopDispositions;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'forceCloseNote': forceCloseNote,
+      if (endOdometer != null) 'endOdometer': endOdometer,
+      'stopDispositions':
+          stopDispositions.map((d) => d.toJson()).toList(growable: false),
+    };
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is ForceCloseTripRequest &&
+        other.forceCloseNote == forceCloseNote &&
+        other.endOdometer == endOdometer &&
+        _listEquals(other.stopDispositions, stopDispositions);
+  }
+
+  @override
+  int get hashCode => Object.hash(
+        forceCloseNote,
+        endOdometer,
+        Object.hashAll(stopDispositions),
       );
 }
 

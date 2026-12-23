@@ -279,3 +279,40 @@ VarianceType? effectiveDriverLoadVarianceType({
   }
   return null;
 }
+
+/// Validates a **Manager** or **Admin** [ForceCloseTripRequest] identically on
+/// API and Flutter.
+({String code, String message})? validateForceCloseTripRequest(
+  ForceCloseTripRequest request,
+) {
+  if (request.forceCloseNote.trim().isEmpty) {
+    return (
+      code: ApiErrorCodes.forceCloseNoteRequired,
+      message: 'An audit note is required to force-close a Trip.',
+    );
+  }
+  if (request.endOdometer != null && request.endOdometer! < 0) {
+    return (
+      code: ApiErrorCodes.invalidOdometer,
+      message: 'Closing odometer reading must be greater than or equal to '
+          '0 km.',
+    );
+  }
+  final seenStopIds = <String>{};
+  for (final entry in request.stopDispositions) {
+    final normalizedStopId = entry.stopId.trim();
+    if (normalizedStopId.isEmpty) {
+      return (
+        code: ApiErrorCodes.validationError,
+        message: 'Every stop disposition must include a non-empty stopId.',
+      );
+    }
+    if (!seenStopIds.add(normalizedStopId)) {
+      return (
+        code: ApiErrorCodes.validationError,
+        message: 'Duplicate disposition for Trip Stop "$normalizedStopId".',
+      );
+    }
+  }
+  return null;
+}

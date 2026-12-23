@@ -1294,6 +1294,21 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
   }
 
   @override
+  Future<Trip> forceCloseTrip({
+    required String accessToken,
+    required String tripId,
+    required ForceCloseTripRequest request,
+  }) async {
+    final json = await _sendJson(
+      method: 'POST',
+      path: tripForceClosePath(tripId),
+      body: request.toJson(),
+      accessToken: accessToken,
+    );
+    return Trip.fromJson(json);
+  }
+
+  @override
   void dispose() {
     if (_ownsClient) {
       _httpClient.close();

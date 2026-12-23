@@ -56,6 +56,8 @@ abstract final class ApiErrorCodes {
   static const String invalidTripStageTransition =
       'invalid_trip_stage_transition';
   static const String purposeNoteRequired = 'purpose_note_required';
+  static const String forceCloseNoteRequired = 'force_close_note_required';
+  static const String stopDispositionRequired = 'stop_disposition_required';
   static const String conflict = 'conflict';
   static const String serviceUnavailable = 'service_unavailable';
   static const String notFound = 'not_found';

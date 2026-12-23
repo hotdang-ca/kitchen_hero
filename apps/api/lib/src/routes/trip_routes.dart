@@ -239,6 +239,32 @@ Future<Response> handleParkTrip(
   );
 }
 
+Future<Response> handleForceCloseTrip(
+  RequestContext context,
+  String tripId,
+) async {
+  final rejected = rejectUnlessMethod(context, HttpMethod.post);
+  if (rejected != null) return rejected;
+
+  return withIndividualRole(
+    context,
+    _tripManagerRoles,
+    (authenticatedContext, principal) async {
+      final body = await readJsonObjectBody(authenticatedContext);
+      if (body.error != null) return body.error!;
+
+      final request = _parseForceCloseTripRequest(body.json!);
+      final dependencies = authenticatedContext.read<ApiDependencies>();
+      final closed = await dependencies.tripService.forceCloseTrip(
+        actorStaffMemberId: principal.staffMember.id,
+        tripId: tripId,
+        request: request,
+      );
+      return Response.json(body: closed.toJson());
+    },
+  );
+}
+
 Future<Response> _handleListTrips(RequestContext context) async {
   return withIndividualRole(
     context,
@@ -675,5 +701,70 @@ UpdateTripStopRequest _parseUpdateTripStopRequest(Map<String, Object?> json) {
     gpsLng: (rawGpsLng as num?)?.toDouble(),
     deliveryNote: rawDeliveryNote as String?,
     deliveryPhotoMediaId: rawPhotoMediaId as String?,
+  );
+}
+
+ForceCloseTripRequest _parseForceCloseTripRequest(Map<String, Object?> json) {
+  final rawNote = json['forceCloseNote'];
+  if (rawNote is! String) {
+    throw TripException.validation(
+      'Field "forceCloseNote" must be a non-empty string.',
+      code: ApiErrorCodes.forceCloseNoteRequired,
+    );
+  }
+  final rawEndOdometer = json['endOdometer'];
+  if (rawEndOdometer != null && rawEndOdometer is! int) {
+    throw TripException.validation(
+      'Field "endOdometer" must be a non-negative integer.',
+      code: ApiErrorCodes.invalidOdometer,
+    );
+  }
+  final rawDispositions = json['stopDispositions'];
+  final dispositions = <ForceCloseStopDispositionInput>[];
+  if (rawDispositions != null) {
+    if (rawDispositions is! List) {
+      throw TripException.validation(
+        'Field "stopDispositions" must be a JSON array.',
+      );
+    }
+    for (final item in rawDispositions) {
+      if (item is! Map) {
+        throw TripException.validation(
+          'Each stopDispositions entry must be a JSON object.',
+        );
+      }
+      final map = Map<String, Object?>.from(item);
+      final rawStopId = map['stopId'];
+      if (rawStopId is! String || rawStopId.trim().isEmpty) {
+        throw TripException.validation(
+          'Each stopDispositions entry must include string "stopId".',
+        );
+      }
+      final rawDisposition = map['disposition'];
+      if (rawDisposition is! String) {
+        throw TripException.validation(
+          'Each stopDispositions entry must include string "disposition".',
+        );
+      }
+      final disposition =
+          ForceCloseStopDisposition.tryFromWireValue(rawDisposition);
+      if (disposition == null) {
+        throw TripException.validation(
+          'Field "disposition" must be "mark_delivered" or "return_to_packed".',
+        );
+      }
+      dispositions.add(
+        ForceCloseStopDispositionInput(
+          stopId: rawStopId,
+          disposition: disposition,
+        ),
+      );
+    }
+  }
+
+  return ForceCloseTripRequest(
+    forceCloseNote: rawNote,
+    endOdometer: rawEndOdometer as int?,
+    stopDispositions: dispositions,
   );
 }

@@ -754,6 +754,409 @@ class TripService {
     return outcome.trip;
   }
 
+  /// Force-closes an active (`en_route`, `on_non_delivery_trip`, or
+  /// `returning`) **Trip** for a **Manager** or **Admin**, applying explicit
+  /// per-stop dispositions (`mark_delivered` vs. `return_to_packed`), optional
+  /// monotonic closing odometer, and preserving `out_of_service` Vehicle locks.
+  Future<Trip> forceCloseTrip({
+    required String actorStaffMemberId,
+    required String tripId,
+    required ForceCloseTripRequest request,
+  }) async {
+    final validationError = validateForceCloseTripRequest(request);
+    if (validationError != null) {
+      throw TripException.validation(
+        validationError.message,
+        code: validationError.code,
+      );
+    }
+
+    final normalizedTripId = _requireUuid(tripId);
+    final trimmedNote = request.forceCloseNote.trim();
+    final dispositionsByStopId = <String, ForceCloseStopDisposition>{};
+    for (final entry in request.stopDispositions) {
+      final normalizedStopId = _requireUuid(
+        entry.stopId,
+        notFoundMessage: 'Trip Stop not found.',
+      );
+      dispositionsByStopId[normalizedStopId] = entry.disposition;
+    }
+    final nowUtc = _clock().toUtc();
+
+    final outcome = await _pool.runTx<
+        ({
+          Trip trip,
+          List<
+              ({
+                String orderId,
+                String orderNumber,
+                String clientName,
+                CateringOrderStatus status,
+                String stopId,
+              })> transitionedOrders,
+        })>((session) async {
+      final tripRows = await session.execute(
+        Sql.named('''
+          SELECT
+            t.vehicle_id,
+            t.stage,
+            t.last_recorded_odometer,
+            v.status,
+            v.current_odometer
+          FROM trips t
+          JOIN vehicles v ON v.id = t.vehicle_id
+          WHERE t.id = @tripId
+          FOR UPDATE OF t, v
+        '''),
+        parameters: <String, Object?>{
+          'tripId': TypedValue(Type.uuid, normalizedTripId),
+        },
+      );
+      if (tripRows.isEmpty) {
+        throw TripException.notFound();
+      }
+
+      final vehicleId = tripRows.first[0]! as String;
+      final currentStage =
+          TripStage.fromWireValue(tripRows.first[1]! as String);
+      final lastRecordedOdometer = tripRows.first[2] as int?;
+      final currentVehicleStatus =
+          VehicleStatus.fromWireValue(tripRows.first[3]! as String);
+      final vehicleCurrentOdometer = tripRows.first[4]! as int;
+
+      if (!isValidTripStageTransition(currentStage, TripStage.forceClosed)) {
+        throw TripException.conflict(
+          'Only active Trips can be force-closed '
+          '(current stage: "${currentStage.wireValue}").',
+          code: ApiErrorCodes.invalidTripStageTransition,
+        );
+      }
+
+      if (request.endOdometer != null) {
+        final minimumOdometer = lastRecordedOdometer ?? vehicleCurrentOdometer;
+        final odoError = validateMonotonicOdometer(
+          nextOdometer: request.endOdometer!,
+          minimumOdometer: minimumOdometer,
+          fieldLabel: 'Closing odometer',
+        );
+        if (odoError != null) {
+          throw TripException.validation(
+            odoError.message,
+            code: odoError.code,
+          );
+        }
+      }
+
+      final stopRows = await session.execute(
+        Sql.named('''
+          SELECT id, stage, destination_label
+          FROM trip_stops
+          WHERE trip_id = @tripId
+          ORDER BY sequence ASC
+          FOR UPDATE
+        '''),
+        parameters: <String, Object?>{
+          'tripId': TypedValue(Type.uuid, normalizedTripId),
+        },
+      );
+
+      final stopsById =
+          <String, ({TripStopStage stage, String destinationLabel})>{};
+      final incompleteStopIds = <String>[];
+      for (final row in stopRows) {
+        final stopId = row[0]! as String;
+        final stage = TripStopStage.fromWireValue(row[1]! as String);
+        final destinationLabel = row[2]! as String;
+        stopsById[stopId] = (stage: stage, destinationLabel: destinationLabel);
+        if (!stage.isTerminal) {
+          incompleteStopIds.add(stopId);
+        }
+      }
+
+      for (final submittedStopId in dispositionsByStopId.keys) {
+        final info = stopsById[submittedStopId];
+        if (info == null) {
+          throw TripException.notFound('Trip Stop not found.');
+        }
+        if (info.stage.isTerminal) {
+          throw TripException.conflict(
+            'Trip Stop "$submittedStopId" is already '
+            '"${info.stage.wireValue}" and cannot receive a Force-Close '
+            'disposition.',
+            code: ApiErrorCodes.invalidTripStageTransition,
+          );
+        }
+      }
+
+      for (final incompleteStopId in incompleteStopIds) {
+        if (!dispositionsByStopId.containsKey(incompleteStopId)) {
+          throw TripException.validation(
+            'An explicit disposition (mark_delivered or return_to_packed) is '
+            'required for every non-completed Trip Stop.',
+            code: ApiErrorCodes.stopDispositionRequired,
+          );
+        }
+      }
+
+      final transitionedOrders = <({
+        String orderId,
+        String orderNumber,
+        String clientName,
+        CateringOrderStatus status,
+        String stopId,
+      })>[];
+
+      for (final stopId in incompleteStopIds) {
+        final disposition = dispositionsByStopId[stopId]!;
+        final destinationLabel = stopsById[stopId]!.destinationLabel;
+
+        final stopOrderRows = await session.execute(
+          Sql.named('''
+            SELECT co.id, co.order_number, co.client_name, co.status
+            FROM trip_stop_orders tso
+            JOIN catering_orders co ON co.id = tso.catering_order_id
+            WHERE tso.trip_stop_id = @stopId
+            FOR UPDATE OF co
+          '''),
+          parameters: <String, Object?>{
+            'stopId': TypedValue(Type.uuid, stopId),
+          },
+        );
+
+        final isMarkDelivered =
+            disposition == ForceCloseStopDisposition.markDelivered;
+        if (isMarkDelivered) {
+          await session.execute(
+            Sql.named('''
+              UPDATE trip_stops
+              SET
+                stage = 'completed',
+                completed_at = @now,
+                updated_at = @now
+              WHERE id = @stopId
+            '''),
+            parameters: <String, Object?>{
+              'stopId': TypedValue(Type.uuid, stopId),
+              'now': nowUtc,
+            },
+          );
+        } else {
+          await session.execute(
+            Sql.named('''
+              UPDATE trip_stops
+              SET
+                stage = 'skipped',
+                updated_at = @now
+              WHERE id = @stopId
+            '''),
+            parameters: <String, Object?>{
+              'stopId': TypedValue(Type.uuid, stopId),
+              'now': nowUtc,
+            },
+          );
+
+          await session.execute(
+            Sql.named('''
+              UPDATE trip_stop_orders
+              SET is_active_attachment = FALSE
+              WHERE trip_stop_id = @stopId
+            '''),
+            parameters: <String, Object?>{
+              'stopId': TypedValue(Type.uuid, stopId),
+            },
+          );
+        }
+
+        final targetOrderStatus = isMarkDelivered
+            ? CateringOrderStatus.delivered
+            : CateringOrderStatus.packed;
+        final eventSummary = isMarkDelivered
+            ? 'Marked delivered via Trip Force-Close at "$destinationLabel".'
+            : 'Returned to Packed via Trip Force-Close from '
+                '"$destinationLabel".';
+
+        for (final row in stopOrderRows) {
+          final orderId = row[0]! as String;
+          final orderNumber = row[1]! as String;
+          final clientName = row[2]! as String;
+          final orderStatus =
+              CateringOrderStatus.fromWireValue(row[3]! as String);
+          if (orderStatus != CateringOrderStatus.loaded) {
+            continue;
+          }
+
+          await session.execute(
+            Sql.named('''
+              UPDATE catering_orders
+              SET
+                status = @status,
+                updated_by_staff_id = @actorId,
+                updated_at = @now
+              WHERE id = @orderId
+            '''),
+            parameters: <String, Object?>{
+              'orderId': TypedValue(Type.uuid, orderId),
+              'status': targetOrderStatus.wireValue,
+              'actorId': TypedValue(Type.uuid, actorStaffMemberId),
+              'now': nowUtc,
+            },
+          );
+
+          await session.execute(
+            Sql.named('''
+              INSERT INTO catering_order_events (
+                catering_order_id,
+                event_type,
+                actor_staff_member_id,
+                station_id,
+                summary,
+                metadata,
+                created_at
+              )
+              VALUES (
+                @orderId,
+                @eventType,
+                @actorId,
+                NULL,
+                @summary,
+                @metadata,
+                @now
+              )
+            '''),
+            parameters: <String, Object?>{
+              'orderId': TypedValue(Type.uuid, orderId),
+              'eventType': RealtimeEventTypes.orderUpdated,
+              'actorId': TypedValue(Type.uuid, actorStaffMemberId),
+              'summary': eventSummary,
+              'metadata': TypedValue(
+                Type.jsonb,
+                <String, Object?>{
+                  'orderNumber': orderNumber,
+                  'tripId': normalizedTripId,
+                  'stopId': stopId,
+                  'status': targetOrderStatus.wireValue,
+                  'forceClosed': true,
+                  'disposition': disposition.wireValue,
+                  'forceCloseNote': trimmedNote,
+                },
+              ),
+              'now': nowUtc,
+            },
+          );
+
+          transitionedOrders.add(
+            (
+              orderId: orderId,
+              orderNumber: orderNumber,
+              clientName: clientName,
+              status: targetOrderStatus,
+              stopId: stopId,
+            ),
+          );
+        }
+      }
+
+      // Preserve out_of_service if the Vehicle is already locked or has any
+      // open unsafe_do_not_use Condition Report.
+      final openUnsafeRows = await session.execute(
+        Sql.named('''
+          SELECT COUNT(*)::int
+          FROM condition_reports
+          WHERE asset_type = 'vehicle'
+            AND asset_id = @vehicleId
+            AND severity = 'unsafe_do_not_use'
+            AND status <> 'resolved'
+        '''),
+        parameters: <String, Object?>{
+          'vehicleId': TypedValue(Type.uuid, vehicleId),
+        },
+      );
+      final hasOpenUnsafe = (openUnsafeRows.first[0]! as int) > 0;
+      final nextVehicleStatus =
+          (currentVehicleStatus == VehicleStatus.outOfService || hasOpenUnsafe)
+              ? VehicleStatus.outOfService
+              : VehicleStatus.parked;
+
+      await session.execute(
+        Sql.named('''
+          UPDATE trips
+          SET
+            stage = 'force_closed',
+            end_odometer = COALESCE(@endOdometer, end_odometer),
+            last_recorded_odometer =
+                COALESCE(@endOdometer, last_recorded_odometer),
+            force_closed_at = @now,
+            force_closed_by_staff_id = @actorId,
+            force_close_note = @forceCloseNote,
+            updated_at = @now
+          WHERE id = @tripId
+        '''),
+        parameters: <String, Object?>{
+          'tripId': TypedValue(Type.uuid, normalizedTripId),
+          'endOdometer': TypedValue<int>(Type.integer, request.endOdometer),
+          'actorId': TypedValue(Type.uuid, actorStaffMemberId),
+          'forceCloseNote': trimmedNote,
+          'now': nowUtc,
+        },
+      );
+
+      await session.execute(
+        Sql.named('''
+          UPDATE vehicles
+          SET
+            status = @vehicleStatus,
+            current_odometer = COALESCE(@endOdometer, current_odometer),
+            updated_by_staff_id = @actorId,
+            updated_at = @now
+          WHERE id = @vehicleId
+        '''),
+        parameters: <String, Object?>{
+          'vehicleId': TypedValue(Type.uuid, vehicleId),
+          'vehicleStatus': nextVehicleStatus.wireValue,
+          'endOdometer': TypedValue<int>(Type.integer, request.endOdometer),
+          'actorId': TypedValue(Type.uuid, actorStaffMemberId),
+          'now': nowUtc,
+        },
+      );
+
+      final closedTrip = await _loadSingleTrip(session, normalizedTripId);
+      return (trip: closedTrip, transitionedOrders: transitionedOrders);
+    });
+
+    final trip = outcome.trip;
+    _publishTripEvent(RealtimeEventTypes.tripForceClosed, trip);
+    _publishVehicleUpdated(
+      vehicleId: trip.vehicleId,
+      status: trip.vehicleStatus,
+      currentOdometer: trip.vehicleCurrentOdometer,
+    );
+    for (final order in outcome.transitionedOrders) {
+      final orderPayload = <String, Object?>{
+        'orderId': order.orderId,
+        'orderNumber': order.orderNumber,
+        'clientName': order.clientName,
+        'status': order.status.wireValue,
+        'tripId': trip.id,
+        'stopId': order.stopId,
+        'forceClosed': true,
+        'updatedAtUtc': nowUtc.toIso8601String(),
+      };
+      _eventBroadcaster
+        ..publish(
+          topic: EventTopic.orders,
+          eventType: RealtimeEventTypes.orderUpdated,
+          payload: orderPayload,
+        )
+        ..publish(
+          topic: EventTopic.packaging,
+          eventType: RealtimeEventTypes.orderUpdated,
+          payload: orderPayload,
+        );
+    }
+
+    return trip;
+  }
+
   Future<void> _requireActiveVehicle(Session session, String vehicleId) async {
     final rows = await session.execute(
       Sql.named('''

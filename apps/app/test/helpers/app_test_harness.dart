@@ -6039,6 +6039,43 @@ class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
 
   Trip _hydrateTrip(Trip trip) {
     final vehicle = _vehiclesById[trip.vehicleId];
+    final hydratedStops = trip.stops.map((stop) {
+      final hydratedOrders = stop.orders.map((order) {
+        final latest = _cateringOrdersById[order.cateringOrderId]?.order;
+        if (latest == null) return order;
+        return TripStopOrderSummary(
+          cateringOrderId: order.cateringOrderId,
+          clientName: latest.clientName,
+          orderStatus: latest.status,
+          deliveryOrPickupAtUtc: latest.handoffAtUtc,
+          deliveryAddress: latest.deliveryAddress,
+          packedContainerCount: latest.packedContainerCount,
+          hotContainerCount: latest.packedHotContainers,
+          coldContainerCount: latest.packedColdContainers,
+          dryContainerCount: latest.packedDryContainers,
+          dietaryFlags: latest.dietaryTags,
+        );
+      }).toList(growable: false);
+      return TripStop(
+        id: stop.id,
+        tripId: stop.tripId,
+        sequence: stop.sequence,
+        destinationLabel: stop.destinationLabel,
+        address: stop.address,
+        stage: stop.stage,
+        arrivalOdometer: stop.arrivalOdometer,
+        arrivedAtUtc: stop.arrivedAtUtc,
+        completedAtUtc: stop.completedAtUtc,
+        gpsLat: stop.gpsLat,
+        gpsLng: stop.gpsLng,
+        deliveryNote: stop.deliveryNote,
+        deliveryPhotoMediaId: stop.deliveryPhotoMediaId,
+        deliveryPhotoDownloadUrl: stop.deliveryPhotoDownloadUrl,
+        orders: hydratedOrders,
+        createdAtUtc: stop.createdAtUtc,
+        updatedAtUtc: stop.updatedAtUtc,
+      );
+    }).toList(growable: false);
     return Trip(
       id: trip.id,
       vehicleId: trip.vehicleId,
@@ -6065,7 +6102,7 @@ class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
       forceClosedByStaffName: trip.forceClosedByStaffName,
       forceCloseNote: trip.forceCloseNote,
       createdByStaffId: trip.createdByStaffId,
-      stops: trip.stops,
+      stops: hydratedStops,
       createdAtUtc: trip.createdAtUtc,
       updatedAtUtc: trip.updatedAtUtc,
     );
@@ -6450,7 +6487,8 @@ class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
       for (final trip in _tripsById.values)
         if (trip.stage != TripStage.cancelled)
           for (final stop in trip.stops)
-            for (final order in stop.orders) order.cateringOrderId,
+            if (stop.stage != TripStopStage.skipped)
+              for (final order in stop.orders) order.cateringOrderId,
     };
     final ready = _cateringOrdersById.values
         .where(
@@ -7518,6 +7556,247 @@ class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
       payload: <String, Object?>{'tripId': tripId},
     );
     return parked;
+  }
+
+  @override
+  Future<Trip> forceCloseTrip({
+    required String accessToken,
+    required String tripId,
+    required ForceCloseTripRequest request,
+  }) async {
+    final actor = _requireIndividualRoleAccessToken(
+      accessToken,
+      const <StaffRole>{StaffRole.admin, StaffRole.manager},
+    );
+    final validationError = validateForceCloseTripRequest(request);
+    if (validationError != null) {
+      throw ApiException(
+        statusCode: 400,
+        error: ApiError(
+          code: validationError.code,
+          message: validationError.message,
+        ),
+      );
+    }
+    final existing = _tripsById[tripId];
+    if (existing == null) {
+      throw const ApiException(
+        statusCode: 404,
+        error: ApiError(
+          code: ApiErrorCodes.notFound,
+          message: 'Trip not found.',
+        ),
+      );
+    }
+    if (!isValidTripStageTransition(existing.stage, TripStage.forceClosed)) {
+      throw const ApiException(
+        statusCode: 409,
+        error: ApiError(
+          code: ApiErrorCodes.invalidTripStageTransition,
+          message: 'Only active Trips can be force-closed.',
+        ),
+      );
+    }
+
+    final vehicle = _vehiclesById[existing.vehicleId]!;
+    final minOdo = existing.lastRecordedOdometer ?? vehicle.currentOdometer;
+    if (request.endOdometer != null) {
+      final odoError = validateMonotonicOdometer(
+        nextOdometer: request.endOdometer!,
+        minimumOdometer: minOdo,
+        fieldLabel: 'Closing odometer',
+      );
+      if (odoError != null) {
+        throw ApiException(
+          statusCode: 400,
+          error: ApiError(code: odoError.code, message: odoError.message),
+        );
+      }
+    }
+
+    final dispositionsByStopId = <String, ForceCloseStopDisposition>{
+      for (final d in request.stopDispositions) d.stopId.trim(): d.disposition,
+    };
+    final stopsById = <String, TripStop>{
+      for (final s in existing.stops) s.id: s,
+    };
+    for (final submittedStopId in dispositionsByStopId.keys) {
+      final stop = stopsById[submittedStopId];
+      if (stop == null) {
+        throw const ApiException(
+          statusCode: 404,
+          error: ApiError(
+            code: ApiErrorCodes.notFound,
+            message: 'Trip Stop not found.',
+          ),
+        );
+      }
+      if (stop.stage.isTerminal) {
+        throw const ApiException(
+          statusCode: 409,
+          error: ApiError(
+            code: ApiErrorCodes.invalidTripStageTransition,
+            message: 'Completed or skipped Trip Stops cannot receive a '
+                'Force-Close disposition.',
+          ),
+        );
+      }
+    }
+
+    final incompleteStops =
+        existing.stops.where((s) => !s.stage.isTerminal).toList();
+    for (final stop in incompleteStops) {
+      if (!dispositionsByStopId.containsKey(stop.id)) {
+        throw const ApiException(
+          statusCode: 400,
+          error: ApiError(
+            code: ApiErrorCodes.stopDispositionRequired,
+            message: 'An explicit disposition is required for every '
+                'non-completed Trip Stop.',
+          ),
+        );
+      }
+    }
+
+    final nowUtc = fakeNowUtc;
+    final transitionedOrders =
+        <({String orderId, CateringOrderStatus status})>[];
+    final updatedStops = existing.stops.map((stop) {
+      if (stop.stage.isTerminal) {
+        return stop;
+      }
+      final disposition = dispositionsByStopId[stop.id]!;
+      final nextStopStage =
+          disposition == ForceCloseStopDisposition.markDelivered
+              ? TripStopStage.completed
+              : TripStopStage.skipped;
+      final nextOrderStatus =
+          disposition == ForceCloseStopDisposition.markDelivered
+              ? CateringOrderStatus.delivered
+              : CateringOrderStatus.packed;
+
+      for (final stopOrder in stop.orders) {
+        final detail = _cateringOrdersById[stopOrder.cateringOrderId];
+        if (detail != null &&
+            detail.order.status == CateringOrderStatus.loaded) {
+          _cateringOrdersById[stopOrder.cateringOrderId] = CateringOrderDetail(
+            order: detail.order.copyWith(
+              status: nextOrderStatus,
+              updatedAtUtc: nowUtc,
+            ),
+            lines: detail.lines,
+            packItems: detail.packItems,
+            variances: detail.variances,
+            handoffs: detail.handoffs,
+          );
+          transitionedOrders.add(
+            (orderId: stopOrder.cateringOrderId, status: nextOrderStatus),
+          );
+        }
+      }
+
+      return TripStop(
+        id: stop.id,
+        tripId: stop.tripId,
+        sequence: stop.sequence,
+        destinationLabel: stop.destinationLabel,
+        address: stop.address,
+        stage: nextStopStage,
+        arrivalOdometer: stop.arrivalOdometer,
+        arrivedAtUtc: stop.arrivedAtUtc,
+        completedAtUtc: nextStopStage == TripStopStage.completed
+            ? nowUtc
+            : stop.completedAtUtc,
+        gpsLat: stop.gpsLat,
+        gpsLng: stop.gpsLng,
+        deliveryNote: stop.deliveryNote,
+        deliveryPhotoMediaId: stop.deliveryPhotoMediaId,
+        deliveryPhotoDownloadUrl: stop.deliveryPhotoDownloadUrl,
+        orders: stop.orders,
+        createdAtUtc: stop.createdAtUtc,
+        updatedAtUtc: nowUtc,
+      );
+    }).toList(growable: false);
+
+    final nextVehicleStatus = (vehicle.status == VehicleStatus.outOfService ||
+            _countOpenUnsafeReportsForVehicle(vehicle.id) > 0)
+        ? VehicleStatus.outOfService
+        : VehicleStatus.parked;
+    final nextOdometer = request.endOdometer ?? vehicle.currentOdometer;
+    final updatedVehicle = vehicle.copyWith(
+      status: nextVehicleStatus,
+      currentOdometer: nextOdometer,
+      openUnsafeReportCount: _countOpenUnsafeReportsForVehicle(vehicle.id),
+      updatedAtUtc: nowUtc,
+    );
+    _vehiclesById[vehicle.id] = updatedVehicle;
+
+    final closed = Trip(
+      id: existing.id,
+      vehicleId: updatedVehicle.id,
+      vehicleName: updatedVehicle.name,
+      vehicleLicensePlate: updatedVehicle.licensePlate,
+      vehicleStatus: updatedVehicle.status,
+      vehicleCurrentOdometer: updatedVehicle.currentOdometer,
+      driverStaffId: existing.driverStaffId,
+      driverName: existing.driverName,
+      purpose: existing.purpose,
+      purposeNote: existing.purposeNote,
+      stage: TripStage.forceClosed,
+      startOdometer: existing.startOdometer,
+      endOdometer: request.endOdometer ?? existing.endOdometer,
+      lastRecordedOdometer:
+          request.endOdometer ?? existing.lastRecordedOdometer,
+      startConditionPassed: existing.startConditionPassed,
+      endConditionPassed: existing.endConditionPassed,
+      startedAtUtc: existing.startedAtUtc,
+      returnedAtUtc: existing.returnedAtUtc,
+      parkedAtUtc: existing.parkedAtUtc,
+      forceClosedAtUtc: nowUtc,
+      forceClosedByStaffId: actor.profile.id,
+      forceClosedByStaffName: actor.profile.displayName,
+      forceCloseNote: request.forceCloseNote.trim(),
+      createdByStaffId: existing.createdByStaffId,
+      stops: List<TripStop>.unmodifiable(updatedStops),
+      createdAtUtc: existing.createdAtUtc,
+      updatedAtUtc: nowUtc,
+    );
+    _tripsById[tripId] = closed;
+
+    broadcastTopicEvent(
+      topic: EventTopic.trips,
+      eventType: RealtimeEventTypes.tripForceClosed,
+      payload: <String, Object?>{'tripId': tripId},
+    );
+    broadcastTopicEvent(
+      topic: EventTopic.trips,
+      eventType: RealtimeEventTypes.vehicleUpdated,
+      payload: <String, Object?>{
+        'vehicleId': updatedVehicle.id,
+        'status': updatedVehicle.status.wireValue,
+        'currentOdometer': updatedVehicle.currentOdometer,
+      },
+    );
+    for (final order in transitionedOrders) {
+      broadcastTopicEvent(
+        topic: EventTopic.orders,
+        eventType: RealtimeEventTypes.orderUpdated,
+        payload: <String, Object?>{
+          'orderId': order.orderId,
+          'status': order.status.wireValue,
+        },
+      );
+      broadcastTopicEvent(
+        topic: EventTopic.packaging,
+        eventType: RealtimeEventTypes.orderUpdated,
+        payload: <String, Object?>{
+          'orderId': order.orderId,
+          'status': order.status.wireValue,
+        },
+      );
+    }
+
+    return _hydrateTrip(closed);
   }
 
   @override

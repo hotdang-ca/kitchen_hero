@@ -1665,5 +1665,66 @@ void main() {
 
       transport.dispose();
     });
+
+    test('forceCloseTrip sends POST to tripForceClosePath with payload',
+        () async {
+      final now = DateTime.utc(2026, 12, 23, 18);
+      final closedTrip = Trip(
+        id: 'trip-1',
+        vehicleId: 'veh-1',
+        vehicleName: 'Sprinter 1',
+        vehicleLicensePlate: 'KH-101',
+        vehicleStatus: VehicleStatus.parked,
+        vehicleCurrentOdometer: 12100,
+        driverStaffId: 'driver-1',
+        driverName: 'Alex Driver',
+        purpose: TripPurpose.cateringDelivery,
+        stage: TripStage.forceClosed,
+        startOdometer: 12050,
+        endOdometer: 12100,
+        lastRecordedOdometer: 12100,
+        forceClosedAtUtc: now,
+        forceClosedByStaffId: 'mgr-1',
+        forceClosedByStaffName: 'Jordan Manager',
+        forceCloseNote: 'Reconciled by manager',
+        stops: const <TripStop>[],
+        createdAtUtc: now,
+        updatedAtUtc: now,
+      );
+
+      String? seenRequest;
+      final client = MockClient((request) async {
+        seenRequest = '${request.method} ${request.url.path}';
+        expect(request.headers['authorization'], 'Bearer mgr-token');
+        final body = jsonDecode(request.body) as Map<String, Object?>;
+        expect(body['forceCloseNote'], 'Reconciled by manager');
+        expect(body['endOdometer'], 12100);
+        return http.Response(jsonEncode(closedTrip.toJson()), HttpStatus.ok);
+      });
+
+      final transport = HttpKitchenHeroTransport(
+        baseUrl: Uri.parse('http://localhost:8080'),
+        httpClient: client,
+      );
+
+      final result = await transport.forceCloseTrip(
+        accessToken: 'mgr-token',
+        tripId: 'trip-1',
+        request: const ForceCloseTripRequest(
+          forceCloseNote: 'Reconciled by manager',
+          endOdometer: 12100,
+          stopDispositions: <ForceCloseStopDispositionInput>[
+            ForceCloseStopDispositionInput(
+              stopId: 'stop-1',
+              disposition: ForceCloseStopDisposition.returnToPacked,
+            ),
+          ],
+        ),
+      );
+      expect(result, equals(closedTrip));
+      expect(seenRequest, 'POST /api/v1/trips/trip-1/force_close');
+
+      transport.dispose();
+    });
   });
 }
