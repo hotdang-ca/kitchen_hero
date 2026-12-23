@@ -2,14 +2,20 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kitchen_hero_app/src/alerts/chime_player.dart';
 import 'package:kitchen_hero_app/src/app/kitchen_hero_app.dart';
 import 'package:kitchen_hero_app/src/auth/session_storage.dart';
 import 'package:kitchen_hero_app/src/media/media_upload_preview_card.dart';
+import 'package:kitchen_hero_app/src/offline/offline_queue_store.dart';
 import 'package:kitchen_hero_shared/kitchen_hero_shared.dart';
 import 'package:material_ui/material_ui.dart';
 
+export 'package:kitchen_hero_app/src/alerts/chime_player.dart'
+    show ChimePlayer, ChimePlayerScope, NoopChimePlayer, RecordingChimePlayer;
 export 'package:kitchen_hero_app/src/auth/session_storage.dart'
     show InMemorySessionStorage;
+export 'package:kitchen_hero_app/src/offline/offline_queue_store.dart'
+    show InMemoryOfflineQueueStore, OfflineQueueStore, OfflineQueueStoreScope;
 
 /// In-memory [KitchenHeroRealtimeSocket] fake for Seam 2 Flutter flow tests.
 class FakeRealtimeSocket implements KitchenHeroRealtimeSocket {
@@ -263,6 +269,15 @@ class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
   int _tripStopSequence = 0;
   bool respondToRealtimePings = true;
   int realtimeConnectCount = 0;
+  final List<String> recordedIdempotencyKeys = <String>[];
+
+  void _recordIdempotencyKey(String? idempotencyKey) {
+    final trimmed = idempotencyKey?.trim();
+    if (trimmed != null && trimmed.isNotEmpty) {
+      recordedIdempotencyKeys.add(trimmed);
+    }
+  }
+
   final List<FakeRealtimeSocket> _activeRealtimeSockets =
       <FakeRealtimeSocket>[];
 
@@ -1624,7 +1639,9 @@ class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
     required MediaUploadRequest request,
     String? actingStaffToken,
     MediaImageCompressor? compressImage,
+    MediaUploadProgressCallback? onProgress,
   }) async {
+    onProgress?.call(0);
     final ({String staffMemberId, String? stationId}) attribution;
     if (token.startsWith(stationDeviceTokenPrefix)) {
       final station = _requireStationDeviceToken(token);
@@ -1724,6 +1741,7 @@ class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
       summary: summary,
       bytes: Uint8List.fromList(prepared.bytes),
     );
+    onProgress?.call(1);
     return summary;
   }
 
@@ -2568,7 +2586,9 @@ class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
     required String itemId,
     required UpdateChecklistRunItemRequest request,
     String? actingStaffToken,
+    String? idempotencyKey,
   }) async {
+    _recordIdempotencyKey(idempotencyKey);
     late final StaffMemberProfile actingStaff;
     String? stationId;
     String? stationName;
@@ -4501,7 +4521,9 @@ class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
     required String orderId,
     required String packItemId,
     String? actingStaffToken,
+    String? idempotencyKey,
   }) async {
+    _recordIdempotencyKey(idempotencyKey);
     _authorizeCateringOrderRead(token);
     final existing = _cateringOrdersById[orderId];
     if (existing == null) {
@@ -4578,7 +4600,9 @@ class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
     required String orderId,
     required UpdateKitchenReadinessRequest request,
     String? actingStaffToken,
+    String? idempotencyKey,
   }) async {
+    _recordIdempotencyKey(idempotencyKey);
     final validationError = validateUpdateKitchenReadinessRequest(request);
     if (validationError != null) {
       throw ApiException(
@@ -4863,7 +4887,9 @@ class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
     required String packItemId,
     required ResolvePackItemRequest request,
     String? actingStaffToken,
+    String? idempotencyKey,
   }) async {
+    _recordIdempotencyKey(idempotencyKey);
     final actor = _authorizePackagingActor(
       token: token,
       actingStaffToken: actingStaffToken,
@@ -5210,7 +5236,9 @@ class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
     required String orderId,
     required MarkOrderPackedRequest request,
     String? actingStaffToken,
+    String? idempotencyKey,
   }) async {
+    _recordIdempotencyKey(idempotencyKey);
     final actor = _authorizePackagingActor(
       token: token,
       actingStaffToken: actingStaffToken,
@@ -5325,7 +5353,9 @@ class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
     required String orderId,
     required RecordClientPickupRequest request,
     String? actingStaffToken,
+    String? idempotencyKey,
   }) async {
+    _recordIdempotencyKey(idempotencyKey);
     final actor = _authorizePackagingActor(
       token: token,
       actingStaffToken: actingStaffToken,
@@ -6624,7 +6654,9 @@ class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
   Future<Trip> startDeliveryTrip({
     required String accessToken,
     required StartDeliveryTripRequest request,
+    String? idempotencyKey,
   }) async {
+    _recordIdempotencyKey(idempotencyKey);
     final actor = _requireIndividualRoleAccessToken(
       accessToken,
       const <StaffRole>{StaffRole.driver},
@@ -6692,7 +6724,9 @@ class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
     required String accessToken,
     required String tripId,
     required StartAssignedTripRequest request,
+    String? idempotencyKey,
   }) async {
+    _recordIdempotencyKey(idempotencyKey);
     final actor = _requireIndividualRoleAccessToken(
       accessToken,
       const <StaffRole>{StaffRole.driver},
@@ -6779,7 +6813,9 @@ class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
     required String tripId,
     required String stopId,
     required UpdateTripStopRequest request,
+    String? idempotencyKey,
   }) async {
+    _recordIdempotencyKey(idempotencyKey);
     final actor = _requireIndividualRoleAccessToken(
       accessToken,
       const <StaffRole>{StaffRole.driver},
@@ -7257,7 +7293,9 @@ class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
   Future<Trip> startNonDeliveryTrip({
     required String accessToken,
     required StartNonDeliveryTripRequest request,
+    String? idempotencyKey,
   }) async {
+    _recordIdempotencyKey(idempotencyKey);
     final actor = _requireIndividualRoleAccessToken(
       accessToken,
       const <StaffRole>{StaffRole.driver},
@@ -7432,7 +7470,9 @@ class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
     required String accessToken,
     required String tripId,
     required ParkTripRequest request,
+    String? idempotencyKey,
   }) async {
+    _recordIdempotencyKey(idempotencyKey);
     final actor = _requireIndividualRoleAccessToken(
       accessToken,
       const <StaffRole>{StaffRole.driver},
@@ -7809,19 +7849,26 @@ class InMemoryKitchenHeroTransport implements KitchenHeroTransport {
 }
 
 /// Seam 2 canonical Flutter widget/flow harness pumping the real app shell
-/// wired to [InMemoryKitchenHeroTransport] and [InMemorySessionStorage].
+/// wired to [InMemoryKitchenHeroTransport], [InMemorySessionStorage],
+/// [RecordingChimePlayer], and [InMemoryOfflineQueueStore].
 class AppTestHarness {
   AppTestHarness({
     required this.transport,
     SessionStorage? sessionStorage,
     this.mediaPicker,
     this.imageCompressor,
-  }) : sessionStorage = sessionStorage ?? InMemorySessionStorage();
+    ChimePlayer? chimePlayer,
+    OfflineQueueStore? offlineQueueStore,
+  })  : sessionStorage = sessionStorage ?? InMemorySessionStorage(),
+        chimePlayer = chimePlayer ?? RecordingChimePlayer(),
+        offlineQueueStore = offlineQueueStore ?? InMemoryOfflineQueueStore();
 
   final InMemoryKitchenHeroTransport transport;
   final SessionStorage sessionStorage;
   final MediaFilePicker? mediaPicker;
   final MediaImageCompressor? imageCompressor;
+  final ChimePlayer chimePlayer;
+  final OfflineQueueStore offlineQueueStore;
 
   Future<void> pumpApp(
     WidgetTester tester, {
@@ -7841,6 +7888,8 @@ class AppTestHarness {
         sessionStorage: sessionStorage,
         mediaPicker: mediaPicker,
         imageCompressor: imageCompressor,
+        chimePlayer: chimePlayer,
+        offlineQueueStore: offlineQueueStore,
       ),
     );
   }

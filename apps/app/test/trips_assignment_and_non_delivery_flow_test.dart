@@ -134,7 +134,10 @@ void main() {
         );
 
         // Open Trips tab.
-        await tester.tap(find.byKey(const Key('manager_admin_tab_trips')));
+        final tripsTab = find.byKey(const Key('manager_admin_tab_trips'));
+        await tester.ensureVisible(tripsTab);
+        await tester.pumpAndSettle();
+        await tester.tap(tripsTab);
         await tester.pumpAndSettle();
         expect(find.text('Vehicle Trips'), findsOneWidget);
 

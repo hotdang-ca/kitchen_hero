@@ -145,7 +145,9 @@ void main() {
           );
           await tester.pumpAndSettle();
 
-          // Open the order detail dialog.
+          // Open Manager Orders tab and select the order detail dialog.
+          await tester.tap(find.byKey(const Key('manager_admin_tab_orders')));
+          await tester.pumpAndSettle();
           await tester.tap(find.textContaining('Red River College'));
           await tester.pumpAndSettle();
           expect(
@@ -288,6 +290,8 @@ void main() {
           );
           await tester.pumpAndSettle();
 
+          await tester.tap(find.byKey(const Key('manager_admin_tab_orders')));
+          await tester.pumpAndSettle();
           await tester.tap(find.textContaining('Packed Order Client'));
           await tester.pumpAndSettle();
           expect(

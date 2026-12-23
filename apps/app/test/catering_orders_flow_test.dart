@@ -121,7 +121,9 @@ void main() {
           await harness.pumpApp(tester, viewportSize: const Size(1280, 960));
           await tester.pumpAndSettle();
 
-          // Starts on Manager Orders tab.
+          // Open Manager Orders tab.
+          await tester.tap(find.byKey(const Key('manager_admin_tab_orders')));
+          await tester.pumpAndSettle();
           expect(
             find.byKey(const Key('manager_orders_tab_view')),
             findsOneWidget,

@@ -330,12 +330,14 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
     required MediaUploadRequest request,
     String? actingStaffToken,
     MediaImageCompressor? compressImage,
+    MediaUploadProgressCallback? onProgress,
   }) async {
     final compressor = compressImage ?? _imageCompressor;
     final prepared = (request.contentType.isImage && compressor != null)
         ? await compressor(request)
         : request;
 
+    onProgress?.call(0);
     final response = await _executeRaw(
       method: 'POST',
       path: mediaUploadPath,
@@ -347,7 +349,10 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
       },
       body: prepared.bytes,
     );
-    return MediaObjectSummary.fromJson(_decodeJsonMapResponse(response));
+    final summary =
+        MediaObjectSummary.fromJson(_decodeJsonMapResponse(response));
+    onProgress?.call(1);
+    return summary;
   }
 
   @override
@@ -537,6 +542,7 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
     required String itemId,
     required UpdateChecklistRunItemRequest request,
     String? actingStaffToken,
+    String? idempotencyKey,
   }) async {
     final json = await _sendJson(
       method: 'PATCH',
@@ -544,6 +550,7 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
       body: request.toJson(),
       accessToken: token,
       actingStaffToken: actingStaffToken,
+      idempotencyKey: idempotencyKey,
     );
     return ChecklistRunDetail.fromJson(json);
   }
@@ -832,12 +839,14 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
     required String orderId,
     required String packItemId,
     String? actingStaffToken,
+    String? idempotencyKey,
   }) async {
     final json = await _sendJson(
       method: 'POST',
       path: cateringOrderPackItemAcknowledgeRemovalPath(orderId, packItemId),
       accessToken: token,
       actingStaffToken: actingStaffToken,
+      idempotencyKey: idempotencyKey,
     );
     return CateringOrderDetail.fromJson(json);
   }
@@ -848,6 +857,7 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
     required String orderId,
     required UpdateKitchenReadinessRequest request,
     String? actingStaffToken,
+    String? idempotencyKey,
   }) async {
     final json = await _sendJson(
       method: 'POST',
@@ -855,6 +865,7 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
       body: request.toJson(),
       accessToken: token,
       actingStaffToken: actingStaffToken,
+      idempotencyKey: idempotencyKey,
     );
     return CateringOrderDetail.fromJson(json);
   }
@@ -866,6 +877,7 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
     required String packItemId,
     required ResolvePackItemRequest request,
     String? actingStaffToken,
+    String? idempotencyKey,
   }) async {
     final json = await _sendJson(
       method: 'PATCH',
@@ -873,6 +885,7 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
       body: request.toJson(),
       accessToken: token,
       actingStaffToken: actingStaffToken,
+      idempotencyKey: idempotencyKey,
     );
     return CateringOrderDetail.fromJson(json);
   }
@@ -928,6 +941,7 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
     required String orderId,
     required MarkOrderPackedRequest request,
     String? actingStaffToken,
+    String? idempotencyKey,
   }) async {
     final json = await _sendJson(
       method: 'POST',
@@ -935,6 +949,7 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
       body: request.toJson(),
       accessToken: token,
       actingStaffToken: actingStaffToken,
+      idempotencyKey: idempotencyKey,
     );
     return CateringOrderDetail.fromJson(json);
   }
@@ -945,6 +960,7 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
     required String orderId,
     required RecordClientPickupRequest request,
     String? actingStaffToken,
+    String? idempotencyKey,
   }) async {
     final json = await _sendJson(
       method: 'POST',
@@ -952,6 +968,7 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
       body: request.toJson(),
       accessToken: token,
       actingStaffToken: actingStaffToken,
+      idempotencyKey: idempotencyKey,
     );
     return CateringOrderDetail.fromJson(json);
   }
@@ -1210,12 +1227,14 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
   Future<Trip> startDeliveryTrip({
     required String accessToken,
     required StartDeliveryTripRequest request,
+    String? idempotencyKey,
   }) async {
     final json = await _sendJson(
       method: 'POST',
       path: tripDeliveryPath,
       body: request.toJson(),
       accessToken: accessToken,
+      idempotencyKey: idempotencyKey,
     );
     return Trip.fromJson(json);
   }
@@ -1225,12 +1244,14 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
     required String accessToken,
     required String tripId,
     required StartAssignedTripRequest request,
+    String? idempotencyKey,
   }) async {
     final json = await _sendJson(
       method: 'POST',
       path: tripStartPath(tripId),
       body: request.toJson(),
       accessToken: accessToken,
+      idempotencyKey: idempotencyKey,
     );
     return Trip.fromJson(json);
   }
@@ -1241,12 +1262,14 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
     required String tripId,
     required String stopId,
     required UpdateTripStopRequest request,
+    String? idempotencyKey,
   }) async {
     final json = await _sendJson(
       method: 'PATCH',
       path: tripStopPath(tripId, stopId),
       body: request.toJson(),
       accessToken: accessToken,
+      idempotencyKey: idempotencyKey,
     );
     return Trip.fromJson(json);
   }
@@ -1268,12 +1291,14 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
   Future<Trip> startNonDeliveryTrip({
     required String accessToken,
     required StartNonDeliveryTripRequest request,
+    String? idempotencyKey,
   }) async {
     final json = await _sendJson(
       method: 'POST',
       path: tripNonDeliveryPath,
       body: request.toJson(),
       accessToken: accessToken,
+      idempotencyKey: idempotencyKey,
     );
     return Trip.fromJson(json);
   }
@@ -1283,12 +1308,14 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
     required String accessToken,
     required String tripId,
     required ParkTripRequest request,
+    String? idempotencyKey,
   }) async {
     final json = await _sendJson(
       method: 'POST',
       path: tripParkPath(tripId),
       body: request.toJson(),
       accessToken: accessToken,
+      idempotencyKey: idempotencyKey,
     );
     return Trip.fromJson(json);
   }
@@ -1321,6 +1348,7 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
     Map<String, Object?>? body,
     String? accessToken,
     String? actingStaffToken,
+    String? idempotencyKey,
   }) async {
     final response = await _execute(
       method: method,
@@ -1328,6 +1356,7 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
       body: body,
       accessToken: accessToken,
       actingStaffToken: actingStaffToken,
+      idempotencyKey: idempotencyKey,
     );
     return _decodeJsonMapResponse(response);
   }
@@ -1378,13 +1407,17 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
     Map<String, Object?>? body,
     String? accessToken,
     String? actingStaffToken,
+    String? idempotencyKey,
   }) {
     final trimmedActing = actingStaffToken?.trim();
+    final trimmedIdempotencyKey = idempotencyKey?.trim();
     final headers = <String, String>{
       if (body != null) 'content-type': 'application/json',
       if (accessToken != null) 'authorization': 'Bearer $accessToken',
       if (trimmedActing != null && trimmedActing.isNotEmpty)
         actingStaffTokenHeader: trimmedActing,
+      if (trimmedIdempotencyKey != null && trimmedIdempotencyKey.isNotEmpty)
+        idempotencyKeyHeader: trimmedIdempotencyKey,
     };
     return _executeRaw(
       method: method,

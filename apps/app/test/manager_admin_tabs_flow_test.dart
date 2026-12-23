@@ -77,13 +77,14 @@ Future<StationSummary> _seedActiveStation(
 
 void main() {
   group(
-    'Manager/Admin 8-Tab Workspace & Stations RBAC '
+    'Manager/Admin 10-Tab Workspace & Stations RBAC '
     '(Seam 2: in-memory transport fake)',
     () {
       testWidgets(
-        'Admin navigates across Orders, Catalog, Checklists, Templates, '
-        'Staff, Stations, Trips, and Fleet tabs on Web, Tablet, and Mobile '
-        'and sees full Station management actions in the Stations tab',
+        'Admin navigates across Dashboard, Orders, Catalog, Checklists, '
+        'Templates, Staff, Stations, Trips, Fleet, and History tabs on Web, '
+        'Tablet, and Mobile, jumps from Dashboard quick links, and sees full '
+        'Station management actions in the Stations tab',
         (tester) async {
           final transport = InMemoryKitchenHeroTransport.healthy(
             readiness: _healthyReadiness(),
@@ -109,6 +110,10 @@ void main() {
 
           expect(find.text('Manager/Admin Workspace'), findsOneWidget);
           expect(find.byType(TabBar), findsOneWidget);
+          expect(
+            find.byKey(const Key('manager_admin_tab_dashboard')),
+            findsOneWidget,
+          );
           expect(
             find.byKey(const Key('manager_admin_tab_orders')),
             findsOneWidget,
@@ -141,8 +146,38 @@ void main() {
             find.byKey(const Key('manager_admin_tab_fleet')),
             findsOneWidget,
           );
+          expect(
+            find.byKey(const Key('manager_admin_tab_history')),
+            findsOneWidget,
+          );
 
-          // Starts on Orders tab.
+          // Starts on Dashboard tab (index 0).
+          expect(find.text('Operations Dashboard'), findsOneWidget);
+
+          // Verify Dashboard quick-jump callback navigates to Orders tab.
+          await tester.tap(find.byKey(const Key('dashboard_jump_orders')));
+          await tester.pumpAndSettle();
+          expect(find.text('Catering Orders'), findsOneWidget);
+
+          // Return to Dashboard and verify quick-jump to History tab.
+          final dashboardTab =
+              find.byKey(const Key('manager_admin_tab_dashboard'));
+          await tester.ensureVisible(dashboardTab);
+          await tester.pumpAndSettle();
+          await tester.tap(dashboardTab);
+          await tester.pumpAndSettle();
+          expect(find.text('Operations Dashboard'), findsOneWidget);
+
+          await tester.tap(find.byKey(const Key('dashboard_jump_history')));
+          await tester.pumpAndSettle();
+          expect(find.text('Operations History'), findsOneWidget);
+
+          // Navigate to Orders tab directly.
+          final ordersTab = find.byKey(const Key('manager_admin_tab_orders'));
+          await tester.ensureVisible(ordersTab);
+          await tester.pumpAndSettle();
+          await tester.tap(ordersTab);
+          await tester.pumpAndSettle();
           expect(find.text('Catering Orders'), findsOneWidget);
 
           // Navigate to Catalog tab.
@@ -191,14 +226,28 @@ void main() {
           );
 
           // Navigate to Trips tab.
-          await tester.tap(find.byKey(const Key('manager_admin_tab_trips')));
+          final tripsTab = find.byKey(const Key('manager_admin_tab_trips'));
+          await tester.ensureVisible(tripsTab);
+          await tester.pumpAndSettle();
+          await tester.tap(tripsTab);
           await tester.pumpAndSettle();
           expect(find.text('Vehicle Trips'), findsOneWidget);
 
           // Navigate to Fleet tab.
-          await tester.tap(find.byKey(const Key('manager_admin_tab_fleet')));
+          final fleetTab = find.byKey(const Key('manager_admin_tab_fleet'));
+          await tester.ensureVisible(fleetTab);
+          await tester.pumpAndSettle();
+          await tester.tap(fleetTab);
           await tester.pumpAndSettle();
           expect(find.text('Fleet & Condition Reports'), findsOneWidget);
+
+          // Navigate to History tab.
+          final historyTab = find.byKey(const Key('manager_admin_tab_history'));
+          await tester.ensureVisible(historyTab);
+          await tester.pumpAndSettle();
+          await tester.tap(historyTab);
+          await tester.pumpAndSettle();
+          expect(find.text('Operations History'), findsOneWidget);
 
           // Renders cleanly on Tablet (800x1024) and Mobile (390x844) without
           // layout overflow.
@@ -213,7 +262,7 @@ void main() {
       );
 
       testWidgets(
-        'Manager navigates all eight Manager/Admin sub-tabs and sees a clean '
+        'Manager navigates all ten Manager/Admin sub-tabs and sees a clean '
         'read-only Stations list with create, pairing-code, and revoke '
         'controls hidden',
         (tester) async {
@@ -248,6 +297,13 @@ void main() {
           await tester.pumpAndSettle();
 
           expect(find.text('Manager/Admin Workspace'), findsOneWidget);
+          expect(find.text('Operations Dashboard'), findsOneWidget);
+
+          // Navigate to Orders tab.
+          await tester.tap(
+            find.byKey(const Key('manager_admin_tab_orders')),
+          );
+          await tester.pumpAndSettle();
           expect(find.text('Catering Orders'), findsOneWidget);
 
           // Navigate through Catalog, Checklists, Templates, and Staff tabs.
@@ -321,14 +377,27 @@ void main() {
           );
           expect(find.text('Main Kitchen'), findsOneWidget);
 
-          // Navigate to Trips and Fleet tabs as Manager.
-          await tester.tap(find.byKey(const Key('manager_admin_tab_trips')));
+          // Navigate to Trips, Fleet, and History tabs as Manager.
+          final tripsTab = find.byKey(const Key('manager_admin_tab_trips'));
+          await tester.ensureVisible(tripsTab);
+          await tester.pumpAndSettle();
+          await tester.tap(tripsTab);
           await tester.pumpAndSettle();
           expect(find.text('Vehicle Trips'), findsOneWidget);
 
-          await tester.tap(find.byKey(const Key('manager_admin_tab_fleet')));
+          final fleetTab = find.byKey(const Key('manager_admin_tab_fleet'));
+          await tester.ensureVisible(fleetTab);
+          await tester.pumpAndSettle();
+          await tester.tap(fleetTab);
           await tester.pumpAndSettle();
           expect(find.text('Fleet & Condition Reports'), findsOneWidget);
+
+          final historyTab = find.byKey(const Key('manager_admin_tab_history'));
+          await tester.ensureVisible(historyTab);
+          await tester.pumpAndSettle();
+          await tester.tap(historyTab);
+          await tester.pumpAndSettle();
+          expect(find.text('Operations History'), findsOneWidget);
         },
       );
     },

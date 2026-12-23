@@ -80,7 +80,10 @@ void main() {
         );
 
         // Open Fleet tab.
-        await tester.tap(find.byKey(const Key('manager_admin_tab_fleet')));
+        final fleetTab = find.byKey(const Key('manager_admin_tab_fleet'));
+        await tester.ensureVisible(fleetTab);
+        await tester.pumpAndSettle();
+        await tester.tap(fleetTab);
         await tester.pumpAndSettle();
         expect(find.text('Fleet & Condition Reports'), findsOneWidget);
 
@@ -288,7 +291,10 @@ void main() {
           password: 'Password123!',
         );
 
-        await tester.tap(find.byKey(const Key('manager_admin_tab_fleet')));
+        final fleetTab = find.byKey(const Key('manager_admin_tab_fleet'));
+        await tester.ensureVisible(fleetTab);
+        await tester.pumpAndSettle();
+        await tester.tap(fleetTab);
         await tester.pumpAndSettle();
 
         // Manager sees the Vehicle read-only (no Add/Edit/Deactivate buttons).

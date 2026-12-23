@@ -11,6 +11,13 @@ import 'package:kitchen_hero_shared/src/contracts/staff_contracts.dart';
 import 'package:kitchen_hero_shared/src/contracts/station_contracts.dart';
 import 'package:kitchen_hero_shared/src/contracts/trip_contracts.dart';
 
+/// HTTP header name carrying a client-generated UUID idempotency key for
+/// queueable operational mutations (ADR-0004).
+const String idempotencyKeyHeader = 'idempotency-key';
+
+/// Optional callback invoked with normalized upload progress (`0.0` to `1.0`).
+typedef MediaUploadProgressCallback = void Function(double fraction);
+
 /// A single live bidirectional WebSocket connection carrying typed real-time
 /// messages between the Flutter client and the Kitchen Hero API.
 abstract interface class KitchenHeroRealtimeSocket {
@@ -130,11 +137,13 @@ abstract interface class KitchenHeroTransport {
   /// When `request.contentType.isImage` is true, an optional client-side
   /// [compressImage] hook (or transport-level image compressor) runs before
   /// uploading. Non-image uploads (such as PDFs) bypass image compression.
+  /// When provided, [onProgress] receives normalized progress (`0.0` to `1.0`).
   Future<MediaObjectSummary> uploadMedia({
     required String token,
     required MediaUploadRequest request,
     String? actingStaffToken,
     MediaImageCompressor? compressImage,
+    MediaUploadProgressCallback? onProgress,
   });
 
   /// Fetches persisted metadata for an uploaded media object.
@@ -223,6 +232,7 @@ abstract interface class KitchenHeroTransport {
     required String itemId,
     required UpdateChecklistRunItemRequest request,
     String? actingStaffToken,
+    String? idempotencyKey,
   });
 
   /// Fetches the chronological append-only Item Audit Log for [runId],
@@ -383,6 +393,7 @@ abstract interface class KitchenHeroTransport {
     required String orderId,
     required String packItemId,
     String? actingStaffToken,
+    String? idempotencyKey,
   });
 
   /// Updates Kitchen Cold or Hot readiness (`mark_ready`, `undo_ready`, or
@@ -393,6 +404,7 @@ abstract interface class KitchenHeroTransport {
     required String orderId,
     required UpdateKitchenReadinessRequest request,
     String? actingStaffToken,
+    String? idempotencyKey,
   });
 
   /// Resolves a single Pack Item as `packed`, `shorted`, `substituted`, or
@@ -404,6 +416,7 @@ abstract interface class KitchenHeroTransport {
     required String packItemId,
     required ResolvePackItemRequest request,
     String? actingStaffToken,
+    String? idempotencyKey,
   });
 
   /// Lists all Variances recorded on a Catering Order (individual Manager or
@@ -430,6 +443,7 @@ abstract interface class KitchenHeroTransport {
     required String orderId,
     required MarkOrderPackedRequest request,
     String? actingStaffToken,
+    String? idempotencyKey,
   });
 
   /// Records a client `Picked Up` Handoff on a `packed` pick-up Catering Order,
@@ -440,6 +454,7 @@ abstract interface class KitchenHeroTransport {
     required String orderId,
     required RecordClientPickupRequest request,
     String? actingStaffToken,
+    String? idempotencyKey,
   });
 
   /// Lists bistro **Vehicles** (individual Admin, Manager, or Driver session
@@ -568,6 +583,7 @@ abstract interface class KitchenHeroTransport {
   Future<Trip> startDeliveryTrip({
     required String accessToken,
     required StartDeliveryTripRequest request,
+    String? idempotencyKey,
   });
 
   /// Confirms **Loaded** **Handoffs** and departs an `assigned` catering
@@ -576,6 +592,7 @@ abstract interface class KitchenHeroTransport {
     required String accessToken,
     required String tripId,
     required StartAssignedTripRequest request,
+    String? idempotencyKey,
   });
 
   /// Progresses a **Trip Stop** (`en_route`, `arrived`, or `completed`) on an
@@ -585,6 +602,7 @@ abstract interface class KitchenHeroTransport {
     required String tripId,
     required String stopId,
     required UpdateTripStopRequest request,
+    String? idempotencyKey,
   });
 
   /// Cancels an `assigned` catering delivery **Trip** before departure
@@ -600,6 +618,7 @@ abstract interface class KitchenHeroTransport {
   Future<Trip> startNonDeliveryTrip({
     required String accessToken,
     required StartNonDeliveryTripRequest request,
+    String? idempotencyKey,
   });
 
   /// Parks an active (`returning` or `on_non_delivery_trip`) **Trip** with
@@ -609,6 +628,7 @@ abstract interface class KitchenHeroTransport {
     required String accessToken,
     required String tripId,
     required ParkTripRequest request,
+    String? idempotencyKey,
   });
 
   /// Force-closes an active (`en_route`, `on_non_delivery_trip`, or

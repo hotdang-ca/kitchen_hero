@@ -1726,5 +1726,273 @@ void main() {
 
       transport.dispose();
     });
+
+    test(
+        'Sprint 4: forwards optional idempotencyKey header on queueable '
+        'operational mutations and omits it when null or blank', () async {
+      final now = DateTime.utc(2026, 12, 23, 18);
+      final seenHeaders = <String, String?>{};
+
+      final sampleRun = ChecklistRunDetail(
+        run: ChecklistRunSummary(
+          id: 'run-1',
+          templateId: 'tpl-1',
+          templateVersion: 1,
+          title: 'Opening Checklist',
+          assignedRoles: const <StaffRole>[StaffRole.cook],
+          runType: ChecklistRunType.scheduled,
+          scheduledDate: '2026-12-23',
+          status: ChecklistRunStatus.open,
+          openedAtUtc: now,
+          totalItemsCount: 1,
+          requiredItemsCount: 1,
+          resolvedRequiredItemsCount: 1,
+          createdAtUtc: now,
+          updatedAtUtc: now,
+        ),
+        items: const <ChecklistRunItem>[],
+      );
+
+      final sampleOrder = CateringOrderDetail(
+        order: CateringOrderSummary(
+          id: 'order-1',
+          orderNumber: 'CAT-100',
+          status: CateringOrderStatus.inPrep,
+          clientName: 'Acme Corp',
+          fulfillmentType: FulfillmentType.delivery,
+          handoffAtUtc: now,
+          coldReadyTargetAtUtc: now,
+          hotReadyTargetAtUtc: now,
+          lineCount: 1,
+          packItemCount: 1,
+          createdAtUtc: now,
+          updatedAtUtc: now,
+        ),
+        lines: const <CateringOrderLine>[],
+        packItems: const <PackItem>[],
+      );
+
+      final sampleTrip = Trip(
+        id: 'trip-1',
+        vehicleId: 'veh-1',
+        vehicleName: 'Sprinter 1',
+        vehicleLicensePlate: 'KH-101',
+        vehicleStatus: VehicleStatus.inTransit,
+        vehicleCurrentOdometer: 12050,
+        driverStaffId: 'driver-1',
+        driverName: 'Alex Driver',
+        purpose: TripPurpose.cateringDelivery,
+        stage: TripStage.enRoute,
+        startOdometer: 12050,
+        lastRecordedOdometer: 12050,
+        stops: const <TripStop>[],
+        createdAtUtc: now,
+        updatedAtUtc: now,
+      );
+
+      final client = MockClient((request) async {
+        final key = '${request.method} ${request.url.path}';
+        seenHeaders[key] = request.headers[idempotencyKeyHeader];
+        if (request.url.path.startsWith('/api/v1/checklists/runs/')) {
+          return http.Response(jsonEncode(sampleRun.toJson()), HttpStatus.ok);
+        }
+        if (request.url.path.startsWith('/api/v1/catering/orders/')) {
+          return http.Response(jsonEncode(sampleOrder.toJson()), HttpStatus.ok);
+        }
+        if (request.url.path.startsWith('/api/v1/trips')) {
+          return http.Response(jsonEncode(sampleTrip.toJson()), HttpStatus.ok);
+        }
+        return http.Response('not found', HttpStatus.notFound);
+      });
+
+      final transport = HttpKitchenHeroTransport(
+        baseUrl: Uri.parse('http://localhost:8080'),
+        httpClient: client,
+      );
+
+      await transport.updateChecklistRunItem(
+        token: 'tok',
+        runId: 'run-1',
+        itemId: 'item-1',
+        request: const UpdateChecklistRunItemRequest(
+          state: ChecklistRunItemState.checked,
+        ),
+        idempotencyKey: 'idem-checklist-1',
+      );
+      await transport.resolvePackItem(
+        token: 'tok',
+        orderId: 'order-1',
+        packItemId: 'pack-1',
+        request: const ResolvePackItemRequest(
+          status: PackItemStatus.packed,
+        ),
+        idempotencyKey: 'idem-pack-1',
+      );
+      await transport.acknowledgeRemovedPackItem(
+        token: 'tok',
+        orderId: 'order-1',
+        packItemId: 'pack-2',
+        idempotencyKey: 'idem-ack-1',
+      );
+      await transport.markOrderPacked(
+        token: 'tok',
+        orderId: 'order-1',
+        request: const MarkOrderPackedRequest(containerCount: 2),
+        idempotencyKey: 'idem-packed-1',
+      );
+      await transport.recordClientPickup(
+        token: 'tok',
+        orderId: 'order-1',
+        request: const RecordClientPickupRequest(recipientName: 'Jamie'),
+        idempotencyKey: 'idem-pickup-1',
+      );
+      await transport.updateKitchenReadiness(
+        token: 'tok',
+        orderId: 'order-1',
+        request: const UpdateKitchenReadinessRequest(
+          zone: KitchenReadinessZone.cold,
+          action: KitchenReadinessAction.markReady,
+        ),
+        idempotencyKey: 'idem-kitchen-1',
+      );
+      await transport.startDeliveryTrip(
+        accessToken: 'tok',
+        request: const StartDeliveryTripRequest(
+          vehicleId: 'veh-1',
+          stops: <TripStopInput>[],
+          orderLoads: <DriverOrderLoadInput>[],
+          startOdometer: 12050,
+          conditionCheck: TripConditionCheckInput.passed(),
+        ),
+        idempotencyKey: 'idem-trip-delivery-1',
+      );
+      await transport.startAssignedTrip(
+        accessToken: 'tok',
+        tripId: 'trip-1',
+        request: const StartAssignedTripRequest(
+          orderLoads: <DriverOrderLoadInput>[],
+          startOdometer: 12050,
+          conditionCheck: TripConditionCheckInput.passed(),
+        ),
+        idempotencyKey: 'idem-trip-start-1',
+      );
+      await transport.updateTripStop(
+        accessToken: 'tok',
+        tripId: 'trip-1',
+        stopId: 'stop-1',
+        request: const UpdateTripStopRequest(
+          stage: TripStopStage.arrived,
+          arrivalOdometer: 12060,
+        ),
+        idempotencyKey: 'idem-trip-stop-1',
+      );
+      await transport.startNonDeliveryTrip(
+        accessToken: 'tok',
+        request: const StartNonDeliveryTripRequest(
+          vehicleId: 'veh-1',
+          purpose: TripPurpose.supplyRun,
+          purposeNote: 'Produce pickup',
+          startOdometer: 12060,
+          conditionCheck: TripConditionCheckInput.passed(),
+        ),
+        idempotencyKey: 'idem-trip-nondelivery-1',
+      );
+      await transport.parkTrip(
+        accessToken: 'tok',
+        tripId: 'trip-1',
+        request: const ParkTripRequest(
+          endOdometer: 12080,
+          conditionCheck: TripConditionCheckInput.passed(),
+        ),
+        idempotencyKey: '   ',
+      );
+
+      expect(
+        seenHeaders['PATCH ${checklistRunItemPath('run-1', 'item-1')}'],
+        'idem-checklist-1',
+      );
+      expect(
+        seenHeaders['PATCH ${cateringOrderPackItemPath('order-1', 'pack-1')}'],
+        'idem-pack-1',
+      );
+      final ackRemovalPath =
+          cateringOrderPackItemAcknowledgeRemovalPath('order-1', 'pack-2');
+      expect(
+        seenHeaders['POST $ackRemovalPath'],
+        'idem-ack-1',
+      );
+      expect(
+        seenHeaders['POST ${cateringOrderPackPath('order-1')}'],
+        'idem-packed-1',
+      );
+      expect(
+        seenHeaders['POST ${cateringOrderClientPickupPath('order-1')}'],
+        'idem-pickup-1',
+      );
+      expect(
+        seenHeaders['POST ${cateringOrderKitchenReadinessPath('order-1')}'],
+        'idem-kitchen-1',
+      );
+      expect(
+        seenHeaders['POST $tripDeliveryPath'],
+        'idem-trip-delivery-1',
+      );
+      expect(
+        seenHeaders['POST ${tripStartPath('trip-1')}'],
+        'idem-trip-start-1',
+      );
+      expect(
+        seenHeaders['PATCH ${tripStopPath('trip-1', 'stop-1')}'],
+        'idem-trip-stop-1',
+      );
+      expect(
+        seenHeaders['POST $tripNonDeliveryPath'],
+        'idem-trip-nondelivery-1',
+      );
+      expect(
+        seenHeaders['POST ${tripParkPath('trip-1')}'],
+        isNull,
+      );
+
+      transport.dispose();
+    });
+
+    test('Sprint 4: uploadMedia invokes optional onProgress callback',
+        () async {
+      final now = DateTime.utc(2026, 12, 23, 18);
+      final summary = MediaObjectSummary(
+        id: 'media-1',
+        storageKey: 'media/media-1.png',
+        contentType: MediaContentType.png,
+        byteSize: 4,
+        staffMemberId: 'staff-1',
+        createdAtUtc: now,
+        downloadUrl: '/api/v1/media/media-1/content',
+      );
+      final client = MockClient((request) async {
+        return http.Response(jsonEncode(summary.toJson()), HttpStatus.created);
+      });
+      final transport = HttpKitchenHeroTransport(
+        baseUrl: Uri.parse('http://localhost:8080'),
+        httpClient: client,
+      );
+
+      final progressEvents = <double>[];
+      final result = await transport.uploadMedia(
+        token: 'tok',
+        request: MediaUploadRequest(
+          bytes: Uint8List.fromList(<int>[1, 2, 3, 4]),
+          contentType: MediaContentType.png,
+        ),
+        onProgress: progressEvents.add,
+      );
+
+      expect(result, equals(summary));
+      expect(progressEvents, isNotEmpty);
+      expect(progressEvents.first, greaterThanOrEqualTo(0.0));
+      expect(progressEvents.last, equals(1.0));
+
+      transport.dispose();
+    });
   });
 }
