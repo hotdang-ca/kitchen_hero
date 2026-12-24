@@ -1348,6 +1348,147 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
   }
 
   @override
+  Future<PaginatedHistoryResponse<ChecklistHistoryRow>> fetchChecklistHistory({
+    required String accessToken,
+    ChecklistHistoryFilter filter = const ChecklistHistoryFilter(),
+  }) async {
+    final json = await _sendJson(
+      method: 'GET',
+      path: _withQuery(historyChecklistsPath, filter.toQueryParameters()),
+      accessToken: accessToken,
+    );
+    return PaginatedHistoryResponse<ChecklistHistoryRow>.fromJson(
+      json,
+      ChecklistHistoryRow.fromJson,
+    );
+  }
+
+  @override
+  Future<CsvExportResult> exportChecklistHistoryCsv({
+    required String accessToken,
+    ChecklistHistoryFilter filter = const ChecklistHistoryFilter(),
+  }) {
+    return _fetchCsvExport(
+      path: _withQuery(
+        historyChecklistsExportPath,
+        filter.toQueryParameters(includePagination: false),
+      ),
+      accessToken: accessToken,
+      fallbackFilename: 'checklists-history.csv',
+    );
+  }
+
+  @override
+  Future<PaginatedHistoryResponse<TripHistoryRow>> fetchTripHistory({
+    required String accessToken,
+    TripHistoryFilter filter = const TripHistoryFilter(),
+  }) async {
+    final json = await _sendJson(
+      method: 'GET',
+      path: _withQuery(historyTripsPath, filter.toQueryParameters()),
+      accessToken: accessToken,
+    );
+    return PaginatedHistoryResponse<TripHistoryRow>.fromJson(
+      json,
+      TripHistoryRow.fromJson,
+    );
+  }
+
+  @override
+  Future<CsvExportResult> exportTripHistoryCsv({
+    required String accessToken,
+    TripHistoryFilter filter = const TripHistoryFilter(),
+  }) {
+    return _fetchCsvExport(
+      path: _withQuery(
+        historyTripsExportPath,
+        filter.toQueryParameters(includePagination: false),
+      ),
+      accessToken: accessToken,
+      fallbackFilename: 'trips-mileage-history.csv',
+    );
+  }
+
+  @override
+  Future<PaginatedHistoryResponse<FulfillmentHistoryRow>>
+      fetchFulfillmentHistory({
+    required String accessToken,
+    FulfillmentHistoryFilter filter = const FulfillmentHistoryFilter(),
+  }) async {
+    final json = await _sendJson(
+      method: 'GET',
+      path: _withQuery(historyFulfillmentPath, filter.toQueryParameters()),
+      accessToken: accessToken,
+    );
+    return PaginatedHistoryResponse<FulfillmentHistoryRow>.fromJson(
+      json,
+      FulfillmentHistoryRow.fromJson,
+    );
+  }
+
+  @override
+  Future<CsvExportResult> exportFulfillmentHistoryCsv({
+    required String accessToken,
+    FulfillmentHistoryFilter filter = const FulfillmentHistoryFilter(),
+  }) {
+    return _fetchCsvExport(
+      path: _withQuery(
+        historyFulfillmentExportPath,
+        filter.toQueryParameters(includePagination: false),
+      ),
+      accessToken: accessToken,
+      fallbackFilename: 'fulfillment-variances-history.csv',
+    );
+  }
+
+  String _withQuery(String path, Map<String, String> queryParameters) {
+    if (queryParameters.isEmpty) return path;
+    return Uri(path: path, queryParameters: queryParameters).toString();
+  }
+
+  Future<CsvExportResult> _fetchCsvExport({
+    required String path,
+    required String accessToken,
+    required String fallbackFilename,
+  }) async {
+    final response = await _executeRaw(
+      method: 'GET',
+      path: path,
+      headers: <String, String>{
+        'accept': 'text/csv, application/json',
+        'authorization': 'Bearer $accessToken',
+      },
+    );
+
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      _throwResponseError(
+        response.statusCode,
+        _tryDecodeJsonMap(response.body),
+      );
+    }
+
+    final disposition = response.headers['content-disposition'];
+    final filename =
+        _extractFilenameFromDisposition(disposition) ?? fallbackFilename;
+    final contentType =
+        response.headers['content-type'] ?? historyCsvContentType;
+    return CsvExportResult(
+      filename: filename,
+      csvContent: utf8.decode(response.bodyBytes),
+      contentType: contentType,
+    );
+  }
+
+  String? _extractFilenameFromDisposition(String? header) {
+    if (header == null || header.isEmpty) return null;
+    final match = RegExp('filename="([^"]+)"').firstMatch(header);
+    if (match != null) {
+      return match.group(1);
+    }
+    return null;
+  }
+
+  @override
   void dispose() {
     if (_ownsClient) {
       _httpClient.close();

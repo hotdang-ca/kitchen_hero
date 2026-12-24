@@ -4,6 +4,7 @@ import 'package:kitchen_hero_shared/src/contracts/checklist_run_contracts.dart';
 import 'package:kitchen_hero_shared/src/contracts/checklist_template_contracts.dart';
 import 'package:kitchen_hero_shared/src/contracts/fleet_contracts.dart';
 import 'package:kitchen_hero_shared/src/contracts/health_contracts.dart';
+import 'package:kitchen_hero_shared/src/contracts/history_contracts.dart';
 import 'package:kitchen_hero_shared/src/contracts/media_contracts.dart';
 import 'package:kitchen_hero_shared/src/contracts/menu_catalog_contracts.dart';
 import 'package:kitchen_hero_shared/src/contracts/operations_dashboard_contracts.dart';
@@ -646,6 +647,49 @@ abstract interface class KitchenHeroTransport {
   /// Manager or Admin session required).
   Future<OperationsDashboardSnapshot> fetchOperationsDashboard({
     required String accessToken,
+  });
+
+  /// Fetches paginated **Checklists** History rows (individual Manager or
+  /// Admin session required).
+  Future<PaginatedHistoryResponse<ChecklistHistoryRow>> fetchChecklistHistory({
+    required String accessToken,
+    ChecklistHistoryFilter filter = const ChecklistHistoryFilter(),
+  });
+
+  /// Exports the full filtered **Checklists** History result set as an RFC 4180
+  /// UTF-8 CSV (individual Manager or Admin session required).
+  Future<CsvExportResult> exportChecklistHistoryCsv({
+    required String accessToken,
+    ChecklistHistoryFilter filter = const ChecklistHistoryFilter(),
+  });
+
+  /// Fetches paginated **Trips & Mileage** History rows (individual Manager or
+  /// Admin session required).
+  Future<PaginatedHistoryResponse<TripHistoryRow>> fetchTripHistory({
+    required String accessToken,
+    TripHistoryFilter filter = const TripHistoryFilter(),
+  });
+
+  /// Exports the full filtered **Trips & Mileage** History result set as an
+  /// RFC 4180 UTF-8 CSV (individual Manager or Admin session required).
+  Future<CsvExportResult> exportTripHistoryCsv({
+    required String accessToken,
+    TripHistoryFilter filter = const TripHistoryFilter(),
+  });
+
+  /// Fetches paginated **Fulfillment & Variances** History rows (individual
+  /// Manager or Admin session required).
+  Future<PaginatedHistoryResponse<FulfillmentHistoryRow>>
+      fetchFulfillmentHistory({
+    required String accessToken,
+    FulfillmentHistoryFilter filter = const FulfillmentHistoryFilter(),
+  });
+
+  /// Exports the full filtered **Fulfillment & Variances** History result set
+  /// as an RFC 4180 UTF-8 CSV (individual Manager or Admin session required).
+  Future<CsvExportResult> exportFulfillmentHistoryCsv({
+    required String accessToken,
+    FulfillmentHistoryFilter filter = const FulfillmentHistoryFilter(),
   });
 
   void dispose();

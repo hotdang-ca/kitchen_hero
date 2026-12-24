@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kitchen_hero_app/src/alerts/chime_player.dart';
 import 'package:kitchen_hero_app/src/app/kitchen_hero_app.dart';
 import 'package:kitchen_hero_app/src/auth/session_storage.dart';
+import 'package:kitchen_hero_app/src/history/csv_file_saver.dart';
 import 'package:kitchen_hero_app/src/media/media_upload_preview_card.dart';
 import 'package:kitchen_hero_app/src/offline/offline_queue_store.dart';
 import 'package:kitchen_hero_app/src/shell/manager_admin_tab.dart';
@@ -31,6 +32,12 @@ export 'package:kitchen_hero_app/src/alerts/in_app_alert_controller.dart'
         InAppAlertSeverity;
 export 'package:kitchen_hero_app/src/auth/session_storage.dart'
     show InMemorySessionStorage;
+export 'package:kitchen_hero_app/src/history/csv_file_saver.dart'
+    show
+        CsvFileSaver,
+        CsvFileSaverScope,
+        PlatformCsvFileSaver,
+        RecordingCsvFileSaver;
 export 'package:kitchen_hero_app/src/offline/offline_queue_store.dart'
     show InMemoryOfflineQueueStore, OfflineQueueStore, OfflineQueueStoreScope;
 export 'package:kitchen_hero_app/src/shell/manager_admin_tab.dart'
@@ -76,11 +83,13 @@ class AppTestHarness {
     this.imageCompressor,
     ChimePlayer? chimePlayer,
     ChimePreferenceStore? chimePreferenceStore,
+    CsvFileSaver? csvFileSaver,
     OfflineQueueStore? offlineQueueStore,
   })  : sessionStorage = sessionStorage ?? InMemorySessionStorage(),
         chimePlayer = chimePlayer ?? RecordingChimePlayer(),
         chimePreferenceStore =
             chimePreferenceStore ?? InMemoryChimePreferenceStore(),
+        csvFileSaver = csvFileSaver ?? RecordingCsvFileSaver(),
         offlineQueueStore = offlineQueueStore ?? InMemoryOfflineQueueStore();
 
   final InMemoryKitchenHeroTransport transport;
@@ -89,6 +98,7 @@ class AppTestHarness {
   final MediaImageCompressor? imageCompressor;
   final ChimePlayer chimePlayer;
   final ChimePreferenceStore chimePreferenceStore;
+  final CsvFileSaver csvFileSaver;
   final OfflineQueueStore offlineQueueStore;
 
   Future<void> pumpApp(
@@ -111,6 +121,7 @@ class AppTestHarness {
         imageCompressor: imageCompressor,
         chimePlayer: chimePlayer,
         chimePreferenceStore: chimePreferenceStore,
+        csvFileSaver: csvFileSaver,
         offlineQueueStore: offlineQueueStore,
       ),
     );

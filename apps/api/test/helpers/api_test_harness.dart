@@ -85,6 +85,17 @@ import '../../routes/api/v1/condition_reports/index.dart'
     as condition_reports_route;
 import '../../routes/api/v1/health/live.dart' as health_live_route;
 import '../../routes/api/v1/health/ready.dart' as health_ready_route;
+import '../../routes/api/v1/history/checklists/export.dart'
+    as history_checklists_export_route;
+import '../../routes/api/v1/history/checklists/index.dart'
+    as history_checklists_route;
+import '../../routes/api/v1/history/fulfillment/export.dart'
+    as history_fulfillment_export_route;
+import '../../routes/api/v1/history/fulfillment/index.dart'
+    as history_fulfillment_route;
+import '../../routes/api/v1/history/trips/export.dart'
+    as history_trips_export_route;
+import '../../routes/api/v1/history/trips/index.dart' as history_trips_route;
 import '../../routes/api/v1/media/[id]/content.dart' as media_content_route;
 import '../../routes/api/v1/media/[id]/index.dart' as media_metadata_route;
 import '../../routes/api/v1/media/index.dart' as media_upload_route;
@@ -382,6 +393,30 @@ class ApiTestHarness {
     'api/v1/stations/me.dart': (
       path: '/api/v1/stations/me',
       handler: station_me_route.onRequest,
+    ),
+    'api/v1/history/checklists/index.dart': (
+      path: '/api/v1/history/checklists',
+      handler: history_checklists_route.onRequest,
+    ),
+    'api/v1/history/checklists/export.dart': (
+      path: '/api/v1/history/checklists/export',
+      handler: history_checklists_export_route.onRequest,
+    ),
+    'api/v1/history/trips/index.dart': (
+      path: '/api/v1/history/trips',
+      handler: history_trips_route.onRequest,
+    ),
+    'api/v1/history/trips/export.dart': (
+      path: '/api/v1/history/trips/export',
+      handler: history_trips_export_route.onRequest,
+    ),
+    'api/v1/history/fulfillment/index.dart': (
+      path: '/api/v1/history/fulfillment',
+      handler: history_fulfillment_route.onRequest,
+    ),
+    'api/v1/history/fulfillment/export.dart': (
+      path: '/api/v1/history/fulfillment/export',
+      handler: history_fulfillment_export_route.onRequest,
     ),
     'api/v1/stations/pair.dart': (
       path: '/api/v1/stations/pair',

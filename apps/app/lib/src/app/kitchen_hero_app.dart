@@ -5,6 +5,7 @@ import 'package:kitchen_hero_app/src/alerts/in_app_alert_controller.dart';
 import 'package:kitchen_hero_app/src/auth/auth_controller.dart';
 import 'package:kitchen_hero_app/src/auth/login_screen.dart';
 import 'package:kitchen_hero_app/src/auth/session_storage.dart';
+import 'package:kitchen_hero_app/src/history/csv_file_saver.dart';
 import 'package:kitchen_hero_app/src/media/media_upload_preview_card.dart';
 import 'package:kitchen_hero_app/src/offline/offline_queue_store.dart';
 import 'package:kitchen_hero_app/src/realtime/realtime_connection_controller.dart';
@@ -22,6 +23,7 @@ class KitchenHeroApp extends StatefulWidget {
     this.imageCompressor,
     this.chimePlayer,
     this.chimePreferenceStore,
+    this.csvFileSaver,
     this.offlineQueueStore,
     super.key,
   });
@@ -32,6 +34,7 @@ class KitchenHeroApp extends StatefulWidget {
   final MediaImageCompressor? imageCompressor;
   final ChimePlayer? chimePlayer;
   final ChimePreferenceStore? chimePreferenceStore;
+  final CsvFileSaver? csvFileSaver;
   final OfflineQueueStore? offlineQueueStore;
 
   @override
@@ -218,54 +221,59 @@ class _KitchenHeroAppState extends State<KitchenHeroApp> {
   Widget build(BuildContext context) {
     return ChimePlayerScope(
       chimePlayer: _chimePlayer,
-      child: InAppAlertScope(
-        controller: _alertController,
-        child: OfflineQueueStoreScope(
-          store: _offlineQueueStore,
-          child: MediaPipelineScope(
-            mediaPicker: widget.mediaPicker,
-            imageCompressor: widget.imageCompressor,
-            child: RealtimeConnectionScope(
-              controller: _realtimeController,
-              child: MaterialApp(
-                title: 'Kitchen Hero',
-                theme: ThemeData(
-                  colorScheme:
-                      ColorScheme.fromSeed(seedColor: const Color(0xFF2E6F40)),
-                  useMaterial3: true,
-                ),
-                home: ListenableBuilder(
-                  listenable: _authController,
-                  builder: (context, _) {
-                    return switch (_authController.status) {
-                      AuthStatus.initializing => const Scaffold(
-                          body: Center(child: CircularProgressIndicator()),
-                        ),
-                      AuthStatus.unauthenticated => switch (
-                            _authController.entryMode) {
-                          UnauthenticatedEntryMode.staffLogin => LoginScreen(
-                              transport: widget.transport,
-                              authController: _authController,
-                            ),
-                          UnauthenticatedEntryMode.stationPairing =>
-                            StationPairingScreen(
-                              transport: widget.transport,
-                              authController: _authController,
-                            ),
-                        },
-                      AuthStatus.authenticated => AdaptiveShell(
-                          staffMember: _authController.staffMember!,
-                          onSignOut: _authController.signOut,
-                          transport: widget.transport,
-                          accessToken: _authController.session!.accessToken,
-                        ),
-                      AuthStatus.stationPaired => StationShell(
-                          stationSession: _authController.stationSession!,
-                          transport: widget.transport,
-                          onRefreshStatus: _authController.verifyStationSession,
-                        ),
-                    };
-                  },
+      child: CsvFileSaverScope(
+        csvFileSaver: widget.csvFileSaver ?? const PlatformCsvFileSaver(),
+        child: InAppAlertScope(
+          controller: _alertController,
+          child: OfflineQueueStoreScope(
+            store: _offlineQueueStore,
+            child: MediaPipelineScope(
+              mediaPicker: widget.mediaPicker,
+              imageCompressor: widget.imageCompressor,
+              child: RealtimeConnectionScope(
+                controller: _realtimeController,
+                child: MaterialApp(
+                  title: 'Kitchen Hero',
+                  theme: ThemeData(
+                    colorScheme: ColorScheme.fromSeed(
+                      seedColor: const Color(0xFF2E6F40),
+                    ),
+                    useMaterial3: true,
+                  ),
+                  home: ListenableBuilder(
+                    listenable: _authController,
+                    builder: (context, _) {
+                      return switch (_authController.status) {
+                        AuthStatus.initializing => const Scaffold(
+                            body: Center(child: CircularProgressIndicator()),
+                          ),
+                        AuthStatus.unauthenticated => switch (
+                              _authController.entryMode) {
+                            UnauthenticatedEntryMode.staffLogin => LoginScreen(
+                                transport: widget.transport,
+                                authController: _authController,
+                              ),
+                            UnauthenticatedEntryMode.stationPairing =>
+                              StationPairingScreen(
+                                transport: widget.transport,
+                                authController: _authController,
+                              ),
+                          },
+                        AuthStatus.authenticated => AdaptiveShell(
+                            staffMember: _authController.staffMember!,
+                            onSignOut: _authController.signOut,
+                            transport: widget.transport,
+                            accessToken: _authController.session!.accessToken,
+                          ),
+                        AuthStatus.stationPaired => StationShell(
+                            stationSession: _authController.stationSession!,
+                            transport: widget.transport,
+                            onRefreshStatus:
+                                _authController.verifyStationSession,
+                          ),
+                      };
+                    },
+                  ),
                 ),
               ),
             ),
