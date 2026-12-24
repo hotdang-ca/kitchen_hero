@@ -12,7 +12,23 @@ import 'package:kitchen_hero_shared/kitchen_hero_shared.dart';
 import 'package:material_ui/material_ui.dart';
 
 export 'package:kitchen_hero_app/src/alerts/chime_player.dart'
-    show ChimePlayer, ChimePlayerScope, NoopChimePlayer, RecordingChimePlayer;
+    show
+        AssetChimePlayer,
+        ChimePlayer,
+        ChimePlayerScope,
+        ChimePreferenceStore,
+        ChimeSessionMode,
+        InMemoryChimePreferenceStore,
+        NoopChimePlayer,
+        RecordingChimePlayer,
+        SharedPreferencesChimePreferenceStore;
+export 'package:kitchen_hero_app/src/alerts/in_app_alert_controller.dart'
+    show
+        AlertWorkspaceAudience,
+        InAppAlert,
+        InAppAlertController,
+        InAppAlertScope,
+        InAppAlertSeverity;
 export 'package:kitchen_hero_app/src/auth/session_storage.dart'
     show InMemorySessionStorage;
 export 'package:kitchen_hero_app/src/offline/offline_queue_store.dart'
@@ -59,9 +75,12 @@ class AppTestHarness {
     this.mediaPicker,
     this.imageCompressor,
     ChimePlayer? chimePlayer,
+    ChimePreferenceStore? chimePreferenceStore,
     OfflineQueueStore? offlineQueueStore,
   })  : sessionStorage = sessionStorage ?? InMemorySessionStorage(),
         chimePlayer = chimePlayer ?? RecordingChimePlayer(),
+        chimePreferenceStore =
+            chimePreferenceStore ?? InMemoryChimePreferenceStore(),
         offlineQueueStore = offlineQueueStore ?? InMemoryOfflineQueueStore();
 
   final InMemoryKitchenHeroTransport transport;
@@ -69,6 +88,7 @@ class AppTestHarness {
   final MediaFilePicker? mediaPicker;
   final MediaImageCompressor? imageCompressor;
   final ChimePlayer chimePlayer;
+  final ChimePreferenceStore chimePreferenceStore;
   final OfflineQueueStore offlineQueueStore;
 
   Future<void> pumpApp(
@@ -90,6 +110,7 @@ class AppTestHarness {
         mediaPicker: mediaPicker,
         imageCompressor: imageCompressor,
         chimePlayer: chimePlayer,
+        chimePreferenceStore: chimePreferenceStore,
         offlineQueueStore: offlineQueueStore,
       ),
     );

@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kitchen_hero_app/src/catering/kitchen_catering_queue_view.dart';
 import 'package:kitchen_hero_shared/kitchen_hero_shared.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -280,7 +281,13 @@ void main() {
           await tester.pumpAndSettle();
 
           expect(find.textContaining('Delayed ETA'), findsOneWidget);
-          expect(find.textContaining('Oven recovery'), findsOneWidget);
+          expect(
+            find.descendant(
+              of: find.byType(KitchenCateringQueueView),
+              matching: find.textContaining('Oven recovery'),
+            ),
+            findsOneWidget,
+          );
 
           // Tap Hot Ready -> clears delay and shows Undo Hot.
           final hotReadyBtn = find.byKey(
@@ -294,7 +301,13 @@ void main() {
             find.byKey(Key('kitchen_hot_undo_${earlierOrder.order.id}')),
             findsOneWidget,
           );
-          expect(find.textContaining('Oven recovery'), findsNothing);
+          expect(
+            find.descendant(
+              of: find.byType(KitchenCateringQueueView),
+              matching: find.textContaining('Oven recovery'),
+            ),
+            findsNothing,
+          );
 
           // Undo Cold Ready -> returns Cold Ready button.
           final undoColdBtn = find.byKey(
@@ -427,7 +440,13 @@ void main() {
           await tester.pumpAndSettle();
 
           expect(find.textContaining('17:25 UTC'), findsOneWidget);
-          expect(find.textContaining('Chilling dressing'), findsOneWidget);
+          expect(
+            find.descendant(
+              of: find.byType(KitchenCateringQueueView),
+              matching: find.textContaining('Chilling dressing'),
+            ),
+            findsOneWidget,
+          );
         },
       );
     },

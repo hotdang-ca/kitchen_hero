@@ -214,7 +214,11 @@ void main() {
           await tester.tap(find.text('Cancel'));
           await tester.pumpAndSettle();
 
-          await tester.tap(find.byKey(const Key('close_run_detail_button')));
+          final closeDetailBtn = find.byKey(
+            const Key('close_run_detail_button'),
+          );
+          await tester.ensureVisible(closeDetailBtn);
+          await tester.tap(closeDetailBtn);
           await tester.pumpAndSettle();
 
           // Tapping "Start Ad-Hoc Run" in neutral mode also prompts for

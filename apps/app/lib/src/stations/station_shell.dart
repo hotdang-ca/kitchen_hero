@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/services.dart';
+import 'package:kitchen_hero_app/src/alerts/in_app_alert_banner_stack.dart';
 import 'package:kitchen_hero_app/src/catering/kitchen_catering_queue_view.dart';
 import 'package:kitchen_hero_app/src/catering/packaging_board_view.dart';
 import 'package:kitchen_hero_app/src/checklists/checklists_board_view.dart';
@@ -378,6 +379,12 @@ class _StationShellState extends State<StationShell>
                 actions: <Widget>[
                   const Padding(
                     padding: EdgeInsets.symmetric(horizontal: 6),
+                    child: Center(
+                      child: AudibleChimeToggleButton(gloveFriendly: true),
+                    ),
+                  ),
+                  const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 6),
                     child: Center(child: ConnectionStatusIndicator()),
                   ),
                   Padding(
@@ -397,20 +404,32 @@ class _StationShellState extends State<StationShell>
                   ),
                 ],
               ),
-              body: actingSession != null
-                  ? _buildActingWorkspace(context, actingSession, viewIcon)
-                  : (_selectedStaffMember != null
-                      ? StationPinPad(
-                          staffMember: _selectedStaffMember!,
-                          enteredLength: _enteredPin.length,
-                          isSubmitting: _isVerifyingPin,
-                          errorMessage: _pinError,
-                          onDigitPressed: _onDigitPressed,
-                          onBackspacePressed: _onBackspacePressed,
-                          onClearPressed: _onClearPressed,
-                          onBackPressed: _cancelPinEntry,
-                        )
-                      : _buildNeutralRosterView(context, viewIcon)),
+              body: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  const InAppAlertBannerStack(gloveFriendly: true),
+                  Expanded(
+                    child: actingSession != null
+                        ? _buildActingWorkspace(
+                            context,
+                            actingSession,
+                            viewIcon,
+                          )
+                        : (_selectedStaffMember != null
+                            ? StationPinPad(
+                                staffMember: _selectedStaffMember!,
+                                enteredLength: _enteredPin.length,
+                                isSubmitting: _isVerifyingPin,
+                                errorMessage: _pinError,
+                                onDigitPressed: _onDigitPressed,
+                                onBackspacePressed: _onBackspacePressed,
+                                onClearPressed: _onClearPressed,
+                                onBackPressed: _cancelPinEntry,
+                              )
+                            : _buildNeutralRosterView(context, viewIcon)),
+                  ),
+                ],
+              ),
             );
           },
         ),

@@ -135,6 +135,11 @@ void main() {
 
         // Vehicle is now Out of Service and the report is listed.
         expect(find.text('Out of Service'), findsWidgets);
+        await tester.scrollUntilVisible(
+          find.text('Front right tire sidewall bulge.'),
+          200,
+          scrollable: find.byType(Scrollable).last,
+        );
         expect(find.text('Front right tire sidewall bulge.'), findsOneWidget);
 
         // Attempting to edit Vehicle back to Parked is blocked with conflict.

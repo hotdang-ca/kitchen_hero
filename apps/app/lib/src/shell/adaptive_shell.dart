@@ -1,3 +1,5 @@
+import 'package:kitchen_hero_app/src/alerts/in_app_alert_banner_stack.dart';
+import 'package:kitchen_hero_app/src/alerts/in_app_alert_controller.dart';
 import 'package:kitchen_hero_app/src/driver/driver_workspace.dart';
 import 'package:kitchen_hero_app/src/realtime/connection_status_indicator.dart';
 import 'package:kitchen_hero_app/src/shell/manager_admin_workspace.dart';
@@ -134,6 +136,11 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
                   ),
                 ),
                 const Divider(height: 24),
+                const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 16),
+                  child: AudibleChimeToggleButton(),
+                ),
+                const SizedBox(height: 10),
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 16),
                   child: OutlinedButton.icon(
@@ -147,9 +154,7 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
             ),
           ),
           const VerticalDivider(width: 1),
-          Expanded(
-            child: _buildSectionContent(activeSection),
-          ),
+          Expanded(child: _buildSectionWithAlerts(activeSection)),
         ],
       ),
     );
@@ -167,6 +172,12 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
         toolbarHeight: 68,
         title: Text('Kitchen Hero — ${activeSection.label}'),
         actions: <Widget>[
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 6),
+            child: Center(
+              child: AudibleChimeToggleButton(gloveFriendly: true),
+            ),
+          ),
           const Padding(
             padding: EdgeInsets.symmetric(horizontal: 6),
             child: Center(child: ConnectionStatusIndicator()),
@@ -231,7 +242,10 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
             ),
           const VerticalDivider(width: 1),
           Expanded(
-            child: _buildSectionContent(activeSection),
+            child: _buildSectionWithAlerts(
+              activeSection,
+              gloveFriendly: true,
+            ),
           ),
         ],
       ),
@@ -249,6 +263,7 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
       appBar: AppBar(
         title: Text(activeSection.label),
         actions: <Widget>[
+          const AudibleChimeToggleButton(compact: true),
           const Center(
             child: Padding(
               padding: EdgeInsets.only(right: 4),
@@ -263,7 +278,7 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
           ),
         ],
       ),
-      body: _buildSectionContent(activeSection),
+      body: _buildSectionWithAlerts(activeSection),
       bottomNavigationBar: sections.length >= 2
           ? NavigationBar(
               selectedIndex: activeIndex,
@@ -298,6 +313,19 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
     );
   }
 
+  Widget _buildSectionWithAlerts(
+    OperationalSection section, {
+    bool gloveFriendly = false,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        InAppAlertBannerStack(gloveFriendly: gloveFriendly),
+        Expanded(child: _buildSectionContent(section)),
+      ],
+    );
+  }
+
   Widget _buildSectionContent(OperationalSection section) {
     return switch (section) {
       OperationalSection.managerAdmin => ManagerAdminWorkspace(
@@ -325,6 +353,10 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
     setState(() {
       _selectedSection = section;
     });
+    InAppAlertScope.maybeOf(context)?.setActiveAudience(
+      AlertWorkspaceAudience.fromSection(section),
+      currentStaffMemberId: widget.staffMember.id,
+    );
   }
 
   IconData _iconForSection(OperationalSection section) {

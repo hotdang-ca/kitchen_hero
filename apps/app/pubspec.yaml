@@ -9,6 +9,7 @@ environment:
 resolution: workspace
 
 dependencies:
+  audioplayers: ^6.1.0
   cupertino_icons: ^1.0.8
   flutter:
     sdk: flutter
@@ -16,6 +17,7 @@ dependencies:
   http: ^1.2.2
   kitchen_hero_shared: any
   material_ui: ^1.1.0
+  shared_preferences: ^2.5.3
   web_socket_channel: ^3.0.0
 
 dev_dependencies:
@@ -25,3 +27,5 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/audio/alert_chime.wav

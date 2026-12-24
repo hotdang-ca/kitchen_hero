@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:kitchen_hero_app/src/alerts/chime_player.dart';
+import 'package:kitchen_hero_app/src/alerts/in_app_alert_controller.dart';
 import 'package:kitchen_hero_app/src/auth/auth_controller.dart';
 import 'package:kitchen_hero_app/src/auth/login_screen.dart';
 import 'package:kitchen_hero_app/src/auth/session_storage.dart';
@@ -20,6 +21,7 @@ class KitchenHeroApp extends StatefulWidget {
     this.mediaPicker,
     this.imageCompressor,
     this.chimePlayer,
+    this.chimePreferenceStore,
     this.offlineQueueStore,
     super.key,
   });
@@ -29,6 +31,7 @@ class KitchenHeroApp extends StatefulWidget {
   final MediaFilePicker? mediaPicker;
   final MediaImageCompressor? imageCompressor;
   final ChimePlayer? chimePlayer;
+  final ChimePreferenceStore? chimePreferenceStore;
   final OfflineQueueStore? offlineQueueStore;
 
   @override
@@ -40,6 +43,8 @@ class _KitchenHeroAppState extends State<KitchenHeroApp> {
   late final RealtimeConnectionController _realtimeController;
   late final ChimePlayer _chimePlayer;
   late final bool _ownsChimePlayer;
+  late final ChimePreferenceStore _chimePreferenceStore;
+  late final InAppAlertController _alertController;
   late final OfflineQueueStore _offlineQueueStore;
   String? _lastRealtimeToken;
 
@@ -47,7 +52,9 @@ class _KitchenHeroAppState extends State<KitchenHeroApp> {
   void initState() {
     super.initState();
     _ownsChimePlayer = widget.chimePlayer == null;
-    _chimePlayer = widget.chimePlayer ?? const NoopChimePlayer();
+    _chimePlayer = widget.chimePlayer ?? AssetChimePlayer();
+    _chimePreferenceStore =
+        widget.chimePreferenceStore ?? SharedPreferencesChimePreferenceStore();
     _offlineQueueStore =
         widget.offlineQueueStore ?? InMemoryOfflineQueueStore();
     _authController = AuthController(
@@ -58,6 +65,11 @@ class _KitchenHeroAppState extends State<KitchenHeroApp> {
       transport: widget.transport,
       onTerminalAuthError: _handleRealtimeTerminalAuthError,
     );
+    _alertController = InAppAlertController(
+      realtimeController: _realtimeController,
+      chimePlayer: _chimePlayer,
+      preferenceStore: _chimePreferenceStore,
+    );
     _authController.addListener(_syncRealtimeConnection);
     _authController.restoreSession();
   }
@@ -65,6 +77,7 @@ class _KitchenHeroAppState extends State<KitchenHeroApp> {
   @override
   void dispose() {
     _authController.removeListener(_syncRealtimeConnection);
+    _alertController.dispose();
     _realtimeController.dispose();
     _authController.dispose();
     if (_ownsChimePlayer) {
@@ -81,6 +94,22 @@ class _KitchenHeroAppState extends State<KitchenHeroApp> {
         final token = session.accessToken;
         if (_lastRealtimeToken == token) return;
         _lastRealtimeToken = token;
+        final sections = session.staffMember.accessibleSections;
+        final defaultAudience = sections.isEmpty
+            ? null
+            : AlertWorkspaceAudience.fromSection(sections.first);
+        final preserveAudience =
+            _alertController.sessionMode == ChimeSessionMode.individual &&
+                _alertController.activeAudience != null;
+        unawaited(
+          _alertController.configureSession(
+            sessionMode: ChimeSessionMode.individual,
+            audience: preserveAudience
+                ? _alertController.activeAudience
+                : defaultAudience,
+            currentStaffMemberId: session.staffMember.id,
+          ),
+        );
         unawaited(
           _realtimeController.connect(
             token: token,
@@ -94,6 +123,12 @@ class _KitchenHeroAppState extends State<KitchenHeroApp> {
         if (_lastRealtimeToken == token) return;
         _lastRealtimeToken = token;
         unawaited(
+          _alertController.configureSession(
+            sessionMode: ChimeSessionMode.station,
+            audience: AlertWorkspaceAudience.kitchenPackaging,
+          ),
+        );
+        unawaited(
           _realtimeController.connect(
             token: token,
             topics: _topicsForStation(stationSession.station),
@@ -101,6 +136,14 @@ class _KitchenHeroAppState extends State<KitchenHeroApp> {
         );
       case AuthStatus.initializing:
       case AuthStatus.unauthenticated:
+        if (_alertController.sessionMode != null) {
+          unawaited(
+            _alertController.configureSession(
+              sessionMode: null,
+              audience: null,
+            ),
+          );
+        }
         if (_lastRealtimeToken == null &&
             _realtimeController.status ==
                 RealtimeConnectionStatus.disconnected) {
@@ -175,52 +218,55 @@ class _KitchenHeroAppState extends State<KitchenHeroApp> {
   Widget build(BuildContext context) {
     return ChimePlayerScope(
       chimePlayer: _chimePlayer,
-      child: OfflineQueueStoreScope(
-        store: _offlineQueueStore,
-        child: MediaPipelineScope(
-          mediaPicker: widget.mediaPicker,
-          imageCompressor: widget.imageCompressor,
-          child: RealtimeConnectionScope(
-            controller: _realtimeController,
-            child: MaterialApp(
-              title: 'Kitchen Hero',
-              theme: ThemeData(
-                colorScheme:
-                    ColorScheme.fromSeed(seedColor: const Color(0xFF2E6F40)),
-                useMaterial3: true,
-              ),
-              home: ListenableBuilder(
-                listenable: _authController,
-                builder: (context, _) {
-                  return switch (_authController.status) {
-                    AuthStatus.initializing => const Scaffold(
-                        body: Center(child: CircularProgressIndicator()),
-                      ),
-                    AuthStatus.unauthenticated => switch (
-                          _authController.entryMode) {
-                        UnauthenticatedEntryMode.staffLogin => LoginScreen(
-                            transport: widget.transport,
-                            authController: _authController,
-                          ),
-                        UnauthenticatedEntryMode.stationPairing =>
-                          StationPairingScreen(
-                            transport: widget.transport,
-                            authController: _authController,
-                          ),
-                      },
-                    AuthStatus.authenticated => AdaptiveShell(
-                        staffMember: _authController.staffMember!,
-                        onSignOut: _authController.signOut,
-                        transport: widget.transport,
-                        accessToken: _authController.session!.accessToken,
-                      ),
-                    AuthStatus.stationPaired => StationShell(
-                        stationSession: _authController.stationSession!,
-                        transport: widget.transport,
-                        onRefreshStatus: _authController.verifyStationSession,
-                      ),
-                  };
-                },
+      child: InAppAlertScope(
+        controller: _alertController,
+        child: OfflineQueueStoreScope(
+          store: _offlineQueueStore,
+          child: MediaPipelineScope(
+            mediaPicker: widget.mediaPicker,
+            imageCompressor: widget.imageCompressor,
+            child: RealtimeConnectionScope(
+              controller: _realtimeController,
+              child: MaterialApp(
+                title: 'Kitchen Hero',
+                theme: ThemeData(
+                  colorScheme:
+                      ColorScheme.fromSeed(seedColor: const Color(0xFF2E6F40)),
+                  useMaterial3: true,
+                ),
+                home: ListenableBuilder(
+                  listenable: _authController,
+                  builder: (context, _) {
+                    return switch (_authController.status) {
+                      AuthStatus.initializing => const Scaffold(
+                          body: Center(child: CircularProgressIndicator()),
+                        ),
+                      AuthStatus.unauthenticated => switch (
+                            _authController.entryMode) {
+                          UnauthenticatedEntryMode.staffLogin => LoginScreen(
+                              transport: widget.transport,
+                              authController: _authController,
+                            ),
+                          UnauthenticatedEntryMode.stationPairing =>
+                            StationPairingScreen(
+                              transport: widget.transport,
+                              authController: _authController,
+                            ),
+                        },
+                      AuthStatus.authenticated => AdaptiveShell(
+                          staffMember: _authController.staffMember!,
+                          onSignOut: _authController.signOut,
+                          transport: widget.transport,
+                          accessToken: _authController.session!.accessToken,
+                        ),
+                      AuthStatus.stationPaired => StationShell(
+                          stationSession: _authController.stationSession!,
+                          transport: widget.transport,
+                          onRefreshStatus: _authController.verifyStationSession,
+                        ),
+                    };
+                  },
+                ),
               ),
             ),
           ),

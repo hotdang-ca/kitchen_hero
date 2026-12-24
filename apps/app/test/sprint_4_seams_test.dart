@@ -125,8 +125,11 @@ void main() {
         final defaultContext = tester.element(find.byType(Scaffold).first);
         final defaultChime = ChimePlayerScope.of(defaultContext);
         final defaultStore = OfflineQueueStoreScope.of(defaultContext);
-        expect(defaultChime, isA<NoopChimePlayer>());
-        await defaultChime.play();
+        expect(defaultChime, isA<AssetChimePlayer>());
+        expect(
+          (defaultChime as AssetChimePlayer).assetPath,
+          'audio/alert_chime.wav',
+        );
         expect(await defaultStore.readEntries(), isEmpty);
       },
     );
