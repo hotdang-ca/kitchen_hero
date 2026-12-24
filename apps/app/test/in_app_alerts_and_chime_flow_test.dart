@@ -185,6 +185,19 @@ void main() {
         expect(find.textContaining('ORD-202'), findsOneWidget);
         expect(chimePlayer.playCount, 1);
 
+        // Verify Station alert banner controls (including Dismiss All) meet
+        // glove-friendly touch target sizing (>= 56px).
+        expectGloveFriendlyTargets(
+          tester,
+          find.byKey(const Key('in_app_alert_banner_stack')),
+        );
+        expect(
+          tester
+              .getSize(find.byKey(const Key('audible_chime_toggle_button')))
+              .height,
+          greaterThanOrEqualTo(56),
+        );
+
         // Advance past 2-second debounce and emit Cold/Hot ready signal on both
         // orders & packaging topics (server publishes to both; must deduplicate
         // into a single banner and trigger chime once).

@@ -61,17 +61,34 @@ abstract final class RealtimeMessageTypes {
 
 /// Canonical domain event type identifiers carried inside
 /// [RealtimeEventEnvelope.eventType].
+///
+/// Payload field notes on alert/escalation events reflect the canonical keys
+/// published by the API services so Flutter consumers do not need to grep
+/// across backend handlers.
 abstract final class RealtimeEventTypes {
   static const String checklistRunCreated = 'checklist.run_created';
   static const String checklistRunUpdated = 'checklist.run_updated';
+
+  /// Payload keys: `runId`, `templateId`, `title`, `runType`, `scheduledDate`,
+  /// `status`, `assignedRoles`, optional `defaultStationId`, `dueAtUtc`.
   static const String checklistRunOverdue = 'checklist.run_overdue';
   static const String checklistItemUpdated = 'checklist.item_updated';
+
+  /// Payload keys: `runId`, `runTitle`, `itemId`, `itemLabel`,
+  /// `measurementValue`, optional `measurementUnit`, `minValue`, `maxValue`,
+  /// `staffMemberId`.
   static const String alertMeasurementOutOfRange =
       'alert.measurement_out_of_range';
   static const String orderCreated = 'order.created';
   static const String orderUpdated = 'order.updated';
   static const String orderMidFlightEdited = 'order.mid_flight_edited';
   static const String orderCancelled = 'order.cancelled';
+
+  /// Payload keys: `orderId`, `orderNumber`, `clientName`, `status`,
+  /// `previousStatus`, `zone` (`PackZone`), `action`
+  /// (`KitchenReadinessAction`), `actorStaffMemberId`, optional `stationId`,
+  /// `etaAtUtc`, `delayReason`, `updatedAtUtc`. Published to both `orders` and
+  /// `packaging` topics.
   static const String orderKitchenReadinessUpdated =
       'order.kitchen_readiness_updated';
   static const String orderPacked = 'order.packed';
@@ -81,14 +98,28 @@ abstract final class RealtimeEventTypes {
       'pack_item.removal_acknowledged';
   static const String varianceCreated = 'variance.created';
   static const String varianceResolved = 'variance.resolved';
+
+  /// Payload keys: `orderId`, `orderNumber`, `status`, `clientName`,
+  /// `reopenedFromPacked`, `changedCount`, `addedCount`, `removedCount`,
+  /// `updatedAtUtc`.
   static const String alertOrderMidFlightEdited =
       'alert.order_mid_flight_edited';
+
+  /// Same payload as [orderKitchenReadinessUpdated] when `action == delay_eta`.
   static const String alertKitchenDelayEta = 'alert.kitchen_delay_eta';
+
+  /// Payload keys: `varianceId`, `orderId`, `orderNumber`, `clientName`,
+  /// `varianceType`, `reason`, `actorStaffMemberId`, `createdAtUtc`, plus
+  /// `packItemId` + `componentName` for Pack Item variances OR `handoffId`
+  /// (without `componentName`) for Handoff variances.
   static const String alertVarianceCreated = 'alert.variance_created';
   static const String vehicleUpdated = 'vehicle.updated';
   static const String conditionReportCreated = 'condition_report.created';
   static const String conditionReportUpdated = 'condition_report.updated';
   static const String handoffRecorded = 'handoff.recorded';
+
+  /// Payload keys: `tripId`, `vehicleId`, `driverStaffId`, `purpose`
+  /// (`TripPurpose`), `stage` (`TripStage`).
   static const String tripCreated = 'trip.created';
   static const String tripUpdated = 'trip.updated';
   static const String tripStarted = 'trip.started';
@@ -96,8 +127,13 @@ abstract final class RealtimeEventTypes {
   static const String tripParked = 'trip.parked';
   static const String tripForceClosed = 'trip.force_closed';
   static const String tripCancelled = 'trip.cancelled';
+
+  /// Payload keys: `conditionReportId`, `assetType`, `assetId`, optional
+  /// `assetName`, `severity` (`ConditionReportSeverity`).
   static const String alertConditionReportCreated =
       'alert.condition_report_created';
+
+  /// Payload keys: `vehicleId`, optional `vehicleName`, `conditionReportId`.
   static const String alertVehicleOutOfService = 'alert.vehicle_out_of_service';
 }
 
