@@ -287,6 +287,42 @@ class ChecklistRunService {
     );
   }
 
+  /// Returns all **Checklist Runs** for [todayDate] (`YYYY-MM-DD` in bistro
+  /// local time) plus any still-uncompleted `overdue` runs carried over from
+  /// earlier days, ordered by urgency (`overdue` first, earliest
+  /// `scheduled_date` / `due_at` first).
+  Future<List<ChecklistRunSummary>> listRunsForDashboard({
+    required String todayDate,
+  }) async {
+    await runScheduledCatchUp();
+    return _pool.run((session) async {
+      final rows = await session.execute(
+        Sql.named('''
+          SELECT r.id
+          FROM checklist_runs r
+          WHERE r.scheduled_date = @todayDate::DATE
+             OR (r.scheduled_date < @todayDate::DATE AND r.status = 'overdue')
+          ORDER BY
+            CASE r.status
+              WHEN 'overdue' THEN 0
+              WHEN 'open' THEN 1
+              WHEN 'completed' THEN 2
+              ELSE 3
+            END ASC,
+            r.scheduled_date ASC,
+            r.due_at ASC NULLS LAST,
+            r.opened_at ASC,
+            LOWER(r.title) ASC,
+            r.id ASC
+        '''),
+        parameters: <String, Object?>{'todayDate': todayDate},
+      );
+      final runIds =
+          rows.map((row) => row[0]! as String).toList(growable: false);
+      return _loadRunSummariesByIds(session, runIds);
+    });
+  }
+
   /// Fetches full detail (including ordered snapshotted items) for [runId],
   /// sweeping past-due status and enforcing Role/Station visibility rules.
   Future<ChecklistRunDetail> getRunDetail({

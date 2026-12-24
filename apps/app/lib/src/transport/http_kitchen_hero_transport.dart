@@ -1336,6 +1336,18 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
   }
 
   @override
+  Future<OperationsDashboardSnapshot> fetchOperationsDashboard({
+    required String accessToken,
+  }) async {
+    final json = await _sendJson(
+      method: 'GET',
+      path: operationsDashboardPath,
+      accessToken: accessToken,
+    );
+    return OperationsDashboardSnapshot.fromJson(json);
+  }
+
+  @override
   void dispose() {
     if (_ownsClient) {
       _httpClient.close();

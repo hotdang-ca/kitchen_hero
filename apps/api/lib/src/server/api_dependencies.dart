@@ -18,6 +18,7 @@ import 'package:kitchen_hero_api/src/fleet/condition_report_service.dart';
 import 'package:kitchen_hero_api/src/fleet/vehicle_service.dart';
 import 'package:kitchen_hero_api/src/health/health_service.dart';
 import 'package:kitchen_hero_api/src/media/media_service.dart';
+import 'package:kitchen_hero_api/src/operations/operations_dashboard_service.dart';
 import 'package:kitchen_hero_api/src/realtime/event_broadcaster.dart';
 import 'package:kitchen_hero_api/src/realtime/websocket_event_hub.dart';
 import 'package:kitchen_hero_api/src/staff/staff_service.dart';
@@ -48,6 +49,7 @@ class ApiDependencies {
     required this.vehicleService,
     required this.conditionReportService,
     required this.tripService,
+    required this.operationsDashboardService,
     required this.objectStorage,
     required this.mediaService,
     required this.healthService,
@@ -74,6 +76,7 @@ class ApiDependencies {
   final VehicleService vehicleService;
   final ConditionReportService conditionReportService;
   final TripService tripService;
+  final OperationsDashboardService operationsDashboardService;
   final ObjectStorageClient objectStorage;
   final MediaService mediaService;
   final HealthService healthService;
@@ -183,6 +186,11 @@ class ApiDependencies {
       eventBroadcaster: eventHub,
       clock: resolvedClock,
     );
+    final operationsDashboardService = OperationsDashboardService(
+      pool: pool,
+      checklistRunService: checklistRunService,
+      clock: resolvedClock,
+    );
     final objectStorage = ObjectStorageClient.fromConfig(config.objectStorage);
     final mediaService = MediaService(
       pool: pool,
@@ -236,6 +244,7 @@ class ApiDependencies {
       vehicleService: vehicleService,
       conditionReportService: conditionReportService,
       tripService: tripService,
+      operationsDashboardService: operationsDashboardService,
       objectStorage: objectStorage,
       mediaService: mediaService,
       healthService: healthService,

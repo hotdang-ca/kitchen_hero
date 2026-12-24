@@ -88,6 +88,8 @@ import '../../routes/api/v1/health/ready.dart' as health_ready_route;
 import '../../routes/api/v1/media/[id]/content.dart' as media_content_route;
 import '../../routes/api/v1/media/[id]/index.dart' as media_metadata_route;
 import '../../routes/api/v1/media/index.dart' as media_upload_route;
+import '../../routes/api/v1/operations/dashboard.dart'
+    as operations_dashboard_route;
 import '../../routes/api/v1/stations/me.dart' as station_me_route;
 import '../../routes/api/v1/stations/pair.dart' as station_pair_route;
 import '../../routes/api/v1/stations/pin/verify.dart'
@@ -460,6 +462,10 @@ class ApiTestHarness {
     'api/v1/trips/[id]/force_close.dart': (
       path: '/api/v1/trips/<id>/force_close',
       handler: trip_force_close_route.onRequest,
+    ),
+    'api/v1/operations/dashboard.dart': (
+      path: '/api/v1/operations/dashboard',
+      handler: operations_dashboard_route.onRequest,
     ),
     'ws/v1/events.dart': (
       path: '/ws/v1/events',

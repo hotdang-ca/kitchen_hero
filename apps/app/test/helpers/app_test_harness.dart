@@ -24,6 +24,7 @@ part 'transport/in_memory_auth_staff_stations_mixin.dart';
 part 'transport/in_memory_catering_mixin.dart';
 part 'transport/in_memory_checklists_mixin.dart';
 part 'transport/in_memory_fleet_trips_mixin.dart';
+part 'transport/in_memory_operations_mixin.dart';
 part 'transport/in_memory_transport_base.dart';
 
 /// In-memory [KitchenHeroTransport] fake for Seam 2 Flutter widget and
@@ -33,7 +34,8 @@ class InMemoryKitchenHeroTransport extends _InMemoryTransportBase
         _InMemoryAuthStaffStationsMixin,
         _InMemoryChecklistsMixin,
         _InMemoryCateringMixin,
-        _InMemoryFleetTripsMixin {
+        _InMemoryFleetTripsMixin,
+        _InMemoryOperationsMixin {
   InMemoryKitchenHeroTransport.healthy({
     required super.readiness,
     super.liveness,

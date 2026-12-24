@@ -6,6 +6,7 @@ import 'package:kitchen_hero_shared/src/contracts/fleet_contracts.dart';
 import 'package:kitchen_hero_shared/src/contracts/health_contracts.dart';
 import 'package:kitchen_hero_shared/src/contracts/media_contracts.dart';
 import 'package:kitchen_hero_shared/src/contracts/menu_catalog_contracts.dart';
+import 'package:kitchen_hero_shared/src/contracts/operations_dashboard_contracts.dart';
 import 'package:kitchen_hero_shared/src/contracts/realtime_contracts.dart';
 import 'package:kitchen_hero_shared/src/contracts/staff_contracts.dart';
 import 'package:kitchen_hero_shared/src/contracts/station_contracts.dart';
@@ -639,6 +640,12 @@ abstract interface class KitchenHeroTransport {
     required String accessToken,
     required String tripId,
     required ForceCloseTripRequest request,
+  });
+
+  /// Fetches the aggregated live Operations Dashboard snapshot (individual
+  /// Manager or Admin session required).
+  Future<OperationsDashboardSnapshot> fetchOperationsDashboard({
+    required String accessToken,
   });
 
   void dispose();
