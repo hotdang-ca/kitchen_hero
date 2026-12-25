@@ -1,6 +1,7 @@
 import 'package:kitchen_hero_app/src/catering/add_ad_hoc_pack_item_dialog.dart';
 import 'package:kitchen_hero_app/src/catering/catering_order_form_dialog.dart';
 import 'package:kitchen_hero_app/src/catering/client_pickup_dialog.dart';
+import 'package:kitchen_hero_app/src/offline/offline_write_queue_controller.dart';
 import 'package:kitchen_hero_shared/kitchen_hero_shared.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -181,6 +182,38 @@ class _CateringOrderDetailDialogState extends State<CateringOrderDetailDialog> {
   Future<void> _handleAcknowledgeRemoval(String packItemId) async {
     await _runBusyAction(
       () async {
+        final queue = OfflineWriteQueueScope.maybeOf(context);
+        if (queue != null) {
+          final result = await queue.executeOrQueue<CateringOrderDetail>(
+            operationType:
+                OfflineMutationOperationType.acknowledgeRemovedPackItem,
+            endpoint: 'POST ${cateringOrderPackItemAcknowledgeRemovalPath(
+              _detail.order.id,
+              packItemId,
+            )}',
+            payload: <String, Object?>{
+              'orderId': _detail.order.id,
+              'packItemId': packItemId,
+            },
+            summary: 'Acknowledge removed item (${_detail.order.orderNumber})',
+            execute: (idempotencyKey) =>
+                widget.transport.acknowledgeRemovedPackItem(
+              token: widget.accessToken,
+              orderId: _detail.order.id,
+              packItemId: packItemId,
+              idempotencyKey: idempotencyKey,
+            ),
+          );
+          if (!mounted) return;
+          if (result.isQueued) {
+            ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+              const SnackBar(content: Text('Saved offline — queued for sync.')),
+            );
+            return;
+          }
+          _detail = result.value!;
+          return;
+        }
         final updated = await widget.transport.acknowledgeRemovedPackItem(
           token: widget.accessToken,
           orderId: _detail.order.id,
@@ -248,6 +281,33 @@ class _CateringOrderDetailDialogState extends State<CateringOrderDetailDialog> {
 
     await _runBusyAction(
       () async {
+        final queue = OfflineWriteQueueScope.maybeOf(context);
+        if (queue != null) {
+          final result = await queue.executeOrQueue<CateringOrderDetail>(
+            operationType: OfflineMutationOperationType.recordClientPickup,
+            endpoint: 'POST ${cateringOrderClientPickupPath(_detail.order.id)}',
+            payload: <String, Object?>{
+              'orderId': _detail.order.id,
+              'request': request.toJson(),
+            },
+            summary: 'Client Pickup ${_detail.order.orderNumber}',
+            execute: (idempotencyKey) => widget.transport.recordClientPickup(
+              token: widget.accessToken,
+              orderId: _detail.order.id,
+              request: request,
+              idempotencyKey: idempotencyKey,
+            ),
+          );
+          if (!mounted) return;
+          if (result.isQueued) {
+            ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+              const SnackBar(content: Text('Saved offline — queued for sync.')),
+            );
+            return;
+          }
+          _detail = result.value!;
+          return;
+        }
         final updated = await widget.transport.recordClientPickup(
           token: widget.accessToken,
           orderId: _detail.order.id,

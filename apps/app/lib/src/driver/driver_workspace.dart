@@ -4,6 +4,7 @@ import 'package:kitchen_hero_app/src/driver/delivery_trip_dialogs.dart';
 import 'package:kitchen_hero_app/src/driver/non_delivery_trip_dialogs.dart';
 import 'package:kitchen_hero_app/src/fleet/condition_report_form_dialog.dart';
 import 'package:kitchen_hero_app/src/media/media_upload_preview_card.dart';
+import 'package:kitchen_hero_app/src/offline/offline_write_queue_controller.dart';
 import 'package:kitchen_hero_app/src/realtime/realtime_connection_controller.dart';
 import 'package:kitchen_hero_shared/kitchen_hero_shared.dart';
 import 'package:material_ui/material_ui.dart';
@@ -44,6 +45,8 @@ class _DriverWorkspaceState extends State<DriverWorkspace> {
 
   RealtimeConnectionController? _realtimeController;
   StreamSubscription<RealtimeEventEnvelope>? _realtimeSubscription;
+  OfflineWriteQueueController? _offlineQueueController;
+  StreamSubscription<OfflineQueueSyncedEvent>? _offlineSyncedSubscription;
 
   Trip? get _activeTrip {
     for (final trip in _trips) {
@@ -88,6 +91,32 @@ class _DriverWorkspaceState extends State<DriverWorkspace> {
         });
       }
     }
+    final nextQueue = OfflineWriteQueueScope.maybeOf(context);
+    if (!identical(nextQueue, _offlineQueueController)) {
+      unawaited(_offlineSyncedSubscription?.cancel());
+      _offlineSyncedSubscription = null;
+      _offlineQueueController = nextQueue;
+      if (nextQueue != null) {
+        _offlineSyncedSubscription = nextQueue.syncedEvents.listen((event) {
+          if (!mounted) return;
+          switch (event.entry.operationType) {
+            case OfflineMutationOperationType.startDeliveryTrip:
+            case OfflineMutationOperationType.startAssignedTrip:
+            case OfflineMutationOperationType.updateTripStop:
+            case OfflineMutationOperationType.startNonDeliveryTrip:
+            case OfflineMutationOperationType.parkTrip:
+              unawaited(_loadDriverState());
+            case OfflineMutationOperationType.updateChecklistRunItem:
+            case OfflineMutationOperationType.acknowledgeRemovedPackItem:
+            case OfflineMutationOperationType.updateKitchenReadiness:
+            case OfflineMutationOperationType.resolvePackItem:
+            case OfflineMutationOperationType.markOrderPacked:
+            case OfflineMutationOperationType.recordClientPickup:
+              break;
+          }
+        });
+      }
+    }
   }
 
   @override
@@ -102,6 +131,8 @@ class _DriverWorkspaceState extends State<DriverWorkspace> {
   void dispose() {
     unawaited(_realtimeSubscription?.cancel());
     _realtimeSubscription = null;
+    unawaited(_offlineSyncedSubscription?.cancel());
+    _offlineSyncedSubscription = null;
     super.dispose();
   }
 
@@ -249,13 +280,45 @@ class _DriverWorkspaceState extends State<DriverWorkspace> {
 
   Future<void> _markStopEnRoute(Trip trip, TripStop stop) async {
     try {
-      await widget.transport.updateTripStop(
-        accessToken: widget.accessToken,
-        tripId: trip.id,
-        stopId: stop.id,
-        request: const UpdateTripStopRequest(stage: TripStopStage.enRoute),
-      );
+      const request = UpdateTripStopRequest(stage: TripStopStage.enRoute);
+      final queue = OfflineWriteQueueScope.maybeOf(context);
+      final OfflineMutationResult<Trip> result;
+      if (queue != null) {
+        result = await queue.executeOrQueue<Trip>(
+          operationType: OfflineMutationOperationType.updateTripStop,
+          endpoint: 'PATCH ${tripStopPath(trip.id, stop.id)}',
+          payload: <String, Object?>{
+            'tripId': trip.id,
+            'stopId': stop.id,
+            'request': request.toJson(),
+          },
+          summary: 'En route to ${stop.destinationLabel}',
+          execute: (idempotencyKey) => widget.transport.updateTripStop(
+            accessToken: widget.accessToken,
+            tripId: trip.id,
+            stopId: stop.id,
+            request: request,
+            idempotencyKey: idempotencyKey,
+          ),
+        );
+      } else {
+        final updated = await widget.transport.updateTripStop(
+          accessToken: widget.accessToken,
+          tripId: trip.id,
+          stopId: stop.id,
+          request: request,
+        );
+        result = OfflineMutationResult<Trip>.synced(updated);
+      }
       if (!mounted) return;
+      if (result.isQueued) {
+        setState(() {
+          _errorMessage = null;
+          _statusMessage = 'En route to ${stop.destinationLabel} saved offline '
+              '— queued for sync.';
+        });
+        return;
+      }
       setState(() {
         _errorMessage = null;
         _statusMessage = 'En route to ${stop.destinationLabel}.';

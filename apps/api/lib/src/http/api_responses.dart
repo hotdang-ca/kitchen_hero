@@ -11,7 +11,8 @@ const Map<String, Object> _corsHeaders = <String, Object>{
   'access-control-allow-origin': '*',
   'access-control-allow-methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
   'access-control-allow-headers':
-      'Origin, Content-Type, Authorization, $actingStaffTokenHeader',
+      'Origin, Content-Type, Authorization, $actingStaffTokenHeader, '
+          '$idempotencyKeyHeader',
 };
 
 Response apiErrorResponse({

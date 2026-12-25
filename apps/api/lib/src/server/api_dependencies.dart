@@ -17,6 +17,7 @@ import 'package:kitchen_hero_api/src/database/migration_runner.dart';
 import 'package:kitchen_hero_api/src/fleet/condition_report_service.dart';
 import 'package:kitchen_hero_api/src/fleet/vehicle_service.dart';
 import 'package:kitchen_hero_api/src/health/health_service.dart';
+import 'package:kitchen_hero_api/src/http/idempotency_service.dart';
 import 'package:kitchen_hero_api/src/media/media_service.dart';
 import 'package:kitchen_hero_api/src/operations/history_service.dart';
 import 'package:kitchen_hero_api/src/operations/operations_dashboard_service.dart';
@@ -52,6 +53,7 @@ class ApiDependencies {
     required this.tripService,
     required this.operationsDashboardService,
     required this.historyService,
+    required this.idempotencyService,
     required this.objectStorage,
     required this.mediaService,
     required this.healthService,
@@ -80,6 +82,7 @@ class ApiDependencies {
   final TripService tripService;
   final OperationsDashboardService operationsDashboardService;
   final HistoryService historyService;
+  final IdempotencyService idempotencyService;
   final ObjectStorageClient objectStorage;
   final MediaService mediaService;
   final HealthService healthService;
@@ -198,6 +201,10 @@ class ApiDependencies {
       pool: pool,
       clock: resolvedClock,
     );
+    final idempotencyService = IdempotencyService(
+      pool: pool,
+      clock: resolvedClock,
+    );
     final objectStorage = ObjectStorageClient.fromConfig(config.objectStorage);
     final mediaService = MediaService(
       pool: pool,
@@ -253,6 +260,7 @@ class ApiDependencies {
       tripService: tripService,
       operationsDashboardService: operationsDashboardService,
       historyService: historyService,
+      idempotencyService: idempotencyService,
       objectStorage: objectStorage,
       mediaService: mediaService,
       healthService: healthService,

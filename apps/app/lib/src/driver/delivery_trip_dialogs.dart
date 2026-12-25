@@ -1,5 +1,6 @@
 import 'package:kitchen_hero_app/src/driver/non_delivery_trip_dialogs.dart';
 import 'package:kitchen_hero_app/src/media/media_upload_preview_card.dart';
+import 'package:kitchen_hero_app/src/offline/offline_write_queue_controller.dart';
 import 'package:kitchen_hero_shared/kitchen_hero_shared.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -495,17 +496,38 @@ class _LoadAndDepartTripDialogState extends State<LoadAndDepartTripDialog> {
     });
 
     try {
-      final Trip started;
+      final queue = OfflineWriteQueueScope.maybeOf(context);
+      final OfflineMutationResult<Trip> result;
       if (_isAssigned) {
-        started = await widget.transport.startAssignedTrip(
-          accessToken: widget.accessToken,
-          tripId: widget.assignedTrip!.id,
-          request: StartAssignedTripRequest(
-            orderLoads: orderLoads,
-            startOdometer: parsedOdometer,
-            conditionCheck: conditionCheck,
-          ),
+        final request = StartAssignedTripRequest(
+          orderLoads: orderLoads,
+          startOdometer: parsedOdometer,
+          conditionCheck: conditionCheck,
         );
+        if (queue != null) {
+          result = await queue.executeOrQueue<Trip>(
+            operationType: OfflineMutationOperationType.startAssignedTrip,
+            endpoint: 'POST ${tripStartPath(widget.assignedTrip!.id)}',
+            payload: <String, Object?>{
+              'tripId': widget.assignedTrip!.id,
+              'request': request.toJson(),
+            },
+            summary: 'Start assigned Trip ($parsedOdometer km)',
+            execute: (idempotencyKey) => widget.transport.startAssignedTrip(
+              accessToken: widget.accessToken,
+              tripId: widget.assignedTrip!.id,
+              request: request,
+              idempotencyKey: idempotencyKey,
+            ),
+          );
+        } else {
+          final started = await widget.transport.startAssignedTrip(
+            accessToken: widget.accessToken,
+            tripId: widget.assignedTrip!.id,
+            request: request,
+          );
+          result = OfflineMutationResult<Trip>.synced(started);
+        }
       } else {
         final vehicle = _selectedVehicle;
         if (vehicle == null) {
@@ -539,20 +561,44 @@ class _LoadAndDepartTripDialogState extends State<LoadAndDepartTripDialog> {
             )
             .toList(growable: false);
 
-        started = await widget.transport.startDeliveryTrip(
-          accessToken: widget.accessToken,
-          request: StartDeliveryTripRequest(
-            vehicleId: vehicle.id,
-            stops: stops,
-            orderLoads: orderLoads,
-            startOdometer: parsedOdometer,
-            conditionCheck: conditionCheck,
-          ),
+        final request = StartDeliveryTripRequest(
+          vehicleId: vehicle.id,
+          stops: stops,
+          orderLoads: orderLoads,
+          startOdometer: parsedOdometer,
+          conditionCheck: conditionCheck,
         );
+        if (queue != null) {
+          result = await queue.executeOrQueue<Trip>(
+            operationType: OfflineMutationOperationType.startDeliveryTrip,
+            endpoint: 'POST $tripDeliveryPath',
+            payload: <String, Object?>{'request': request.toJson()},
+            summary: 'Start Delivery Trip on ${vehicle.name} '
+                '($parsedOdometer km)',
+            execute: (idempotencyKey) => widget.transport.startDeliveryTrip(
+              accessToken: widget.accessToken,
+              request: request,
+              idempotencyKey: idempotencyKey,
+            ),
+          );
+        } else {
+          final started = await widget.transport.startDeliveryTrip(
+            accessToken: widget.accessToken,
+            request: request,
+          );
+          result = OfflineMutationResult<Trip>.synced(started);
+        }
       }
 
       if (!mounted) return;
-      Navigator.of(context).pop((trip: started, lockedOutMessage: null));
+      if (result.isQueued) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          const SnackBar(content: Text('Saved offline — queued for sync.')),
+        );
+        Navigator.of(context).pop((trip: null, lockedOutMessage: null));
+        return;
+      }
+      Navigator.of(context).pop((trip: result.value, lockedOutMessage: null));
     } on ApiException catch (error) {
       if (!mounted) return;
       if (error.error.code == ApiErrorCodes.vehicleUnsafeLockout) {
@@ -900,19 +946,52 @@ class _ArriveTripStopDialogState extends State<ArriveTripStopDialog> {
       _errorMessage = null;
     });
     try {
-      final updated = await widget.transport.updateTripStop(
-        accessToken: widget.accessToken,
-        tripId: widget.trip.id,
-        stopId: widget.stop.id,
-        request: UpdateTripStopRequest(
-          stage: TripStopStage.arrived,
-          arrivalOdometer: parsedOdo,
-          gpsLat: _capturedGps?.lat,
-          gpsLng: _capturedGps?.lng,
-        ),
+      final request = UpdateTripStopRequest(
+        stage: TripStopStage.arrived,
+        arrivalOdometer: parsedOdo,
+        gpsLat: _capturedGps?.lat,
+        gpsLng: _capturedGps?.lng,
       );
+      final queue = OfflineWriteQueueScope.maybeOf(context);
+      final OfflineMutationResult<Trip> result;
+      if (queue != null) {
+        result = await queue.executeOrQueue<Trip>(
+          operationType: OfflineMutationOperationType.updateTripStop,
+          endpoint: 'PATCH ${tripStopPath(widget.trip.id, widget.stop.id)}',
+          payload: <String, Object?>{
+            'tripId': widget.trip.id,
+            'stopId': widget.stop.id,
+            'request': request.toJson(),
+          },
+          summary: 'Arrive at ${widget.stop.destinationLabel} ($parsedOdo km)',
+          execute: (idempotencyKey) => widget.transport.updateTripStop(
+            accessToken: widget.accessToken,
+            tripId: widget.trip.id,
+            stopId: widget.stop.id,
+            request: request,
+            idempotencyKey: idempotencyKey,
+          ),
+        );
+      } else {
+        final updated = await widget.transport.updateTripStop(
+          accessToken: widget.accessToken,
+          tripId: widget.trip.id,
+          stopId: widget.stop.id,
+          request: request,
+        );
+        result = OfflineMutationResult<Trip>.synced(updated);
+      }
       if (!mounted) return;
-      Navigator.of(context).pop(updated);
+      if (result.isQueued) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          const SnackBar(
+            content: Text('Arrival saved offline — queued for sync.'),
+          ),
+        );
+        Navigator.of(context).pop();
+        return;
+      }
+      Navigator.of(context).pop(result.value);
     } on ApiException catch (error) {
       if (!mounted) return;
       setState(() {
@@ -1084,20 +1163,55 @@ class _CompleteTripStopDialogState extends State<CompleteTripStopDialog> {
     });
     try {
       final trimmedNote = _noteController.text.trim();
-      final updated = await widget.transport.updateTripStop(
-        accessToken: widget.accessToken,
-        tripId: widget.trip.id,
-        stopId: widget.stop.id,
-        request: UpdateTripStopRequest(
-          stage: TripStopStage.completed,
-          deliveryNote: trimmedNote.isEmpty ? null : trimmedNote,
-          deliveryPhotoMediaId: _deliveryPhoto?.id,
-          gpsLat: _capturedGps?.lat,
-          gpsLng: _capturedGps?.lng,
-        ),
+      final request = UpdateTripStopRequest(
+        stage: TripStopStage.completed,
+        deliveryNote: trimmedNote.isEmpty ? null : trimmedNote,
+        deliveryPhotoMediaId: _deliveryPhoto?.id,
+        gpsLat: _capturedGps?.lat,
+        gpsLng: _capturedGps?.lng,
       );
+      final queue = OfflineWriteQueueScope.maybeOf(context);
+      final OfflineMutationResult<Trip> result;
+      if (queue != null) {
+        result = await queue.executeOrQueue<Trip>(
+          operationType: OfflineMutationOperationType.updateTripStop,
+          endpoint: 'PATCH ${tripStopPath(widget.trip.id, widget.stop.id)}',
+          payload: <String, Object?>{
+            'tripId': widget.trip.id,
+            'stopId': widget.stop.id,
+            'request': request.toJson(),
+          },
+          summary: 'Complete stop ${widget.stop.destinationLabel}',
+          execute: (idempotencyKey) => widget.transport.updateTripStop(
+            accessToken: widget.accessToken,
+            tripId: widget.trip.id,
+            stopId: widget.stop.id,
+            request: request,
+            idempotencyKey: idempotencyKey,
+          ),
+        );
+      } else {
+        final updated = await widget.transport.updateTripStop(
+          accessToken: widget.accessToken,
+          tripId: widget.trip.id,
+          stopId: widget.stop.id,
+          request: request,
+        );
+        result = OfflineMutationResult<Trip>.synced(updated);
+      }
       if (!mounted) return;
-      Navigator.of(context).pop(updated);
+      if (result.isQueued) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Delivery completion saved offline — queued for sync.',
+            ),
+          ),
+        );
+        Navigator.of(context).pop();
+        return;
+      }
+      Navigator.of(context).pop(result.value);
     } on ApiException catch (error) {
       if (!mounted) return;
       setState(() {

@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'package:kitchen_hero_app/src/checklists/checklist_item_photo_gallery.dart';
 import 'package:kitchen_hero_app/src/checklists/checklist_time_formatting.dart';
+import 'package:kitchen_hero_app/src/offline/offline_write_queue_controller.dart';
 import 'package:kitchen_hero_app/src/realtime/realtime_connection_controller.dart';
+import 'package:kitchen_hero_app/src/stations/station_acting_controller.dart';
 import 'package:kitchen_hero_shared/kitchen_hero_shared.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -101,6 +103,8 @@ class _ChecklistRunDetailViewState extends State<ChecklistRunDetailView> {
 
   RealtimeConnectionController? _realtimeController;
   StreamSubscription<RealtimeEventEnvelope>? _realtimeSubscription;
+  OfflineWriteQueueController? _offlineQueueController;
+  StreamSubscription<OfflineQueueSyncedEvent>? _offlineSyncedSubscription;
 
   bool get _isLockedReadOnly =>
       widget.isPriorDay ||
@@ -129,6 +133,25 @@ class _ChecklistRunDetailViewState extends State<ChecklistRunDetailView> {
         _realtimeSubscription = nextController.events.listen(_handleEvent);
       }
     }
+    final nextQueue = OfflineWriteQueueScope.maybeOf(context);
+    if (!identical(nextQueue, _offlineQueueController)) {
+      unawaited(_offlineSyncedSubscription?.cancel());
+      _offlineSyncedSubscription = null;
+      _offlineQueueController = nextQueue;
+      if (nextQueue != null) {
+        _offlineSyncedSubscription = nextQueue.syncedEvents.listen((event) {
+          if (!mounted) return;
+          if (event.entry.operationType ==
+                  OfflineMutationOperationType.updateChecklistRunItem &&
+              event.entry.payload['runId'] == widget.runId) {
+            unawaited(_loadDetail(showSpinner: false));
+            if (_auditLogExpanded) {
+              unawaited(_loadAuditLog(showSpinner: false));
+            }
+          }
+        });
+      }
+    }
   }
 
   @override
@@ -150,6 +173,8 @@ class _ChecklistRunDetailViewState extends State<ChecklistRunDetailView> {
   void dispose() {
     unawaited(_realtimeSubscription?.cancel());
     _realtimeSubscription = null;
+    unawaited(_offlineSyncedSubscription?.cancel());
+    _offlineSyncedSubscription = null;
     super.dispose();
   }
 
@@ -247,16 +272,58 @@ class _ChecklistRunDetailViewState extends State<ChecklistRunDetailView> {
     });
 
     try {
-      final updated = await widget.transport.updateChecklistRunItem(
-        token: widget.authToken,
-        actingStaffToken: widget.actingStaffToken,
-        runId: widget.runId,
-        itemId: item.id,
-        request: request,
-      );
+      final queue = OfflineWriteQueueScope.maybeOf(context);
+      final acting = StationActingScope.maybeOf(context)?.actingSession;
+      final OfflineMutationResult<ChecklistRunDetail> result;
+      if (queue != null) {
+        result = await queue.executeOrQueue<ChecklistRunDetail>(
+          operationType: OfflineMutationOperationType.updateChecklistRunItem,
+          endpoint: 'PATCH ${checklistRunItemPath(widget.runId, item.id)}',
+          payload: <String, Object?>{
+            'runId': widget.runId,
+            'itemId': item.id,
+            'request': request.toJson(),
+          },
+          summary: 'Update "${item.label}" (${request.state.wireValue})',
+          actingStaffId: acting?.staffMember.id,
+          actingStaffDisplayName: acting?.staffMember.displayName,
+          actingStaffToken: widget.actingStaffToken,
+          execute: (idempotencyKey) => widget.transport.updateChecklistRunItem(
+            token: widget.authToken,
+            actingStaffToken: widget.actingStaffToken,
+            runId: widget.runId,
+            itemId: item.id,
+            request: request,
+            idempotencyKey: idempotencyKey,
+          ),
+        );
+      } else {
+        final updated = await widget.transport.updateChecklistRunItem(
+          token: widget.authToken,
+          actingStaffToken: widget.actingStaffToken,
+          runId: widget.runId,
+          itemId: item.id,
+          request: request,
+        );
+        result = OfflineMutationResult<ChecklistRunDetail>.synced(updated);
+      }
       if (!mounted) return;
+      if (result.isQueued) {
+        setState(() {
+          _detail = _applyOptimisticChecklistUpdate(_detail, item.id, request);
+          _mutatingItemIds.remove(item.id);
+          _itemErrors.remove(item.id);
+          _errorMessage = null;
+        });
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          const SnackBar(
+            content: Text('Saved offline — queued for sync.'),
+          ),
+        );
+        return;
+      }
       setState(() {
-        _detail = updated;
+        _detail = result.value;
         _mutatingItemIds.remove(item.id);
         _itemErrors.remove(item.id);
         _errorMessage = null;
@@ -272,6 +339,48 @@ class _ChecklistRunDetailViewState extends State<ChecklistRunDetailView> {
         _errorMessage = error.error.message;
       });
     }
+  }
+
+  ChecklistRunDetail? _applyOptimisticChecklistUpdate(
+    ChecklistRunDetail? current,
+    String itemId,
+    UpdateChecklistRunItemRequest request,
+  ) {
+    if (current == null) return null;
+    final nextItems = current.items.map((existing) {
+      if (existing.id != itemId) return existing;
+      final outOfRange = request.state == ChecklistRunItemState.measured &&
+          request.measurementValue != null &&
+          ((existing.minValue != null &&
+                  request.measurementValue! < existing.minValue!) ||
+              (existing.maxValue != null &&
+                  request.measurementValue! > existing.maxValue!));
+      return ChecklistRunItem(
+        id: existing.id,
+        runId: existing.runId,
+        templateItemId: existing.templateItemId,
+        sortOrder: existing.sortOrder,
+        label: existing.label,
+        itemType: existing.itemType,
+        measurementUnit: existing.measurementUnit,
+        minValue: existing.minValue,
+        maxValue: existing.maxValue,
+        photoRequirement: existing.photoRequirement,
+        isRequired: existing.isRequired,
+        state: request.state,
+        measurementValue: request.measurementValue,
+        isOutOfRange: outOfRange,
+        naReason: request.reason,
+        note: request.note,
+        updatedByStaffMemberId: existing.updatedByStaffMemberId,
+        updatedByStaffMemberName: existing.updatedByStaffMemberName,
+        updatedAtStationId: existing.updatedAtStationId,
+        updatedAtStationName: existing.updatedAtStationName,
+        updatedAtUtc: DateTime.now().toUtc(),
+        photos: existing.photos,
+      );
+    }).toList(growable: false);
+    return ChecklistRunDetail(run: current.run, items: nextItems);
   }
 
   Future<void> _openMarkNaDialog(ChecklistRunItem item) async {

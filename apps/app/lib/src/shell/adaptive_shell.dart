@@ -1,6 +1,7 @@
 import 'package:kitchen_hero_app/src/alerts/in_app_alert_banner_stack.dart';
 import 'package:kitchen_hero_app/src/alerts/in_app_alert_controller.dart';
 import 'package:kitchen_hero_app/src/driver/driver_workspace.dart';
+import 'package:kitchen_hero_app/src/offline/offline_sync_status_indicator.dart';
 import 'package:kitchen_hero_app/src/realtime/connection_status_indicator.dart';
 import 'package:kitchen_hero_app/src/shell/manager_admin_workspace.dart';
 import 'package:kitchen_hero_app/src/shell/operational_tabbed_workspace.dart';
@@ -107,6 +108,8 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
                       ),
                       const SizedBox(height: 8),
                       const ConnectionStatusIndicator(),
+                      const SizedBox(height: 8),
+                      const OfflineSyncStatusIndicator(),
                       const SizedBox(height: 10),
                       Text(
                         widget.staffMember.displayName,
@@ -245,6 +248,7 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
             child: _buildSectionWithAlerts(
               activeSection,
               gloveFriendly: true,
+              showTopOfflineIndicator: true,
             ),
           ),
         ],
@@ -278,7 +282,10 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
           ),
         ],
       ),
-      body: _buildSectionWithAlerts(activeSection),
+      body: _buildSectionWithAlerts(
+        activeSection,
+        showTopOfflineIndicator: true,
+      ),
       bottomNavigationBar: sections.length >= 2
           ? NavigationBar(
               selectedIndex: activeIndex,
@@ -316,10 +323,13 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
   Widget _buildSectionWithAlerts(
     OperationalSection section, {
     bool gloveFriendly = false,
+    bool showTopOfflineIndicator = false,
   }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
+        if (showTopOfflineIndicator)
+          OfflineSyncStatusBanner(gloveFriendly: gloveFriendly),
         InAppAlertBannerStack(gloveFriendly: gloveFriendly),
         Expanded(child: _buildSectionContent(section)),
       ],

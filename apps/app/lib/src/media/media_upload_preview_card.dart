@@ -162,9 +162,14 @@ class _MediaUploadPreviewCardState extends State<MediaUploadPreviewCard> {
       setState(() => _isBusy = false);
     } on ApiException catch (error) {
       if (!mounted) return;
+      final isOffline = error.error.code == ApiErrorCodes.networkError ||
+          error.statusCode == 0;
       setState(() {
         _isBusy = false;
-        _errorMessage = error.error.message;
+        _errorMessage = isOffline
+            ? 'You are offline. Photo and PDF uploads require an active '
+                'network connection.'
+            : error.error.message;
       });
     } on Exception {
       if (!mounted) return;

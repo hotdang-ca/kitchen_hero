@@ -1,7 +1,9 @@
 import 'dart:async';
 
 import 'package:kitchen_hero_app/src/checklists/checklist_time_formatting.dart';
+import 'package:kitchen_hero_app/src/offline/offline_write_queue_controller.dart';
 import 'package:kitchen_hero_app/src/realtime/realtime_connection_controller.dart';
+import 'package:kitchen_hero_app/src/stations/station_acting_controller.dart';
 import 'package:kitchen_hero_shared/kitchen_hero_shared.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -44,6 +46,8 @@ class _KitchenCateringQueueViewState extends State<KitchenCateringQueueView> {
 
   RealtimeConnectionController? _realtimeController;
   StreamSubscription<RealtimeEventEnvelope>? _realtimeSubscription;
+  OfflineWriteQueueController? _offlineQueueController;
+  StreamSubscription<OfflineQueueSyncedEvent>? _offlineSyncedSubscription;
 
   @override
   void initState() {
@@ -63,6 +67,21 @@ class _KitchenCateringQueueViewState extends State<KitchenCateringQueueView> {
         _realtimeSubscription = nextController.events.listen(_handleEvent);
       }
     }
+    final nextQueue = OfflineWriteQueueScope.maybeOf(context);
+    if (!identical(nextQueue, _offlineQueueController)) {
+      unawaited(_offlineSyncedSubscription?.cancel());
+      _offlineSyncedSubscription = null;
+      _offlineQueueController = nextQueue;
+      if (nextQueue != null) {
+        _offlineSyncedSubscription = nextQueue.syncedEvents.listen((event) {
+          if (!mounted) return;
+          if (event.entry.operationType ==
+              OfflineMutationOperationType.updateKitchenReadiness) {
+            unawaited(_loadQueue(showSpinner: false));
+          }
+        });
+      }
+    }
   }
 
   @override
@@ -78,6 +97,8 @@ class _KitchenCateringQueueViewState extends State<KitchenCateringQueueView> {
   void dispose() {
     unawaited(_realtimeSubscription?.cancel());
     _realtimeSubscription = null;
+    unawaited(_offlineSyncedSubscription?.cancel());
+    _offlineSyncedSubscription = null;
     super.dispose();
   }
 
@@ -158,18 +179,57 @@ class _KitchenCateringQueueViewState extends State<KitchenCateringQueueView> {
     });
 
     try {
-      final updated = await widget.transport.updateKitchenReadiness(
-        token: widget.authToken,
-        orderId: detail.order.id,
-        actingStaffToken: widget.actingStaffToken,
-        request: UpdateKitchenReadinessRequest(
-          zone: zone,
-          action: action,
-          etaAtUtc: etaAtUtc,
-          delayReason: delayReason,
-        ),
+      final request = UpdateKitchenReadinessRequest(
+        zone: zone,
+        action: action,
+        etaAtUtc: etaAtUtc,
+        delayReason: delayReason,
       );
+      final queue = OfflineWriteQueueScope.maybeOf(context);
+      final acting = StationActingScope.maybeOf(context)?.actingSession;
+      final OfflineMutationResult<CateringOrderDetail> result;
+      if (queue != null) {
+        result = await queue.executeOrQueue<CateringOrderDetail>(
+          operationType: OfflineMutationOperationType.updateKitchenReadiness,
+          endpoint:
+              'POST ${cateringOrderKitchenReadinessPath(detail.order.id)}',
+          payload: <String, Object?>{
+            'orderId': detail.order.id,
+            'request': request.toJson(),
+          },
+          summary: 'Kitchen ${zone.wireValue} ${action.wireValue} — '
+              '${detail.order.orderNumber}',
+          actingStaffId: acting?.staffMember.id,
+          actingStaffDisplayName: acting?.staffMember.displayName,
+          actingStaffToken: widget.actingStaffToken,
+          execute: (idempotencyKey) => widget.transport.updateKitchenReadiness(
+            token: widget.authToken,
+            orderId: detail.order.id,
+            actingStaffToken: widget.actingStaffToken,
+            request: request,
+            idempotencyKey: idempotencyKey,
+          ),
+        );
+      } else {
+        final updated = await widget.transport.updateKitchenReadiness(
+          token: widget.authToken,
+          orderId: detail.order.id,
+          actingStaffToken: widget.actingStaffToken,
+          request: request,
+        );
+        result = OfflineMutationResult<CateringOrderDetail>.synced(updated);
+      }
       if (!mounted) return;
+      if (result.isQueued) {
+        setState(() => _busyKeys.remove(busyKey));
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          const SnackBar(
+            content: Text('Saved offline — queued for sync.'),
+          ),
+        );
+        return;
+      }
+      final updated = result.value!;
       setState(() {
         _busyKeys.remove(busyKey);
         final next = _orders

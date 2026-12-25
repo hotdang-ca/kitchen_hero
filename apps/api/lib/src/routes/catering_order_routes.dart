@@ -5,6 +5,7 @@ import 'package:kitchen_hero_api/src/auth/auth_middleware.dart';
 import 'package:kitchen_hero_api/src/catering/catering_order_exceptions.dart';
 import 'package:kitchen_hero_api/src/catering/catering_order_service.dart';
 import 'package:kitchen_hero_api/src/http/api_responses.dart';
+import 'package:kitchen_hero_api/src/http/idempotency_service.dart';
 import 'package:kitchen_hero_api/src/server/api_dependencies.dart';
 import 'package:kitchen_hero_shared/kitchen_hero_shared.dart';
 
@@ -131,15 +132,23 @@ Future<Response> _handleResolvePackItem(
       final body = await readJsonObjectBody(authenticatedContext);
       if (body.error != null) return body.error!;
 
-      final request = _parseResolvePackItemRequest(body.json!);
-      final dependencies = authenticatedContext.read<ApiDependencies>();
-      final updated = await dependencies.cateringOrderService.resolvePackItem(
-        attribution: attribution,
-        orderId: orderId,
-        packItemId: packItemId,
-        request: request,
+      return withIdempotency(
+        authenticatedContext,
+        principalScope: IdempotencyService.scopeForAttribution(attribution),
+        payload: body.json,
+        action: () async {
+          final request = _parseResolvePackItemRequest(body.json!);
+          final dependencies = authenticatedContext.read<ApiDependencies>();
+          final updated =
+              await dependencies.cateringOrderService.resolvePackItem(
+            attribution: attribution,
+            orderId: orderId,
+            packItemId: packItemId,
+            request: request,
+          );
+          return Response.json(body: updated.toJson());
+        },
       );
-      return Response.json(body: updated.toJson());
     },
   );
 }
@@ -231,14 +240,22 @@ Future<Response> handleMarkCateringOrderPacked(
       final body = await readJsonObjectBody(authenticatedContext);
       if (body.error != null) return body.error!;
 
-      final request = _parseMarkOrderPackedRequest(body.json!);
-      final dependencies = authenticatedContext.read<ApiDependencies>();
-      final updated = await dependencies.cateringOrderService.markOrderPacked(
-        attribution: attribution,
-        orderId: orderId,
-        request: request,
+      return withIdempotency(
+        authenticatedContext,
+        principalScope: IdempotencyService.scopeForAttribution(attribution),
+        payload: body.json,
+        action: () async {
+          final request = _parseMarkOrderPackedRequest(body.json!);
+          final dependencies = authenticatedContext.read<ApiDependencies>();
+          final updated =
+              await dependencies.cateringOrderService.markOrderPacked(
+            attribution: attribution,
+            orderId: orderId,
+            request: request,
+          );
+          return Response.json(body: updated.toJson());
+        },
       );
-      return Response.json(body: updated.toJson());
     },
   );
 }
@@ -256,15 +273,22 @@ Future<Response> handleRecordClientPickup(
       final body = await readJsonObjectBody(authenticatedContext);
       if (body.error != null) return body.error!;
 
-      final request = _parseRecordClientPickupRequest(body.json!);
-      final dependencies = authenticatedContext.read<ApiDependencies>();
-      final updated =
-          await dependencies.cateringOrderService.recordClientPickup(
-        attribution: attribution,
-        orderId: orderId,
-        request: request,
+      return withIdempotency(
+        authenticatedContext,
+        principalScope: IdempotencyService.scopeForAttribution(attribution),
+        payload: body.json,
+        action: () async {
+          final request = _parseRecordClientPickupRequest(body.json!);
+          final dependencies = authenticatedContext.read<ApiDependencies>();
+          final updated =
+              await dependencies.cateringOrderService.recordClientPickup(
+            attribution: attribution,
+            orderId: orderId,
+            request: request,
+          );
+          return Response.json(body: updated.toJson());
+        },
       );
-      return Response.json(body: updated.toJson());
     },
   );
 }
@@ -280,14 +304,21 @@ Future<Response> handleAcknowledgeRemovedPackItem(
   return withActingStaff(
     context,
     (authenticatedContext, attribution) async {
-      final dependencies = authenticatedContext.read<ApiDependencies>();
-      final updated =
-          await dependencies.cateringOrderService.acknowledgeRemovedPackItem(
-        attribution: attribution,
-        orderId: orderId,
-        packItemId: packItemId,
+      return withIdempotency(
+        authenticatedContext,
+        principalScope: IdempotencyService.scopeForAttribution(attribution),
+        payload: null,
+        action: () async {
+          final dependencies = authenticatedContext.read<ApiDependencies>();
+          final updated = await dependencies.cateringOrderService
+              .acknowledgeRemovedPackItem(
+            attribution: attribution,
+            orderId: orderId,
+            packItemId: packItemId,
+          );
+          return Response.json(body: updated.toJson());
+        },
       );
-      return Response.json(body: updated.toJson());
     },
   );
 }
@@ -305,15 +336,22 @@ Future<Response> handleUpdateKitchenReadiness(
       final body = await readJsonObjectBody(authenticatedContext);
       if (body.error != null) return body.error!;
 
-      final request = _parseUpdateKitchenReadinessRequest(body.json!);
-      final dependencies = authenticatedContext.read<ApiDependencies>();
-      final updated =
-          await dependencies.cateringOrderService.updateKitchenReadiness(
-        attribution: attribution,
-        orderId: orderId,
-        request: request,
+      return withIdempotency(
+        authenticatedContext,
+        principalScope: IdempotencyService.scopeForAttribution(attribution),
+        payload: body.json,
+        action: () async {
+          final request = _parseUpdateKitchenReadinessRequest(body.json!);
+          final dependencies = authenticatedContext.read<ApiDependencies>();
+          final updated =
+              await dependencies.cateringOrderService.updateKitchenReadiness(
+            attribution: attribution,
+            orderId: orderId,
+            request: request,
+          );
+          return Response.json(body: updated.toJson());
+        },
       );
-      return Response.json(body: updated.toJson());
     },
   );
 }

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:dart_frog/dart_frog.dart';
 import 'package:kitchen_hero_api/src/auth/auth_middleware.dart';
 import 'package:kitchen_hero_api/src/http/api_responses.dart';
+import 'package:kitchen_hero_api/src/http/idempotency_service.dart';
 import 'package:kitchen_hero_api/src/server/api_dependencies.dart';
 import 'package:kitchen_hero_api/src/trips/trip_exceptions.dart';
 import 'package:kitchen_hero_api/src/trips/trip_service.dart';
@@ -120,15 +121,22 @@ Future<Response> handleStartDeliveryTrip(RequestContext context) async {
       final body = await readJsonObjectBody(authenticatedContext);
       if (body.error != null) return body.error!;
 
-      final request = _parseStartDeliveryTripRequest(body.json!);
-      final dependencies = authenticatedContext.read<ApiDependencies>();
-      final started = await dependencies.tripService.startDeliveryTrip(
-        driverStaffMemberId: principal.staffMember.id,
-        request: request,
-      );
-      return Response.json(
-        statusCode: HttpStatus.created,
-        body: started.toJson(),
+      return withIdempotency(
+        authenticatedContext,
+        principalScope: IdempotencyService.scopeForIndividual(principal),
+        payload: body.json,
+        action: () async {
+          final request = _parseStartDeliveryTripRequest(body.json!);
+          final dependencies = authenticatedContext.read<ApiDependencies>();
+          final started = await dependencies.tripService.startDeliveryTrip(
+            driverStaffMemberId: principal.staffMember.id,
+            request: request,
+          );
+          return Response.json(
+            statusCode: HttpStatus.created,
+            body: started.toJson(),
+          );
+        },
       );
     },
   );
@@ -148,14 +156,21 @@ Future<Response> handleStartAssignedTrip(
       final body = await readJsonObjectBody(authenticatedContext);
       if (body.error != null) return body.error!;
 
-      final request = _parseStartAssignedTripRequest(body.json!);
-      final dependencies = authenticatedContext.read<ApiDependencies>();
-      final started = await dependencies.tripService.startAssignedTrip(
-        driverStaffMemberId: principal.staffMember.id,
-        tripId: tripId,
-        request: request,
+      return withIdempotency(
+        authenticatedContext,
+        principalScope: IdempotencyService.scopeForIndividual(principal),
+        payload: body.json,
+        action: () async {
+          final request = _parseStartAssignedTripRequest(body.json!);
+          final dependencies = authenticatedContext.read<ApiDependencies>();
+          final started = await dependencies.tripService.startAssignedTrip(
+            driverStaffMemberId: principal.staffMember.id,
+            tripId: tripId,
+            request: request,
+          );
+          return Response.json(body: started.toJson());
+        },
       );
-      return Response.json(body: started.toJson());
     },
   );
 }
@@ -175,15 +190,22 @@ Future<Response> handleUpdateTripStop(
       final body = await readJsonObjectBody(authenticatedContext);
       if (body.error != null) return body.error!;
 
-      final request = _parseUpdateTripStopRequest(body.json!);
-      final dependencies = authenticatedContext.read<ApiDependencies>();
-      final updated = await dependencies.tripService.updateTripStop(
-        driverStaffMemberId: principal.staffMember.id,
-        tripId: tripId,
-        stopId: stopId,
-        request: request,
+      return withIdempotency(
+        authenticatedContext,
+        principalScope: IdempotencyService.scopeForIndividual(principal),
+        payload: body.json,
+        action: () async {
+          final request = _parseUpdateTripStopRequest(body.json!);
+          final dependencies = authenticatedContext.read<ApiDependencies>();
+          final updated = await dependencies.tripService.updateTripStop(
+            driverStaffMemberId: principal.staffMember.id,
+            tripId: tripId,
+            stopId: stopId,
+            request: request,
+          );
+          return Response.json(body: updated.toJson());
+        },
       );
-      return Response.json(body: updated.toJson());
     },
   );
 }
@@ -199,15 +221,22 @@ Future<Response> handleStartNonDeliveryTrip(RequestContext context) async {
       final body = await readJsonObjectBody(authenticatedContext);
       if (body.error != null) return body.error!;
 
-      final request = _parseStartNonDeliveryTripRequest(body.json!);
-      final dependencies = authenticatedContext.read<ApiDependencies>();
-      final started = await dependencies.tripService.startNonDeliveryTrip(
-        driverStaffMemberId: principal.staffMember.id,
-        request: request,
-      );
-      return Response.json(
-        statusCode: HttpStatus.created,
-        body: started.toJson(),
+      return withIdempotency(
+        authenticatedContext,
+        principalScope: IdempotencyService.scopeForIndividual(principal),
+        payload: body.json,
+        action: () async {
+          final request = _parseStartNonDeliveryTripRequest(body.json!);
+          final dependencies = authenticatedContext.read<ApiDependencies>();
+          final started = await dependencies.tripService.startNonDeliveryTrip(
+            driverStaffMemberId: principal.staffMember.id,
+            request: request,
+          );
+          return Response.json(
+            statusCode: HttpStatus.created,
+            body: started.toJson(),
+          );
+        },
       );
     },
   );
@@ -227,14 +256,21 @@ Future<Response> handleParkTrip(
       final body = await readJsonObjectBody(authenticatedContext);
       if (body.error != null) return body.error!;
 
-      final request = _parseParkTripRequest(body.json!);
-      final dependencies = authenticatedContext.read<ApiDependencies>();
-      final parked = await dependencies.tripService.parkTrip(
-        driverStaffMemberId: principal.staffMember.id,
-        tripId: tripId,
-        request: request,
+      return withIdempotency(
+        authenticatedContext,
+        principalScope: IdempotencyService.scopeForIndividual(principal),
+        payload: body.json,
+        action: () async {
+          final request = _parseParkTripRequest(body.json!);
+          final dependencies = authenticatedContext.read<ApiDependencies>();
+          final parked = await dependencies.tripService.parkTrip(
+            driverStaffMemberId: principal.staffMember.id,
+            tripId: tripId,
+            request: request,
+          );
+          return Response.json(body: parked.toJson());
+        },
       );
-      return Response.json(body: parked.toJson());
     },
   );
 }

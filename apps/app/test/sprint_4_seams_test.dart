@@ -130,7 +130,7 @@ void main() {
           (defaultChime as AssetChimePlayer).assetPath,
           'audio/alert_chime.wav',
         );
-        expect(await defaultStore.readEntries(), isEmpty);
+        expect(defaultStore, isA<SharedPreferencesOfflineQueueStore>());
       },
     );
 

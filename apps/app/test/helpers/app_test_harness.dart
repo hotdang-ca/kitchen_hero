@@ -39,7 +39,17 @@ export 'package:kitchen_hero_app/src/history/csv_file_saver.dart'
         PlatformCsvFileSaver,
         RecordingCsvFileSaver;
 export 'package:kitchen_hero_app/src/offline/offline_queue_store.dart'
-    show InMemoryOfflineQueueStore, OfflineQueueStore, OfflineQueueStoreScope;
+    show
+        InMemoryOfflineQueueStore,
+        OfflineQueueStore,
+        OfflineQueueStoreScope,
+        SharedPreferencesOfflineQueueStore;
+export 'package:kitchen_hero_app/src/offline/offline_write_queue_controller.dart'
+    show
+        OfflineMutationResult,
+        OfflineQueueSyncedEvent,
+        OfflineWriteQueueController,
+        OfflineWriteQueueScope;
 export 'package:kitchen_hero_app/src/shell/manager_admin_tab.dart'
     show ManagerAdminTab;
 

@@ -12,6 +12,7 @@ export 'src/contracts/health_contracts.dart';
 export 'src/contracts/history_contracts.dart';
 export 'src/contracts/media_contracts.dart';
 export 'src/contracts/menu_catalog_contracts.dart';
+export 'src/contracts/offline_queue_contracts.dart';
 export 'src/contracts/operations_dashboard_contracts.dart';
 export 'src/contracts/realtime_contracts.dart';
 export 'src/contracts/staff_contracts.dart';

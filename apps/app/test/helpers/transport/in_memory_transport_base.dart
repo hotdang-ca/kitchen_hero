@@ -251,11 +251,20 @@ abstract class _InMemoryTransportBase implements KitchenHeroTransport {
   bool respondToRealtimePings = true;
   int realtimeConnectCount = 0;
   final List<String> recordedIdempotencyKeys = <String>[];
+  ApiException? Function(String? idempotencyKey)?
+      operationalMutationInterceptor;
 
   void _recordIdempotencyKey(String? idempotencyKey) {
     final trimmed = idempotencyKey?.trim();
     if (trimmed != null && trimmed.isNotEmpty) {
       recordedIdempotencyKeys.add(trimmed);
+    }
+    final interceptor = operationalMutationInterceptor;
+    if (interceptor != null) {
+      final failure = interceptor(trimmed);
+      if (failure != null) {
+        throw failure;
+      }
     }
   }
 

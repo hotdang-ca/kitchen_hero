@@ -4,6 +4,7 @@ import 'package:dart_frog/dart_frog.dart';
 import 'package:kitchen_hero_api/src/auth/auth_middleware.dart';
 import 'package:kitchen_hero_api/src/checklists/checklist_exceptions.dart';
 import 'package:kitchen_hero_api/src/http/api_responses.dart';
+import 'package:kitchen_hero_api/src/http/idempotency_service.dart';
 import 'package:kitchen_hero_api/src/server/api_dependencies.dart';
 import 'package:kitchen_hero_shared/kitchen_hero_shared.dart';
 
@@ -123,15 +124,22 @@ Future<Response> handleChecklistRunItemById(
       final body = await readJsonObjectBody(authenticatedContext);
       if (body.error != null) return body.error!;
 
-      final request = _parseUpdateRunItemPayload(body.json!);
-      final dependencies = authenticatedContext.read<ApiDependencies>();
-      final detail = await dependencies.checklistRunService.updateRunItem(
-        attribution: attribution,
-        runId: runId,
-        itemId: itemId,
-        request: request,
+      return withIdempotency(
+        authenticatedContext,
+        principalScope: IdempotencyService.scopeForAttribution(attribution),
+        payload: body.json,
+        action: () async {
+          final request = _parseUpdateRunItemPayload(body.json!);
+          final dependencies = authenticatedContext.read<ApiDependencies>();
+          final detail = await dependencies.checklistRunService.updateRunItem(
+            attribution: attribution,
+            runId: runId,
+            itemId: itemId,
+            request: request,
+          );
+          return Response.json(body: detail.toJson());
+        },
       );
-      return Response.json(body: detail.toJson());
     },
   );
 }

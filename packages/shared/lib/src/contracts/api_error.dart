@@ -59,6 +59,7 @@ abstract final class ApiErrorCodes {
   static const String forceCloseNoteRequired = 'force_close_note_required';
   static const String stopDispositionRequired = 'stop_disposition_required';
   static const String exportRowLimitExceeded = 'export_row_limit_exceeded';
+  static const String idempotencyKeyConflict = 'idempotency_key_conflict';
   static const String conflict = 'conflict';
   static const String serviceUnavailable = 'service_unavailable';
   static const String notFound = 'not_found';

@@ -1,4 +1,5 @@
 import 'package:kitchen_hero_app/src/media/media_upload_preview_card.dart';
+import 'package:kitchen_hero_app/src/offline/offline_write_queue_controller.dart';
 import 'package:kitchen_hero_shared/kitchen_hero_shared.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -287,12 +288,37 @@ class _StartNonDeliveryTripDialogState
     });
 
     try {
-      final started = await widget.transport.startNonDeliveryTrip(
-        accessToken: widget.accessToken,
-        request: request,
-      );
+      final queue = OfflineWriteQueueScope.maybeOf(context);
+      final OfflineMutationResult<Trip> result;
+      if (queue != null) {
+        result = await queue.executeOrQueue<Trip>(
+          operationType: OfflineMutationOperationType.startNonDeliveryTrip,
+          endpoint: 'POST $tripNonDeliveryPath',
+          payload: <String, Object?>{'request': request.toJson()},
+          summary: 'Start ${request.purpose.displayName} Trip '
+              '(${request.startOdometer} km)',
+          execute: (idempotencyKey) => widget.transport.startNonDeliveryTrip(
+            accessToken: widget.accessToken,
+            request: request,
+            idempotencyKey: idempotencyKey,
+          ),
+        );
+      } else {
+        final started = await widget.transport.startNonDeliveryTrip(
+          accessToken: widget.accessToken,
+          request: request,
+        );
+        result = OfflineMutationResult<Trip>.synced(started);
+      }
       if (!mounted) return;
-      Navigator.of(context).pop((trip: started, lockedOutMessage: null));
+      if (result.isQueued) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          const SnackBar(content: Text('Saved offline — queued for sync.')),
+        );
+        Navigator.of(context).pop((trip: null, lockedOutMessage: null));
+        return;
+      }
+      Navigator.of(context).pop((trip: result.value, lockedOutMessage: null));
     } on ApiException catch (error) {
       if (!mounted) return;
       if (error.error.code == ApiErrorCodes.vehicleUnsafeLockout) {
@@ -562,16 +588,47 @@ class _ParkTripDialogState extends State<ParkTripDialog> {
     });
 
     try {
-      final parked = await widget.transport.parkTrip(
-        accessToken: widget.accessToken,
-        tripId: widget.trip.id,
-        request: ParkTripRequest(
-          endOdometer: parsedOdometer,
-          conditionCheck: conditionCheck,
-        ),
+      final request = ParkTripRequest(
+        endOdometer: parsedOdometer,
+        conditionCheck: conditionCheck,
       );
+      final queue = OfflineWriteQueueScope.maybeOf(context);
+      final OfflineMutationResult<Trip> result;
+      if (queue != null) {
+        result = await queue.executeOrQueue<Trip>(
+          operationType: OfflineMutationOperationType.parkTrip,
+          endpoint: 'POST ${tripParkPath(widget.trip.id)}',
+          payload: <String, Object?>{
+            'tripId': widget.trip.id,
+            'request': request.toJson(),
+          },
+          summary: 'Park ${widget.trip.vehicleName} ($parsedOdometer km)',
+          execute: (idempotencyKey) => widget.transport.parkTrip(
+            accessToken: widget.accessToken,
+            tripId: widget.trip.id,
+            request: request,
+            idempotencyKey: idempotencyKey,
+          ),
+        );
+      } else {
+        final parked = await widget.transport.parkTrip(
+          accessToken: widget.accessToken,
+          tripId: widget.trip.id,
+          request: request,
+        );
+        result = OfflineMutationResult<Trip>.synced(parked);
+      }
       if (!mounted) return;
-      Navigator.of(context).pop(parked);
+      if (result.isQueued) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          const SnackBar(
+            content: Text('Park submission saved offline — queued for sync.'),
+          ),
+        );
+        Navigator.of(context).pop();
+        return;
+      }
+      Navigator.of(context).pop(result.value);
     } on ApiException catch (error) {
       if (!mounted) return;
       setState(() {

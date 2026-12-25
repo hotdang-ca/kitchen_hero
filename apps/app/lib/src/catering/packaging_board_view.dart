@@ -3,7 +3,9 @@ import 'dart:async';
 import 'package:kitchen_hero_app/src/catering/add_ad_hoc_pack_item_dialog.dart';
 import 'package:kitchen_hero_app/src/catering/client_pickup_dialog.dart';
 import 'package:kitchen_hero_app/src/checklists/checklist_time_formatting.dart';
+import 'package:kitchen_hero_app/src/offline/offline_write_queue_controller.dart';
 import 'package:kitchen_hero_app/src/realtime/realtime_connection_controller.dart';
+import 'package:kitchen_hero_app/src/stations/station_acting_controller.dart';
 import 'package:kitchen_hero_app/src/widgets/tablet_controls.dart';
 import 'package:kitchen_hero_shared/kitchen_hero_shared.dart';
 import 'package:material_ui/material_ui.dart';
@@ -55,6 +57,8 @@ class _PackagingBoardViewState extends State<PackagingBoardView> {
 
   RealtimeConnectionController? _realtimeController;
   StreamSubscription<RealtimeEventEnvelope>? _realtimeSubscription;
+  OfflineWriteQueueController? _offlineQueueController;
+  StreamSubscription<OfflineQueueSyncedEvent>? _offlineSyncedSubscription;
 
   @override
   void initState() {
@@ -74,6 +78,32 @@ class _PackagingBoardViewState extends State<PackagingBoardView> {
         _realtimeSubscription = nextController.events.listen(_handleEvent);
       }
     }
+    final nextQueue = OfflineWriteQueueScope.maybeOf(context);
+    if (!identical(nextQueue, _offlineQueueController)) {
+      unawaited(_offlineSyncedSubscription?.cancel());
+      _offlineSyncedSubscription = null;
+      _offlineQueueController = nextQueue;
+      if (nextQueue != null) {
+        _offlineSyncedSubscription = nextQueue.syncedEvents.listen((event) {
+          if (!mounted) return;
+          switch (event.entry.operationType) {
+            case OfflineMutationOperationType.resolvePackItem:
+            case OfflineMutationOperationType.acknowledgeRemovedPackItem:
+            case OfflineMutationOperationType.markOrderPacked:
+            case OfflineMutationOperationType.recordClientPickup:
+              unawaited(_loadBoard(showSpinner: false));
+            case OfflineMutationOperationType.updateChecklistRunItem:
+            case OfflineMutationOperationType.updateKitchenReadiness:
+            case OfflineMutationOperationType.startDeliveryTrip:
+            case OfflineMutationOperationType.startAssignedTrip:
+            case OfflineMutationOperationType.updateTripStop:
+            case OfflineMutationOperationType.startNonDeliveryTrip:
+            case OfflineMutationOperationType.parkTrip:
+              break;
+          }
+        });
+      }
+    }
   }
 
   @override
@@ -89,6 +119,8 @@ class _PackagingBoardViewState extends State<PackagingBoardView> {
   void dispose() {
     unawaited(_realtimeSubscription?.cancel());
     _realtimeSubscription = null;
+    unawaited(_offlineSyncedSubscription?.cancel());
+    _offlineSyncedSubscription = null;
     super.dispose();
   }
 
@@ -190,17 +222,54 @@ class _PackagingBoardViewState extends State<PackagingBoardView> {
     });
 
     try {
-      final updated = await widget.transport.resolvePackItem(
-        token: widget.authToken,
-        orderId: detail.order.id,
-        packItemId: item.id,
-        actingStaffToken: widget.actingStaffToken,
-        request: const ResolvePackItemRequest(status: PackItemStatus.packed),
-      );
+      const request = ResolvePackItemRequest(status: PackItemStatus.packed);
+      final queue = OfflineWriteQueueScope.maybeOf(context);
+      final acting = StationActingScope.maybeOf(context)?.actingSession;
+      final OfflineMutationResult<CateringOrderDetail> result;
+      if (queue != null) {
+        result = await queue.executeOrQueue<CateringOrderDetail>(
+          operationType: OfflineMutationOperationType.resolvePackItem,
+          endpoint:
+              'PATCH ${cateringOrderPackItemPath(detail.order.id, item.id)}',
+          payload: <String, Object?>{
+            'orderId': detail.order.id,
+            'packItemId': item.id,
+            'request': request.toJson(),
+          },
+          summary: 'Pack "${item.componentName}" (${detail.order.orderNumber})',
+          actingStaffId: acting?.staffMember.id,
+          actingStaffDisplayName: acting?.staffMember.displayName,
+          actingStaffToken: widget.actingStaffToken,
+          execute: (idempotencyKey) => widget.transport.resolvePackItem(
+            token: widget.authToken,
+            orderId: detail.order.id,
+            packItemId: item.id,
+            actingStaffToken: widget.actingStaffToken,
+            request: request,
+            idempotencyKey: idempotencyKey,
+          ),
+        );
+      } else {
+        final updated = await widget.transport.resolvePackItem(
+          token: widget.authToken,
+          orderId: detail.order.id,
+          packItemId: item.id,
+          actingStaffToken: widget.actingStaffToken,
+          request: request,
+        );
+        result = OfflineMutationResult<CateringOrderDetail>.synced(updated);
+      }
       if (!mounted) return;
+      if (result.isQueued) {
+        setState(() => _busyItemIds.remove(item.id));
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          const SnackBar(content: Text('Saved offline — queued for sync.')),
+        );
+        return;
+      }
       setState(() {
         _busyItemIds.remove(item.id);
-        _replaceOrderDetail(updated);
+        _replaceOrderDetail(result.value!);
       });
     } on ApiException catch (error) {
       if (!mounted) return;
@@ -238,17 +307,54 @@ class _PackagingBoardViewState extends State<PackagingBoardView> {
     });
 
     try {
-      final updated = await widget.transport.resolvePackItem(
-        token: widget.authToken,
-        orderId: detail.order.id,
-        packItemId: item.id,
-        actingStaffToken: widget.actingStaffToken,
-        request: request,
-      );
+      final queue = OfflineWriteQueueScope.maybeOf(context);
+      final acting = StationActingScope.maybeOf(context)?.actingSession;
+      final OfflineMutationResult<CateringOrderDetail> result;
+      if (queue != null) {
+        result = await queue.executeOrQueue<CateringOrderDetail>(
+          operationType: OfflineMutationOperationType.resolvePackItem,
+          endpoint:
+              'PATCH ${cateringOrderPackItemPath(detail.order.id, item.id)}',
+          payload: <String, Object?>{
+            'orderId': detail.order.id,
+            'packItemId': item.id,
+            'request': request.toJson(),
+          },
+          summary:
+              'Variance (${request.status.wireValue}) "${item.componentName}"',
+          actingStaffId: acting?.staffMember.id,
+          actingStaffDisplayName: acting?.staffMember.displayName,
+          actingStaffToken: widget.actingStaffToken,
+          execute: (idempotencyKey) => widget.transport.resolvePackItem(
+            token: widget.authToken,
+            orderId: detail.order.id,
+            packItemId: item.id,
+            actingStaffToken: widget.actingStaffToken,
+            request: request,
+            idempotencyKey: idempotencyKey,
+          ),
+        );
+      } else {
+        final updated = await widget.transport.resolvePackItem(
+          token: widget.authToken,
+          orderId: detail.order.id,
+          packItemId: item.id,
+          actingStaffToken: widget.actingStaffToken,
+          request: request,
+        );
+        result = OfflineMutationResult<CateringOrderDetail>.synced(updated);
+      }
       if (!mounted) return;
+      if (result.isQueued) {
+        setState(() => _busyItemIds.remove(item.id));
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          const SnackBar(content: Text('Saved offline — queued for sync.')),
+        );
+        return;
+      }
       setState(() {
         _busyItemIds.remove(item.id);
-        _replaceOrderDetail(updated);
+        _replaceOrderDetail(result.value!);
       });
     } on ApiException catch (error) {
       if (!mounted) return;
@@ -277,16 +383,54 @@ class _PackagingBoardViewState extends State<PackagingBoardView> {
     });
 
     try {
-      final updated = await widget.transport.acknowledgeRemovedPackItem(
-        token: widget.authToken,
-        orderId: detail.order.id,
-        packItemId: item.id,
-        actingStaffToken: widget.actingStaffToken,
-      );
+      final queue = OfflineWriteQueueScope.maybeOf(context);
+      final acting = StationActingScope.maybeOf(context)?.actingSession;
+      final OfflineMutationResult<CateringOrderDetail> result;
+      if (queue != null) {
+        result = await queue.executeOrQueue<CateringOrderDetail>(
+          operationType:
+              OfflineMutationOperationType.acknowledgeRemovedPackItem,
+          endpoint: 'POST ${cateringOrderPackItemAcknowledgeRemovalPath(
+            detail.order.id,
+            item.id,
+          )}',
+          payload: <String, Object?>{
+            'orderId': detail.order.id,
+            'packItemId': item.id,
+          },
+          summary: 'Acknowledge removed "${item.componentName}"',
+          actingStaffId: acting?.staffMember.id,
+          actingStaffDisplayName: acting?.staffMember.displayName,
+          actingStaffToken: widget.actingStaffToken,
+          execute: (idempotencyKey) =>
+              widget.transport.acknowledgeRemovedPackItem(
+            token: widget.authToken,
+            orderId: detail.order.id,
+            packItemId: item.id,
+            actingStaffToken: widget.actingStaffToken,
+            idempotencyKey: idempotencyKey,
+          ),
+        );
+      } else {
+        final updated = await widget.transport.acknowledgeRemovedPackItem(
+          token: widget.authToken,
+          orderId: detail.order.id,
+          packItemId: item.id,
+          actingStaffToken: widget.actingStaffToken,
+        );
+        result = OfflineMutationResult<CateringOrderDetail>.synced(updated);
+      }
       if (!mounted) return;
+      if (result.isQueued) {
+        setState(() => _busyItemIds.remove(item.id));
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          const SnackBar(content: Text('Saved offline — queued for sync.')),
+        );
+        return;
+      }
       setState(() {
         _busyItemIds.remove(item.id);
-        _replaceOrderDetail(updated);
+        _replaceOrderDetail(result.value!);
       });
     } on ApiException catch (error) {
       if (!mounted) return;
@@ -362,16 +506,50 @@ class _PackagingBoardViewState extends State<PackagingBoardView> {
     });
 
     try {
-      final updated = await widget.transport.markOrderPacked(
-        token: widget.authToken,
-        orderId: detail.order.id,
-        actingStaffToken: widget.actingStaffToken,
-        request: request,
-      );
+      final queue = OfflineWriteQueueScope.maybeOf(context);
+      final acting = StationActingScope.maybeOf(context)?.actingSession;
+      final OfflineMutationResult<CateringOrderDetail> result;
+      if (queue != null) {
+        result = await queue.executeOrQueue<CateringOrderDetail>(
+          operationType: OfflineMutationOperationType.markOrderPacked,
+          endpoint: 'POST ${cateringOrderPackPath(detail.order.id)}',
+          payload: <String, Object?>{
+            'orderId': detail.order.id,
+            'request': request.toJson(),
+          },
+          summary: 'Mark ${detail.order.orderNumber} Packed '
+              '(${request.containerCount} containers)',
+          actingStaffId: acting?.staffMember.id,
+          actingStaffDisplayName: acting?.staffMember.displayName,
+          actingStaffToken: widget.actingStaffToken,
+          execute: (idempotencyKey) => widget.transport.markOrderPacked(
+            token: widget.authToken,
+            orderId: detail.order.id,
+            actingStaffToken: widget.actingStaffToken,
+            request: request,
+            idempotencyKey: idempotencyKey,
+          ),
+        );
+      } else {
+        final updated = await widget.transport.markOrderPacked(
+          token: widget.authToken,
+          orderId: detail.order.id,
+          actingStaffToken: widget.actingStaffToken,
+          request: request,
+        );
+        result = OfflineMutationResult<CateringOrderDetail>.synced(updated);
+      }
       if (!mounted) return;
+      if (result.isQueued) {
+        setState(() => _busyOrderIds.remove(detail.order.id));
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          const SnackBar(content: Text('Saved offline — queued for sync.')),
+        );
+        return;
+      }
       setState(() {
         _busyOrderIds.remove(detail.order.id);
-        _replaceOrderDetail(updated);
+        _replaceOrderDetail(result.value!);
       });
     } on ApiException catch (error) {
       if (!mounted) return;
@@ -407,13 +585,46 @@ class _PackagingBoardViewState extends State<PackagingBoardView> {
     });
 
     try {
-      await widget.transport.recordClientPickup(
-        token: widget.authToken,
-        orderId: detail.order.id,
-        actingStaffToken: widget.actingStaffToken,
-        request: request,
-      );
+      final queue = OfflineWriteQueueScope.maybeOf(context);
+      final acting = StationActingScope.maybeOf(context)?.actingSession;
+      final OfflineMutationResult<CateringOrderDetail> result;
+      if (queue != null) {
+        result = await queue.executeOrQueue<CateringOrderDetail>(
+          operationType: OfflineMutationOperationType.recordClientPickup,
+          endpoint: 'POST ${cateringOrderClientPickupPath(detail.order.id)}',
+          payload: <String, Object?>{
+            'orderId': detail.order.id,
+            'request': request.toJson(),
+          },
+          summary: 'Client Pickup ${detail.order.orderNumber}',
+          actingStaffId: acting?.staffMember.id,
+          actingStaffDisplayName: acting?.staffMember.displayName,
+          actingStaffToken: widget.actingStaffToken,
+          execute: (idempotencyKey) => widget.transport.recordClientPickup(
+            token: widget.authToken,
+            orderId: detail.order.id,
+            actingStaffToken: widget.actingStaffToken,
+            request: request,
+            idempotencyKey: idempotencyKey,
+          ),
+        );
+      } else {
+        final updated = await widget.transport.recordClientPickup(
+          token: widget.authToken,
+          orderId: detail.order.id,
+          actingStaffToken: widget.actingStaffToken,
+          request: request,
+        );
+        result = OfflineMutationResult<CateringOrderDetail>.synced(updated);
+      }
       if (!mounted) return;
+      if (result.isQueued) {
+        setState(() => _busyOrderIds.remove(detail.order.id));
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          const SnackBar(content: Text('Saved offline — queued for sync.')),
+        );
+        return;
+      }
       setState(() {
         _busyOrderIds.remove(detail.order.id);
         _orders = _orders

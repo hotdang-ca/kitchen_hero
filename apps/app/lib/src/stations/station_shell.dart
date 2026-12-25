@@ -6,6 +6,8 @@ import 'package:kitchen_hero_app/src/catering/kitchen_catering_queue_view.dart';
 import 'package:kitchen_hero_app/src/catering/packaging_board_view.dart';
 import 'package:kitchen_hero_app/src/checklists/checklists_board_view.dart';
 import 'package:kitchen_hero_app/src/media/media_upload_preview_card.dart';
+import 'package:kitchen_hero_app/src/offline/offline_sync_status_indicator.dart';
+import 'package:kitchen_hero_app/src/offline/offline_write_queue_controller.dart';
 import 'package:kitchen_hero_app/src/realtime/connection_status_indicator.dart';
 import 'package:kitchen_hero_app/src/stations/station_acting_controller.dart';
 import 'package:kitchen_hero_app/src/stations/station_pin_pad.dart';
@@ -209,6 +211,15 @@ class _StationShellState extends State<StationShell>
       if (!mounted) return;
       setState(_resetPinEntryState);
       _actingController.startActingSession(actingSession);
+      final queue = OfflineWriteQueueScope.maybeOf(context);
+      if (queue != null) {
+        unawaited(
+          queue.registerStationActingToken(
+            staffMemberId: selected.id,
+            actingToken: actingSession.actingToken,
+          ),
+        );
+      }
     } on ApiException catch (error) {
       if (!mounted) return;
       if (_isTerminalStationError(error.error.code)) {
@@ -407,6 +418,7 @@ class _StationShellState extends State<StationShell>
               body: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: <Widget>[
+                  const OfflineSyncStatusBanner(gloveFriendly: true),
                   const InAppAlertBannerStack(gloveFriendly: true),
                   Expanded(
                     child: actingSession != null
