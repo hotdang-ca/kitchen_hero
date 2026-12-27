@@ -1,20 +1,8 @@
-import 'dart:convert';
-import 'dart:typed_data';
-
 import 'package:kitchen_hero_app/src/media/media_upload_preview_card.dart';
+import 'package:kitchen_hero_app/src/media/media_upload_status_widgets.dart';
+import 'package:kitchen_hero_app/src/media/platform_media_picker.dart';
 import 'package:kitchen_hero_shared/kitchen_hero_shared.dart';
 import 'package:material_ui/material_ui.dart';
-
-final Uint8List _defaultSamplePdfBytes = Uint8List.fromList(
-  utf8.encode('%PDF-1.4\n1 0 obj\n<<>>\nendobj'),
-);
-
-Future<MediaUploadRequest?> _defaultSamplePdfPicker() async {
-  return MediaUploadRequest(
-    bytes: _defaultSamplePdfBytes,
-    contentType: MediaContentType.pdf,
-  );
-}
 
 /// Formats a UTC [DateTime] as `YYYY-MM-DD HH:MM` for editable form inputs.
 String formatOrderDateTimeInput(DateTime dt) {
@@ -87,7 +75,10 @@ class _CateringOrderFormDialogState extends State<CateringOrderFormDialog> {
 
   String? _existingInvoicePdfMediaId;
   MediaObjectSummary? _attachedPdf;
+  MediaUploadRequest? _lastFailedPdfUpload;
   bool _isUploadingPdf = false;
+  double? _pdfUploadProgress;
+  String? _pdfErrorMessage;
   bool _isSaving = false;
   String? _errorMessage;
 
@@ -211,14 +202,12 @@ class _CateringOrderFormDialogState extends State<CateringOrderFormDialog> {
     });
   }
 
-  Future<void> _handleUploadInvoicePdf() async {
-    final scope = MediaPipelineScope.maybeOf(context);
-    final picker = scope?.mediaPicker ?? _defaultSamplePdfPicker;
-    final selected = await picker();
-    if (selected == null || !mounted) return;
-
+  Future<void> _uploadSelectedInvoicePdf(MediaUploadRequest selected) async {
+    final compressor = MediaPipelineScope.compressorOf(context);
     setState(() {
       _isUploadingPdf = true;
+      _pdfUploadProgress = null;
+      _pdfErrorMessage = null;
       _errorMessage = null;
     });
 
@@ -226,23 +215,50 @@ class _CateringOrderFormDialogState extends State<CateringOrderFormDialog> {
       final uploaded = await widget.transport.uploadMedia(
         token: widget.accessToken,
         request: selected,
+        compressImage: compressor,
+        onProgress: (fraction) {
+          if (!mounted) return;
+          setState(() => _pdfUploadProgress = fraction);
+        },
       );
       if (!mounted) return;
       setState(() {
         _attachedPdf = uploaded;
+        _lastFailedPdfUpload = null;
         _isUploadingPdf = false;
+        _pdfUploadProgress = null;
+        _pdfErrorMessage = null;
       });
-    } on ApiException catch (error) {
+    } on Exception catch (error) {
       if (!mounted) return;
       setState(() {
         _isUploadingPdf = false;
-        _errorMessage = error.error.message;
+        _pdfUploadProgress = null;
+        _lastFailedPdfUpload = selected;
+        _pdfErrorMessage = formatMediaUploadError(
+          error,
+          fallback: 'Unable to upload invoice PDF right now.',
+        );
       });
-    } on Exception {
+    }
+  }
+
+  Future<void> _handleUploadInvoicePdf() async {
+    try {
+      final selected = await MediaPipelineScope.pickMedia(
+        context,
+        kind: MediaPickKind.pdf,
+      );
+      if (selected == null || !mounted) return;
+      await _uploadSelectedInvoicePdf(selected);
+    } on Exception catch (error) {
       if (!mounted) return;
       setState(() {
-        _isUploadingPdf = false;
-        _errorMessage = 'Unable to upload invoice PDF right now.';
+        _lastFailedPdfUpload = null;
+        _pdfErrorMessage = formatMediaUploadError(
+          error,
+          fallback: 'Unable to select invoice PDF right now.',
+        );
       });
     }
   }
@@ -638,6 +654,26 @@ class _CateringOrderFormDialogState extends State<CateringOrderFormDialog> {
                     ),
                 ],
               ),
+              if (_isUploadingPdf) ...<Widget>[
+                const SizedBox(height: 8),
+                MediaUploadProgressBar(
+                  progress: _pdfUploadProgress,
+                  label: 'Uploading PDF',
+                  progressBarKey: const Key('order_invoice_pdf_progress_bar'),
+                  statusTextKey: const Key('order_invoice_pdf_progress_text'),
+                ),
+              ],
+              if (_pdfErrorMessage != null) ...<Widget>[
+                const SizedBox(height: 8),
+                MediaUploadErrorBanner(
+                  bannerKey: const Key('order_invoice_pdf_error'),
+                  retryButtonKey: const Key('order_invoice_pdf_retry_button'),
+                  message: _pdfErrorMessage!,
+                  onRetry: _isUploadingPdf || _lastFailedPdfUpload == null
+                      ? null
+                      : () => _uploadSelectedInvoicePdf(_lastFailedPdfUpload!),
+                ),
+              ],
               const SizedBox(height: 12),
               TextField(
                 key: const Key('order_dietary_tags_field'),

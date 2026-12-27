@@ -11,10 +11,12 @@ resolution: workspace
 dependencies:
   audioplayers: ^6.1.0
   cupertino_icons: ^1.0.8
+  file_picker: ^10.1.2
   flutter:
     sdk: flutter
   flutter_secure_storage: ^9.2.4
   http: ^1.2.2
+  image_picker: ^1.1.2
   kitchen_hero_shared: any
   material_ui: ^1.1.0
   shared_preferences: ^2.5.3

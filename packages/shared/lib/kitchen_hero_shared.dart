@@ -19,6 +19,7 @@ export 'src/contracts/staff_contracts.dart';
 export 'src/contracts/station_contracts.dart';
 export 'src/contracts/trip_contracts.dart';
 export 'src/domain/csv_formatter.dart';
+export 'src/domain/media_image_compressor.dart';
 export 'src/domain/pack_list_differ.dart';
 export 'src/domain/pack_rule_calculator.dart';
 export 'src/domain/trip_validators.dart';

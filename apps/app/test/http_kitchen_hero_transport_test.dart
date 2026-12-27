@@ -1994,5 +1994,70 @@ void main() {
 
       transport.dispose();
     });
+
+    test(
+      'Ticket 06: uploadMedia streams chunks and emits intermediate byte '
+      'progress fractions before completion',
+      () async {
+        final now = DateTime.utc(2026, 12, 27, 12);
+        final payload = Uint8List.fromList(
+          List<int>.generate(40 * 1024, (i) => i % 256),
+        );
+        final summary = MediaObjectSummary(
+          id: 'media-chunked-1',
+          storageKey: 'media/media-chunked-1.jpg',
+          contentType: MediaContentType.jpeg,
+          byteSize: payload.length,
+          staffMemberId: 'staff-1',
+          createdAtUtc: now,
+          downloadUrl: '/api/v1/media/media-chunked-1/content',
+        );
+
+        Uint8List? receivedBytes;
+        String? receivedContentType;
+        final client = MockClient((request) async {
+          receivedBytes = request.bodyBytes;
+          receivedContentType = request.headers['content-type'];
+          return http.Response(
+            jsonEncode(summary.toJson()),
+            HttpStatus.created,
+          );
+        });
+        final transport = HttpKitchenHeroTransport(
+          baseUrl: Uri.parse('http://localhost:8080'),
+          httpClient: client,
+        );
+
+        final progressEvents = <double>[];
+        final result = await transport.uploadMedia(
+          token: 'tok',
+          request: MediaUploadRequest(
+            bytes: payload,
+            contentType: MediaContentType.jpeg,
+          ),
+          onProgress: progressEvents.add,
+        );
+
+        expect(result, equals(summary));
+        expect(receivedBytes, equals(payload));
+        expect(receivedContentType, MediaContentType.jpeg.wireValue);
+        // Must report at least one strictly intermediate progress fraction.
+        expect(
+          progressEvents.any((f) => f > 0.0 && f < 1.0),
+          isTrue,
+          reason: 'Expected intermediate chunk progress in $progressEvents',
+        );
+        expect(progressEvents.last, equals(1.0));
+        // Progress must be monotonically non-decreasing.
+        for (var i = 1; i < progressEvents.length; i++) {
+          expect(
+            progressEvents[i],
+            greaterThanOrEqualTo(progressEvents[i - 1]),
+          );
+        }
+
+        transport.dispose();
+      },
+    );
   });
 }

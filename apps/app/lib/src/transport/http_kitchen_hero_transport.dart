@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
+import 'package:kitchen_hero_app/src/transport/media_upload_sender.dart';
 import 'package:kitchen_hero_app/src/transport/websocket_connector.dart';
 import 'package:kitchen_hero_app/src/transport/websocket_realtime_socket.dart';
 import 'package:kitchen_hero_shared/kitchen_hero_shared.dart';
@@ -337,22 +338,21 @@ class HttpKitchenHeroTransport implements KitchenHeroTransport {
         ? await compressor(request)
         : request;
 
-    onProgress?.call(0);
-    final response = await _executeRaw(
-      method: 'POST',
-      path: mediaUploadPath,
+    final response = await sendMediaUpload(
+      uri: baseUrl.resolve(mediaUploadPath),
       headers: <String, String>{
         'authorization': 'Bearer $token',
         'content-type': prepared.contentType.wireValue,
         if (actingStaffToken != null && actingStaffToken.trim().isNotEmpty)
           actingStaffTokenHeader: actingStaffToken.trim(),
       },
-      body: prepared.bytes,
+      bytes: prepared.bytes,
+      httpClient: _httpClient,
+      timeout: _requestTimeout,
+      useNativeWebXhr: _ownsClient,
+      onProgress: onProgress,
     );
-    final summary =
-        MediaObjectSummary.fromJson(_decodeJsonMapResponse(response));
-    onProgress?.call(1);
-    return summary;
+    return MediaObjectSummary.fromJson(_decodeJsonMapResponse(response));
   }
 
   @override

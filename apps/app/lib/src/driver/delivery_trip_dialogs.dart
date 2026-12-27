@@ -1,5 +1,7 @@
 import 'package:kitchen_hero_app/src/driver/non_delivery_trip_dialogs.dart';
 import 'package:kitchen_hero_app/src/media/media_upload_preview_card.dart';
+import 'package:kitchen_hero_app/src/media/media_upload_status_widgets.dart';
+import 'package:kitchen_hero_app/src/media/platform_media_picker.dart';
 import 'package:kitchen_hero_app/src/offline/offline_write_queue_controller.dart';
 import 'package:kitchen_hero_shared/kitchen_hero_shared.dart';
 import 'package:material_ui/material_ui.dart';
@@ -298,7 +300,10 @@ class _LoadAndDepartTripDialogState extends State<LoadAndDepartTripDialog> {
   final TextEditingController _issueDescriptionController =
       TextEditingController();
   MediaObjectSummary? _attachedPhoto;
+  MediaUploadRequest? _lastFailedPhotoUpload;
   bool _isUploadingPhoto = false;
+  double? _photoUploadProgress;
+  String? _photoErrorMessage;
   bool _isSubmitting = false;
   String? _errorMessage;
 
@@ -366,35 +371,62 @@ class _LoadAndDepartTripDialogState extends State<LoadAndDepartTripDialog> {
     });
   }
 
-  Future<void> _attachPhoto() async {
+  Future<void> _uploadSelectedPhoto(MediaUploadRequest selected) async {
+    final compressor = MediaPipelineScope.compressorOf(context);
     setState(() {
       _isUploadingPhoto = true;
+      _photoUploadProgress = null;
+      _photoErrorMessage = null;
       _errorMessage = null;
     });
     try {
-      final scope = MediaPipelineScope.maybeOf(context);
-      final picker = scope?.mediaPicker ?? defaultSampleMediaPicker;
-      final selected = await picker();
-      if (selected == null) {
-        if (!mounted) return;
-        setState(() => _isUploadingPhoto = false);
-        return;
-      }
       final uploaded = await widget.transport.uploadMedia(
         token: widget.accessToken,
         request: selected,
-        compressImage: scope?.imageCompressor,
+        compressImage: compressor,
+        onProgress: (fraction) {
+          if (!mounted) return;
+          setState(() => _photoUploadProgress = fraction);
+        },
       );
       if (!mounted) return;
       setState(() {
         _attachedPhoto = uploaded;
+        _lastFailedPhotoUpload = null;
         _isUploadingPhoto = false;
+        _photoUploadProgress = null;
+        _photoErrorMessage = null;
       });
-    } on ApiException catch (error) {
+    } on Exception catch (error) {
       if (!mounted) return;
       setState(() {
         _isUploadingPhoto = false;
-        _errorMessage = error.error.message;
+        _photoUploadProgress = null;
+        _lastFailedPhotoUpload = selected;
+        _photoErrorMessage = formatMediaUploadError(
+          error,
+          fallback: 'Unable to upload photo right now. Please try again.',
+        );
+      });
+    }
+  }
+
+  Future<void> _attachPhoto() async {
+    try {
+      final selected = await MediaPipelineScope.pickMedia(
+        context,
+        kind: MediaPickKind.image,
+      );
+      if (selected == null || !mounted) return;
+      await _uploadSelectedPhoto(selected);
+    } on Exception catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _lastFailedPhotoUpload = null;
+        _photoErrorMessage = formatMediaUploadError(
+          error,
+          fallback: 'Unable to select photo right now. Please try again.',
+        );
       });
     }
   }
@@ -718,6 +750,11 @@ class _LoadAndDepartTripDialogState extends State<LoadAndDepartTripDialog> {
                 descriptionController: _issueDescriptionController,
                 attachedPhoto: _attachedPhoto,
                 isUploadingPhoto: _isUploadingPhoto,
+                uploadProgress: _photoUploadProgress,
+                photoErrorMessage: _photoErrorMessage,
+                onRetryPhotoUpload: _lastFailedPhotoUpload == null
+                    ? null
+                    : () => _uploadSelectedPhoto(_lastFailedPhotoUpload!),
                 isDisabled: _isSubmitting,
                 onPassedChanged: (passed) =>
                     setState(() => _conditionPassed = passed),
@@ -1084,9 +1121,12 @@ class CompleteTripStopDialog extends StatefulWidget {
 class _CompleteTripStopDialogState extends State<CompleteTripStopDialog> {
   final TextEditingController _noteController = TextEditingController();
   MediaObjectSummary? _deliveryPhoto;
+  MediaUploadRequest? _lastFailedPhotoUpload;
   DriverGpsCoordinates? _capturedGps;
   String? _gpsStatus;
   bool _isUploadingPhoto = false;
+  double? _photoUploadProgress;
+  String? _photoErrorMessage;
   bool _isCapturingGps = false;
   bool _isSubmitting = false;
   String? _errorMessage;
@@ -1097,35 +1137,64 @@ class _CompleteTripStopDialogState extends State<CompleteTripStopDialog> {
     super.dispose();
   }
 
-  Future<void> _attachPhoto() async {
+  Future<void> _uploadSelectedPhoto(MediaUploadRequest selected) async {
+    final compressor = MediaPipelineScope.compressorOf(context);
     setState(() {
       _isUploadingPhoto = true;
+      _photoUploadProgress = null;
+      _photoErrorMessage = null;
       _errorMessage = null;
     });
     try {
-      final scope = MediaPipelineScope.maybeOf(context);
-      final picker = scope?.mediaPicker ?? defaultSampleMediaPicker;
-      final selected = await picker();
-      if (selected == null) {
-        if (!mounted) return;
-        setState(() => _isUploadingPhoto = false);
-        return;
-      }
       final uploaded = await widget.transport.uploadMedia(
         token: widget.accessToken,
         request: selected,
-        compressImage: scope?.imageCompressor,
+        compressImage: compressor,
+        onProgress: (fraction) {
+          if (!mounted) return;
+          setState(() => _photoUploadProgress = fraction);
+        },
       );
       if (!mounted) return;
       setState(() {
         _deliveryPhoto = uploaded;
+        _lastFailedPhotoUpload = null;
         _isUploadingPhoto = false;
+        _photoUploadProgress = null;
+        _photoErrorMessage = null;
       });
-    } on ApiException catch (error) {
+    } on Exception catch (error) {
       if (!mounted) return;
       setState(() {
         _isUploadingPhoto = false;
-        _errorMessage = error.error.message;
+        _photoUploadProgress = null;
+        _lastFailedPhotoUpload = selected;
+        _photoErrorMessage = formatMediaUploadError(
+          error,
+          fallback:
+              'Unable to upload delivery photo right now. Please try again.',
+        );
+      });
+    }
+  }
+
+  Future<void> _attachPhoto() async {
+    try {
+      final selected = await MediaPipelineScope.pickMedia(
+        context,
+        kind: MediaPickKind.image,
+      );
+      if (selected == null || !mounted) return;
+      await _uploadSelectedPhoto(selected);
+    } on Exception catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _lastFailedPhotoUpload = null;
+        _photoErrorMessage = formatMediaUploadError(
+          error,
+          fallback:
+              'Unable to select delivery photo right now. Please try again.',
+        );
       });
     }
   }
@@ -1293,6 +1362,26 @@ class _CompleteTripStopDialogState extends State<CompleteTripStopDialog> {
                   ),
                 ],
               ),
+              if (_isUploadingPhoto) ...<Widget>[
+                const SizedBox(height: 8),
+                MediaUploadProgressBar(
+                  progress: _photoUploadProgress,
+                  label: 'Uploading photo',
+                  progressBarKey: const Key('stop_delivery_photo_progress_bar'),
+                  statusTextKey: const Key('stop_delivery_photo_progress_text'),
+                ),
+              ],
+              if (_photoErrorMessage != null) ...<Widget>[
+                const SizedBox(height: 8),
+                MediaUploadErrorBanner(
+                  bannerKey: const Key('stop_delivery_photo_error'),
+                  retryButtonKey: const Key('stop_delivery_photo_retry_button'),
+                  message: _photoErrorMessage!,
+                  onRetry: _isUploadingPhoto || _lastFailedPhotoUpload == null
+                      ? null
+                      : () => _uploadSelectedPhoto(_lastFailedPhotoUpload!),
+                ),
+              ],
               if (_gpsStatus != null) ...<Widget>[
                 const SizedBox(height: 6),
                 Text(_gpsStatus!, style: theme.textTheme.bodySmall),

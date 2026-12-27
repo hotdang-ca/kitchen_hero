@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:kitchen_hero_app/src/media/media_upload_preview_card.dart';
+import 'package:kitchen_hero_app/src/media/media_upload_status_widgets.dart';
+import 'package:kitchen_hero_app/src/media/platform_media_picker.dart';
 import 'package:kitchen_hero_shared/kitchen_hero_shared.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -44,6 +46,8 @@ class _ChecklistItemPhotoGalleryState extends State<ChecklistItemPhotoGallery> {
       <String, DownloadedMedia>{};
   final Set<String> _loadingMediaIds = <String>{};
   bool _isUploading = false;
+  double? _uploadProgress;
+  MediaUploadRequest? _lastFailedUpload;
   final Set<String> _removingPhotoIds = <String>{};
   String? _errorMessage;
 
@@ -93,22 +97,11 @@ class _ChecklistItemPhotoGalleryState extends State<ChecklistItemPhotoGallery> {
     }
   }
 
-  Future<void> _handleAddPhoto() async {
-    if (widget.isLocked) return;
-    if (widget.promptOnInteract) {
-      widget.onInteractionBlocked?.call();
-      return;
-    }
-
-    final scope = MediaPipelineScope.maybeOf(context);
-    final picker = scope?.mediaPicker ?? defaultSampleMediaPicker;
-    final compressor = scope?.imageCompressor;
-
-    final selected = await picker();
-    if (selected == null || !mounted) return;
-
+  Future<void> _uploadSelectedPhoto(MediaUploadRequest selected) async {
+    final compressor = MediaPipelineScope.compressorOf(context);
     setState(() {
       _isUploading = true;
+      _uploadProgress = null;
       _errorMessage = null;
     });
 
@@ -118,6 +111,10 @@ class _ChecklistItemPhotoGalleryState extends State<ChecklistItemPhotoGallery> {
         actingStaffToken: widget.actingStaffToken,
         request: selected,
         compressImage: compressor,
+        onProgress: (fraction) {
+          if (!mounted) return;
+          setState(() => _uploadProgress = fraction);
+        },
       );
       final updatedDetail = await widget.transport.attachChecklistRunItemPhoto(
         token: widget.authToken,
@@ -129,21 +126,48 @@ class _ChecklistItemPhotoGalleryState extends State<ChecklistItemPhotoGallery> {
       if (!mounted) return;
       setState(() {
         _isUploading = false;
+        _uploadProgress = null;
+        _lastFailedUpload = null;
         _errorMessage = null;
       });
       widget.onDetailUpdated(updatedDetail);
       unawaited(_downloadThumbnail(uploaded.id));
-    } on ApiException catch (error) {
+    } on Exception catch (error) {
       if (!mounted) return;
       setState(() {
         _isUploading = false;
-        _errorMessage = error.error.message;
+        _uploadProgress = null;
+        _lastFailedUpload = selected;
+        _errorMessage = formatMediaUploadError(
+          error,
+          fallback: 'Unable to attach photo right now. Please try again.',
+        );
       });
-    } on Exception {
+    }
+  }
+
+  Future<void> _handleAddPhoto() async {
+    if (widget.isLocked) return;
+    if (widget.promptOnInteract) {
+      widget.onInteractionBlocked?.call();
+      return;
+    }
+
+    try {
+      final selected = await MediaPipelineScope.pickMedia(
+        context,
+        kind: MediaPickKind.image,
+      );
+      if (selected == null || !mounted) return;
+      await _uploadSelectedPhoto(selected);
+    } on Exception catch (error) {
       if (!mounted) return;
       setState(() {
-        _isUploading = false;
-        _errorMessage = 'Unable to attach photo right now. Please try again.';
+        _lastFailedUpload = null;
+        _errorMessage = formatMediaUploadError(
+          error,
+          fallback: 'Unable to select photo right now. Please try again.',
+        );
       });
     }
   }
@@ -315,23 +339,24 @@ class _ChecklistItemPhotoGalleryState extends State<ChecklistItemPhotoGallery> {
               ),
             ),
           ],
+          if (_isUploading) ...<Widget>[
+            const SizedBox(height: 10),
+            MediaUploadProgressBar(
+              progress: _uploadProgress,
+              label: 'Uploading photo',
+              progressBarKey: Key('item_photo_progress_bar_${widget.item.id}'),
+              statusTextKey: Key('item_photo_progress_text_${widget.item.id}'),
+            ),
+          ],
           if (_errorMessage != null) ...<Widget>[
             const SizedBox(height: 10),
-            Container(
-              key: Key('item_photo_error_${widget.item.id}'),
-              width: double.infinity,
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: theme.colorScheme.errorContainer,
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Text(
-                _errorMessage!,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onErrorContainer,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
+            MediaUploadErrorBanner(
+              bannerKey: Key('item_photo_error_${widget.item.id}'),
+              retryButtonKey: Key('item_photo_retry_button_${widget.item.id}'),
+              message: _errorMessage!,
+              onRetry: _isUploading || _lastFailedUpload == null
+                  ? null
+                  : () => _uploadSelectedPhoto(_lastFailedUpload!),
             ),
           ],
           if (photos.isNotEmpty) ...<Widget>[

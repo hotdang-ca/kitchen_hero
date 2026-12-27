@@ -1,5 +1,7 @@
 import 'dart:typed_data';
 
+import 'package:kitchen_hero_app/src/media/media_upload_status_widgets.dart';
+import 'package:kitchen_hero_app/src/media/platform_media_picker.dart';
 import 'package:kitchen_hero_shared/kitchen_hero_shared.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -87,26 +89,49 @@ Future<MediaUploadRequest?> defaultSampleMediaPicker() async {
   );
 }
 
-/// Shell-level scope exposing optional [mediaPicker] and client-side
-/// [imageCompressor] hooks to descendant feature views.
+/// Shell-level scope exposing optional [mediaPicker], [mediaPickerAdapter], and
+/// client-side [imageCompressor] hooks to descendant feature views.
 class MediaPipelineScope extends InheritedWidget {
   const MediaPipelineScope({
     required super.child,
     this.mediaPicker,
+    this.mediaPickerAdapter,
     this.imageCompressor,
     super.key,
   });
 
   final MediaFilePicker? mediaPicker;
+  final MediaPickerAdapter? mediaPickerAdapter;
   final MediaImageCompressor? imageCompressor;
 
   static MediaPipelineScope? maybeOf(BuildContext context) {
     return context.dependOnInheritedWidgetOfExactType<MediaPipelineScope>();
   }
 
+  /// Picks a photo or PDF using the test [mediaPicker] override when set, or
+  /// the configured [mediaPickerAdapter] (defaulting to [PlatformMediaPicker]).
+  static Future<MediaUploadRequest?> pickMedia(
+    BuildContext context, {
+    required MediaPickKind kind,
+  }) {
+    final scope = maybeOf(context);
+    if (scope?.mediaPicker != null) {
+      return scope!.mediaPicker!();
+    }
+    final adapter = scope?.mediaPickerAdapter ?? PlatformMediaPicker();
+    return adapter.pickMedia(context: context, kind: kind);
+  }
+
+  /// Returns the configured [MediaImageCompressor], falling back to the
+  /// pure-Dart [defaultMediaImageCompressor].
+  static MediaImageCompressor compressorOf(BuildContext context) {
+    return maybeOf(context)?.imageCompressor ?? defaultMediaImageCompressor;
+  }
+
   @override
   bool updateShouldNotify(covariant MediaPipelineScope oldWidget) {
     return oldWidget.mediaPicker != mediaPicker ||
+        oldWidget.mediaPickerAdapter != mediaPickerAdapter ||
         oldWidget.imageCompressor != imageCompressor;
   }
 }
@@ -132,7 +157,10 @@ class MediaUploadPreviewCard extends StatefulWidget {
 class _MediaUploadPreviewCardState extends State<MediaUploadPreviewCard> {
   MediaObjectSummary? _uploadedSummary;
   DownloadedMedia? _downloadedMedia;
+  MediaUploadRequest? _lastFailedUpload;
   bool _isBusy = false;
+  bool _isUploading = false;
+  double? _uploadProgress;
   String? _errorMessage;
 
   @override
@@ -142,52 +170,52 @@ class _MediaUploadPreviewCardState extends State<MediaUploadPreviewCard> {
         oldWidget.actingStaffToken != widget.actingStaffToken) {
       _uploadedSummary = null;
       _downloadedMedia = null;
+      _lastFailedUpload = null;
       _errorMessage = null;
       _isBusy = false;
+      _isUploading = false;
+      _uploadProgress = null;
     }
   }
 
   Future<void> _runBusyAction(
     Future<void> Function() action, {
     required String fallbackError,
+    bool isUpload = false,
+    MediaUploadRequest? failedUploadRequest,
   }) async {
     setState(() {
       _isBusy = true;
+      _isUploading = isUpload;
+      _uploadProgress = null;
       _errorMessage = null;
     });
 
     try {
       await action();
       if (!mounted) return;
-      setState(() => _isBusy = false);
-    } on ApiException catch (error) {
-      if (!mounted) return;
-      final isOffline = error.error.code == ApiErrorCodes.networkError ||
-          error.statusCode == 0;
       setState(() {
         _isBusy = false;
-        _errorMessage = isOffline
-            ? 'You are offline. Photo and PDF uploads require an active '
-                'network connection.'
-            : error.error.message;
+        _isUploading = false;
+        _uploadProgress = null;
+        _lastFailedUpload = null;
       });
-    } on Exception {
+    } on Exception catch (error) {
       if (!mounted) return;
       setState(() {
         _isBusy = false;
-        _errorMessage = fallbackError;
+        _isUploading = false;
+        _uploadProgress = null;
+        if (failedUploadRequest != null) {
+          _lastFailedUpload = failedUploadRequest;
+        }
+        _errorMessage = formatMediaUploadError(error, fallback: fallbackError);
       });
     }
   }
 
-  Future<void> _handleUpload() async {
-    final scope = MediaPipelineScope.maybeOf(context);
-    final picker = scope?.mediaPicker ?? defaultSampleMediaPicker;
-    final compressor = scope?.imageCompressor;
-
-    final selected = await picker();
-    if (selected == null || !mounted) return;
-
+  Future<void> _uploadSelected(MediaUploadRequest selected) async {
+    final compressor = MediaPipelineScope.compressorOf(context);
     await _runBusyAction(
       () async {
         final summary = await widget.transport.uploadMedia(
@@ -195,6 +223,10 @@ class _MediaUploadPreviewCardState extends State<MediaUploadPreviewCard> {
           actingStaffToken: widget.actingStaffToken,
           request: selected,
           compressImage: compressor,
+          onProgress: (fraction) {
+            if (!mounted) return;
+            setState(() => _uploadProgress = fraction);
+          },
         );
         final downloaded = await widget.transport.downloadMedia(
           token: widget.authToken,
@@ -205,7 +237,29 @@ class _MediaUploadPreviewCardState extends State<MediaUploadPreviewCard> {
         _downloadedMedia = downloaded;
       },
       fallbackError: 'Unable to upload media right now. Please try again.',
+      isUpload: true,
+      failedUploadRequest: selected,
     );
+  }
+
+  Future<void> _handleUpload() async {
+    try {
+      final selected = await MediaPipelineScope.pickMedia(
+        context,
+        kind: MediaPickKind.any,
+      );
+      if (selected == null || !mounted) return;
+      await _uploadSelected(selected);
+    } on Exception catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _lastFailedUpload = null;
+        _errorMessage = formatMediaUploadError(
+          error,
+          fallback: 'Unable to select media right now. Please try again.',
+        );
+      });
+    }
   }
 
   Future<void> _handleReloadPreview() async {
@@ -299,22 +353,23 @@ class _MediaUploadPreviewCardState extends State<MediaUploadPreviewCard> {
                   ),
               ],
             ),
+            if (_isUploading) ...<Widget>[
+              const SizedBox(height: 12),
+              MediaUploadProgressBar(
+                progress: _uploadProgress,
+                progressBarKey: const Key('media_upload_progress_bar'),
+                statusTextKey: const Key('media_upload_progress_text'),
+              ),
+            ],
             if (_errorMessage != null) ...<Widget>[
               const SizedBox(height: 12),
-              Container(
-                key: const Key('media_upload_error'),
-                width: double.infinity,
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: theme.colorScheme.errorContainer,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Text(
-                  _errorMessage!,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: theme.colorScheme.onErrorContainer,
-                  ),
-                ),
+              MediaUploadErrorBanner(
+                bannerKey: const Key('media_upload_error'),
+                retryButtonKey: const Key('media_upload_retry_button'),
+                message: _errorMessage!,
+                onRetry: _isBusy || _lastFailedUpload == null
+                    ? null
+                    : () => _uploadSelected(_lastFailedUpload!),
               ),
             ],
             if (summary != null && downloaded != null) ...<Widget>[

@@ -314,6 +314,15 @@ abstract class _InMemoryTransportBase implements KitchenHeroTransport {
   int _runItemSequence = 0;
   int _eventSequence = 0;
   int pinMaxFailedAttempts = 5;
+
+  /// Optional test hook invoked during [uploadMedia] after image compression
+  /// and before storing the uploaded bytes, allowing Seam 2 tests to simulate
+  /// determinate/indeterminate progress updates or transient upload failures.
+  Future<void> Function(
+    MediaUploadRequest prepared,
+    MediaUploadProgressCallback? onProgress,
+  )? onUploadMediaHook;
+
   int maxMediaUploadBytes = defaultMediaMaxBytes;
 
   List<MediaObjectSummary> get storedMedia =>
@@ -711,6 +720,10 @@ abstract class _InMemoryTransportBase implements KitchenHeroTransport {
     final prepared = (request.contentType.isImage && compressImage != null)
         ? await compressImage(request)
         : request;
+
+    if (onUploadMediaHook != null) {
+      await onUploadMediaHook!(prepared, onProgress);
+    }
 
     if (prepared.bytes.isEmpty) {
       throw const ApiException(

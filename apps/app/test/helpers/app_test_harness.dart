@@ -7,6 +7,7 @@ import 'package:kitchen_hero_app/src/app/kitchen_hero_app.dart';
 import 'package:kitchen_hero_app/src/auth/session_storage.dart';
 import 'package:kitchen_hero_app/src/history/csv_file_saver.dart';
 import 'package:kitchen_hero_app/src/media/media_upload_preview_card.dart';
+import 'package:kitchen_hero_app/src/media/platform_media_picker.dart';
 import 'package:kitchen_hero_app/src/offline/offline_queue_store.dart';
 import 'package:kitchen_hero_app/src/shell/manager_admin_tab.dart';
 import 'package:kitchen_hero_shared/kitchen_hero_shared.dart';
@@ -90,12 +91,15 @@ class AppTestHarness {
     required this.transport,
     SessionStorage? sessionStorage,
     this.mediaPicker,
+    MediaPickerAdapter? mediaPickerAdapter,
     this.imageCompressor,
     ChimePlayer? chimePlayer,
     ChimePreferenceStore? chimePreferenceStore,
     CsvFileSaver? csvFileSaver,
     OfflineQueueStore? offlineQueueStore,
   })  : sessionStorage = sessionStorage ?? InMemorySessionStorage(),
+        mediaPickerAdapter =
+            mediaPickerAdapter ?? const _InMemoryTestMediaPickerAdapter(),
         chimePlayer = chimePlayer ?? RecordingChimePlayer(),
         chimePreferenceStore =
             chimePreferenceStore ?? InMemoryChimePreferenceStore(),
@@ -105,6 +109,7 @@ class AppTestHarness {
   final InMemoryKitchenHeroTransport transport;
   final SessionStorage sessionStorage;
   final MediaFilePicker? mediaPicker;
+  final MediaPickerAdapter mediaPickerAdapter;
   final MediaImageCompressor? imageCompressor;
   final ChimePlayer chimePlayer;
   final ChimePreferenceStore chimePreferenceStore;
@@ -128,6 +133,7 @@ class AppTestHarness {
         transport: transport,
         sessionStorage: sessionStorage,
         mediaPicker: mediaPicker,
+        mediaPickerAdapter: mediaPickerAdapter,
         imageCompressor: imageCompressor,
         chimePlayer: chimePlayer,
         chimePreferenceStore: chimePreferenceStore,
@@ -175,5 +181,29 @@ void expectGloveFriendlyTargets(
             '${minHeight}px tall for glove-friendly tablet ergonomics.',
       );
     }
+  }
+}
+
+/// Safe Seam 2 default picker fake so widget tests never hit real platform
+/// `image_picker` or `file_picker` channels under `FakeAsync`.
+class _InMemoryTestMediaPickerAdapter implements MediaPickerAdapter {
+  const _InMemoryTestMediaPickerAdapter();
+
+  static final Uint8List _samplePdfBytes = Uint8List.fromList(
+    '%PDF-1.4\n1 0 obj <<>> endobj\n%%EOF\n'.codeUnits,
+  );
+
+  @override
+  Future<MediaUploadRequest?> pickMedia({
+    required BuildContext context,
+    required MediaPickKind kind,
+  }) async {
+    if (kind == MediaPickKind.pdf) {
+      return MediaUploadRequest(
+        bytes: _samplePdfBytes,
+        contentType: MediaContentType.pdf,
+      );
+    }
+    return defaultSampleMediaPicker();
   }
 }

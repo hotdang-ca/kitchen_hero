@@ -17,7 +17,12 @@ import 'package:kitchen_hero_shared/src/contracts/trip_contracts.dart';
 /// queueable operational mutations (ADR-0004).
 const String idempotencyKeyHeader = 'idempotency-key';
 
-/// Optional callback invoked with normalized upload progress (`0.0` to `1.0`).
+/// Sentinel passed to [MediaUploadProgressCallback] when total upload byte
+/// length is unavailable (indeterminate progress fallback).
+const double indeterminateUploadProgress = -1;
+
+/// Optional callback invoked with normalized upload progress (`0.0` to `1.0`),
+/// or [indeterminateUploadProgress] when total length is unavailable.
 typedef MediaUploadProgressCallback = void Function(double fraction);
 
 /// A single live bidirectional WebSocket connection carrying typed real-time

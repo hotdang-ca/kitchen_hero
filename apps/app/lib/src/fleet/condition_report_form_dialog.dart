@@ -1,4 +1,6 @@
 import 'package:kitchen_hero_app/src/media/media_upload_preview_card.dart';
+import 'package:kitchen_hero_app/src/media/media_upload_status_widgets.dart';
+import 'package:kitchen_hero_app/src/media/platform_media_picker.dart';
 import 'package:kitchen_hero_shared/kitchen_hero_shared.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -31,7 +33,10 @@ class _ConditionReportFormDialogState extends State<ConditionReportFormDialog> {
   late String? _selectedVehicleId;
   ConditionReportSeverity _severity = ConditionReportSeverity.minor;
   MediaObjectSummary? _attachedPhoto;
+  MediaUploadRequest? _lastFailedPhotoUpload;
   bool _isUploadingPhoto = false;
+  double? _photoUploadProgress;
+  String? _photoErrorMessage;
   bool _isSubmitting = false;
   String? _errorMessage;
 
@@ -58,35 +63,62 @@ class _ConditionReportFormDialogState extends State<ConditionReportFormDialog> {
     super.dispose();
   }
 
-  Future<void> _attachPhoto() async {
+  Future<void> _uploadSelectedPhoto(MediaUploadRequest selected) async {
+    final compressor = MediaPipelineScope.compressorOf(context);
     setState(() {
       _isUploadingPhoto = true;
+      _photoUploadProgress = null;
+      _photoErrorMessage = null;
       _errorMessage = null;
     });
     try {
-      final scope = MediaPipelineScope.maybeOf(context);
-      final picker = scope?.mediaPicker ?? defaultSampleMediaPicker;
-      final selected = await picker();
-      if (selected == null) {
-        if (!mounted) return;
-        setState(() => _isUploadingPhoto = false);
-        return;
-      }
       final uploaded = await widget.transport.uploadMedia(
         token: widget.accessToken,
         request: selected,
-        compressImage: scope?.imageCompressor,
+        compressImage: compressor,
+        onProgress: (fraction) {
+          if (!mounted) return;
+          setState(() => _photoUploadProgress = fraction);
+        },
       );
       if (!mounted) return;
       setState(() {
         _attachedPhoto = uploaded;
+        _lastFailedPhotoUpload = null;
         _isUploadingPhoto = false;
+        _photoUploadProgress = null;
+        _photoErrorMessage = null;
       });
-    } on ApiException catch (error) {
+    } on Exception catch (error) {
       if (!mounted) return;
       setState(() {
         _isUploadingPhoto = false;
-        _errorMessage = error.error.message;
+        _photoUploadProgress = null;
+        _lastFailedPhotoUpload = selected;
+        _photoErrorMessage = formatMediaUploadError(
+          error,
+          fallback: 'Unable to upload photo right now. Please try again.',
+        );
+      });
+    }
+  }
+
+  Future<void> _attachPhoto() async {
+    try {
+      final selected = await MediaPipelineScope.pickMedia(
+        context,
+        kind: MediaPickKind.image,
+      );
+      if (selected == null || !mounted) return;
+      await _uploadSelectedPhoto(selected);
+    } on Exception catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _lastFailedPhotoUpload = null;
+        _photoErrorMessage = formatMediaUploadError(
+          error,
+          fallback: 'Unable to select photo right now. Please try again.',
+        );
       });
     }
   }
@@ -260,6 +292,29 @@ class _ConditionReportFormDialogState extends State<ConditionReportFormDialog> {
                       ),
                   ],
                 ),
+                if (_isUploadingPhoto) ...<Widget>[
+                  const SizedBox(height: 8),
+                  MediaUploadProgressBar(
+                    progress: _photoUploadProgress,
+                    label: 'Uploading photo',
+                    progressBarKey:
+                        const Key('condition_report_photo_progress_bar'),
+                    statusTextKey:
+                        const Key('condition_report_photo_progress_text'),
+                  ),
+                ],
+                if (_photoErrorMessage != null) ...<Widget>[
+                  const SizedBox(height: 8),
+                  MediaUploadErrorBanner(
+                    bannerKey: const Key('condition_report_photo_error'),
+                    retryButtonKey:
+                        const Key('condition_report_photo_retry_button'),
+                    message: _photoErrorMessage!,
+                    onRetry: _isUploadingPhoto || _lastFailedPhotoUpload == null
+                        ? null
+                        : () => _uploadSelectedPhoto(_lastFailedPhotoUpload!),
+                  ),
+                ],
               ],
             ],
           ),

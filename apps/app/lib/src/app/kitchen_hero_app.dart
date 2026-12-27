@@ -7,6 +7,7 @@ import 'package:kitchen_hero_app/src/auth/login_screen.dart';
 import 'package:kitchen_hero_app/src/auth/session_storage.dart';
 import 'package:kitchen_hero_app/src/history/csv_file_saver.dart';
 import 'package:kitchen_hero_app/src/media/media_upload_preview_card.dart';
+import 'package:kitchen_hero_app/src/media/platform_media_picker.dart';
 import 'package:kitchen_hero_app/src/offline/offline_queue_store.dart';
 import 'package:kitchen_hero_app/src/offline/offline_write_queue_controller.dart';
 import 'package:kitchen_hero_app/src/realtime/realtime_connection_controller.dart';
@@ -21,6 +22,7 @@ class KitchenHeroApp extends StatefulWidget {
     required this.transport,
     this.sessionStorage,
     this.mediaPicker,
+    this.mediaPickerAdapter,
     this.imageCompressor,
     this.chimePlayer,
     this.chimePreferenceStore,
@@ -32,6 +34,7 @@ class KitchenHeroApp extends StatefulWidget {
   final KitchenHeroTransport transport;
   final SessionStorage? sessionStorage;
   final MediaFilePicker? mediaPicker;
+  final MediaPickerAdapter? mediaPickerAdapter;
   final MediaImageCompressor? imageCompressor;
   final ChimePlayer? chimePlayer;
   final ChimePreferenceStore? chimePreferenceStore;
@@ -262,7 +265,10 @@ class _KitchenHeroAppState extends State<KitchenHeroApp> {
               controller: _offlineQueueController,
               child: MediaPipelineScope(
                 mediaPicker: widget.mediaPicker,
-                imageCompressor: widget.imageCompressor,
+                mediaPickerAdapter:
+                    widget.mediaPickerAdapter ?? PlatformMediaPicker(),
+                imageCompressor:
+                    widget.imageCompressor ?? defaultMediaImageCompressor,
                 child: RealtimeConnectionScope(
                   controller: _realtimeController,
                   child: MaterialApp(
