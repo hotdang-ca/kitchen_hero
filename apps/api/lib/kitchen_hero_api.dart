@@ -45,6 +45,7 @@ export 'src/routes/realtime_routes.dart';
 export 'src/routes/staff_routes.dart';
 export 'src/routes/station_routes.dart';
 export 'src/routes/trip_routes.dart';
+export 'src/seed/pilot_seed_service.dart';
 export 'src/server/api_dependencies.dart';
 export 'src/staff/staff_exceptions.dart';
 export 'src/staff/staff_service.dart';

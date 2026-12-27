@@ -1,4 +1,4 @@
-.PHONY: pub-get setup-hooks format format-check analyze build-api build-docker-api migrate seed-dev test test-shared test-api-static test-api test-app check-static check up down
+.PHONY: pub-get setup-hooks format format-check analyze build-api build-docker-api migrate seed-dev seed-pilot smoke test test-shared test-api-static test-api test-app check-static check up down
 
 pub-get:
 	flutter pub get
@@ -26,6 +26,14 @@ migrate:
 
 seed-dev:
 	cd apps/api && dart run bin/seed_dev.dart
+
+seed-pilot:
+	cd apps/api && dart run bin/seed_pilot.dart
+
+smoke:
+	BUILDKIT_PROGRESS=plain docker compose up -d --build --wait postgres minio minio-init api
+	$(MAKE) seed-pilot
+	cd apps/api && dart run bin/smoke_full_day.dart
 
 test-shared:
 	cd packages/shared && dart test
