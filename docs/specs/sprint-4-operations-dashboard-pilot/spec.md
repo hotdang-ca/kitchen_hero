@@ -1,6 +1,6 @@
 # Sprint 4: Live Operations Dashboard, Alerts, History/CSV Exports, Offline Hardening & Pilot Readiness
 
-**Status:** ready-for-agent
+**Status:** done
 
 ## Problem Statement
 
