@@ -76,6 +76,17 @@ if ! docker network inspect "${PROXY_NET}" >/dev/null 2>&1; then
   exit 1
 fi
 
+WEB_DIR="${WEB_DIST_DIR:-${ROOT_DIR}/deploy/web}"
+if [[ "${WEB_DIR}" != /* ]]; then
+  WEB_DIR="${ROOT_DIR}/${WEB_DIR}"
+fi
+if [[ ! -f "${WEB_DIR}/index.html" ]]; then
+  echo "Error: Prebuilt Flutter Web bundle not found at ${WEB_DIR}/index.html." >&2
+  echo "Build it on your dev machine and sync it to this host first:" >&2
+  echo "  ./scripts/build-web.sh --rsync user@host:${WEB_DIR}" >&2
+  exit 1
+fi
+
 echo "Building and starting Kitchen Hero production stack for ${VIRTUAL_HOST}..."
 ENV_FILE="${ENV_FILE}" BUILDKIT_PROGRESS=plain docker compose \
   --env-file "${ENV_FILE}" \

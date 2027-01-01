@@ -3,11 +3,8 @@
 **/.dart_tool
 **/build
 **/.dart_frog
-apps/app/ios
-apps/app/android
-apps/app/macos
-apps/app/linux
-apps/app/windows
+apps/app
+deploy
 docs
 questionnaires
 *.md

@@ -69,18 +69,16 @@ services:
       retries: 10
 
   web:
-    build:
-      context: .
-      dockerfile: apps/app/Dockerfile
-      args:
-        FLUTTER_VERSION: ${FLUTTER_VERSION:-3.50.1}
-        API_BASE_URL: ${API_BASE_URL:-https://${VIRTUAL_HOST:?VIRTUAL_HOST is required}}
+    image: nginx:1.27-alpine
     restart: unless-stopped
     environment:
       VIRTUAL_HOST: ${VIRTUAL_HOST:?VIRTUAL_HOST is required}
       VIRTUAL_PORT: 80
       LETSENCRYPT_HOST: ${LETSENCRYPT_HOST:-${VIRTUAL_HOST}}
       LETSENCRYPT_EMAIL: ${LETSENCRYPT_EMAIL:?LETSENCRYPT_EMAIL is required}
+    volumes:
+      - ./docker/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+      - ${WEB_DIST_DIR:-./deploy/web}:/usr/share/nginx/html:ro
     depends_on:
       api:
         condition: service_healthy

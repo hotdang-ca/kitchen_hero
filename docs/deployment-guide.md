@@ -6,7 +6,7 @@ This guide deploys **Kitchen Hero** on a Linux host running **Docker**, **Docker
 
 ## Architecture Overview
 
-- **`web`** (`apps/app/Dockerfile`, `docker/nginx/default.conf`): Multi-stage Docker build that compiles the Flutter Web release bundle inside the container and serves it via `nginx:1.27-alpine`, reverse-proxying `/api/*` and `/ws/*` to `api:8080`. This is the **only** service attached to the external `jwilder/nginx-proxy` network (`VIRTUAL_HOST`, `LETSENCRYPT_HOST`, `LETSENCRYPT_EMAIL`).
+- **`web`** (`nginx:1.27-alpine` + `docker/nginx/default.conf`): Serves the prebuilt static Flutter Web bundle mounted read-only from `./deploy/web` and reverse-proxies `/api/*` and `/ws/*` to `api:8080`. This is the **only** service attached to the external `jwilder/nginx-proxy` network (`VIRTUAL_HOST`, `LETSENCRYPT_HOST`, `LETSENCRYPT_EMAIL`). No Flutter SDK is needed on the VPS.
 - **`api`** (`apps/api/Dockerfile`): AOT-compiled Dart Frog API and WebSocket hub on the private `internal` Docker network.
 - **`postgres`** (`postgres:16-alpine`): Primary database on the private `internal` Docker network (no host ports exposed).
 - **`minio`** + **`minio-init`** (`cgr.dev/chainguard/minio:latest`): Self-hosted S3-compatible object storage for photos and invoice PDFs on the private `internal` Docker network (no host ports exposed).
@@ -16,7 +16,7 @@ This guide deploys **Kitchen Hero** on a Linux host running **Docker**, **Docker
 ## 1. Host Prerequisites
 
 - Linux VM (2+ vCPU, 4 GB RAM, 40+ GB SSD) with a public DNS `A`/`AAAA` record pointing to the host (e.g., `ops.therestaurant.ca`).
-- Docker Engine (`>= 24`) and Docker Compose v2 (`docker compose version`). No local Flutter or Dart SDK is required on the host.
+- Docker Engine (`>= 24`) and Docker Compose v2 (`docker compose version`). No Flutter SDK is required on the host.
 - `jwilder/nginx-proxy` and `jrcs/letsencrypt-nginx-proxy-companion:latest` already running on the host and attached to a shared external Docker network (e.g., `nginx-proxy`; check with `docker network ls`).
 - **Upload size limit on `jwilder/nginx-proxy`:** Nginx defaults to `client_max_body_size 1m;`, which will reject Kitchen Hero photo/PDF uploads (up to 10 MiB) with HTTP `413`. Add `client_max_body_size 16m;` to your `nginx-proxy` host's `vhost.d/<VIRTUAL_HOST>` file (or global `conf.d` override):
   ```bash
@@ -26,7 +26,21 @@ This guide deploys **Kitchen Hero** on a Linux host running **Docker**, **Docker
 
 ---
 
-## 2. Configure Production Environment Variables
+## 2. Build & Sync the Flutter Web Bundle (Local Machine)
+
+Release Flutter Web builds default `API_BASE_URL` to `window.location.origin`, so a single build works on any domain behind Nginx without baking hostnames into the bundle.
+
+On your dev machine (with Flutter installed), build and `rsync` the static web bundle to the host:
+
+```bash
+./scripts/build-web.sh --rsync user@host:/srv/kitchen_hero/deploy/web
+```
+
+*(Make sure `/srv/kitchen_hero/deploy/web` exists on the host first, e.g., `ssh user@host "mkdir -p /srv/kitchen_hero/deploy/web"`.)*
+
+---
+
+## 3. Configure Production Environment Variables (Host)
 
 Clone or pull this repository on the host, then create `.env.prod` from `.env.prod.example`:
 
@@ -39,14 +53,15 @@ Edit `.env.prod` and replace every `CHANGE_ME_*` placeholder, domain, email, and
 
 | Variable | Required | Notes / Production Guidance |
 | --- | --- | --- |
-| `VIRTUAL_HOST` | Yes | Public hostname routed by `jwilder/nginx-proxy` (e.g., `ops.therestaurant.ca`). Also used to derive `API_BASE_URL=https://${VIRTUAL_HOST}` at Flutter Web build time. |
+| `VIRTUAL_HOST` | Yes | Public hostname routed by `jwilder/nginx-proxy` (e.g., `ops.therestaurant.ca`). |
 | `LETSENCRYPT_HOST` | Yes | Usually identical to `VIRTUAL_HOST`. |
 | `LETSENCRYPT_EMAIL` | Yes | Email for Let's Encrypt certificate notifications. |
 | `NGINX_PROXY_NETWORK` | Yes | External Docker network shared with `jwilder/nginx-proxy` (default `nginx-proxy`). |
+| `WEB_DIST_DIR` | No | Host directory containing the prebuilt Flutter Web bundle (default `./deploy/web`). |
 | `POSTGRES_DB` | Yes | Database name (e.g., `kitchen_hero`). |
 | `POSTGRES_USER` | Yes | Database user (e.g., `kitchen_hero`). |
 | `POSTGRES_PASSWORD` | Yes | Strong random password (`openssl rand -base64 32`). |
-| `MINIO_ENDPOINT` | Yes | `http://minio:9000` for co-located MinIO, or your managed S3/GCS endpoint (see Section 6). |
+| `MINIO_ENDPOINT` | Yes | `http://minio:9000` for co-located MinIO, or your managed S3/GCS endpoint (see Section 7). |
 | `MINIO_ROOT_USER` | Yes | MinIO root user or S3/GCS HMAC access key ID. |
 | `MINIO_ROOT_PASSWORD` | Yes | MinIO root password or S3/GCS HMAC secret key (`openssl rand -base64 32`). |
 | `MINIO_BUCKET` | Yes | Bucket name for photos and invoice PDFs (e.g., `kitchen-hero-media`). |
@@ -67,12 +82,12 @@ Edit `.env.prod` and replace every `CHANGE_ME_*` placeholder, domain, email, and
 
 ---
 
-## 3. Deploy & Initialize Pilot Data
+## 4. Deploy & Initialize Pilot Data (Host)
 
-Run the deploy helper script from the repository root:
+Run the deploy helper script from the repository root on the host:
 
 ```bash
-# First deploy (builds API + Flutter Web, starts stack, and runs idempotent pilot seed)
+# First deploy (builds API, starts stack, and runs idempotent pilot seed)
 ./scripts/deploy.sh --seed-pilot
 
 # Subsequent deploys / updates
@@ -97,18 +112,22 @@ Sign in at `https://ops.therestaurant.ca` with `BOOTSTRAP_ADMIN_EMAIL` / `BOOTST
 
 ---
 
-## 4. Updating / Re-deploying
+## 5. Updating / Re-deploying
 
-```bash
-git pull
-./scripts/deploy.sh
-```
-
-Database migrations under `apps/api/migrations/` run automatically when the `api` container starts.
+- **Web-only update** (no restart needed — Nginx serves the mounted files immediately):
+  ```bash
+  ./scripts/build-web.sh --rsync user@host:/srv/kitchen_hero/deploy/web
+  ```
+- **API / full stack update** (on the host):
+  ```bash
+  git pull
+  ./scripts/deploy.sh
+  ```
+  Database migrations under `apps/api/migrations/` run automatically when the `api` container starts.
 
 ---
 
-## 5. PostgreSQL Backup & Restore
+## 6. PostgreSQL Backup & Restore
 
 ### Daily Automated Backup
 
@@ -138,7 +157,7 @@ docker compose --env-file .env.prod -f docker-compose.prod.yml start api
 
 ---
 
-## 6. Object Storage: Self-Hosted MinIO vs. Managed S3 / GCS
+## 7. Object Storage: Self-Hosted MinIO vs. Managed S3 / GCS
 
 Kitchen Hero communicates with object storage using SigV4-signed path-style S3 HTTP requests (`apps/api/lib/src/storage/object_storage_client.dart`).
 

@@ -29,5 +29,6 @@ apps/app/android/gradlew.bat
 *.log
 coverage/
 
-# Local questionnaires
+# Local questionnaires & synced deploy bundles
 questionnaires/
+deploy/web/
