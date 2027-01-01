@@ -1,7 +1,13 @@
 .git
 .dart_tool
+**/.dart_tool
 **/build
 **/.dart_frog
-apps/app
+apps/app/ios
+apps/app/android
+apps/app/macos
+apps/app/linux
+apps/app/windows
 docs
+questionnaires
 *.md
